@@ -1,0 +1,187 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Client {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String?
+  email     String?
+  address   String?
+  notes     String?
+  isGuest   Boolean  @default(false) @map("is_guest")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  serviceNotes ServiceNote[]
+
+  @@map("clients")
+}
+
+model ServiceNote {
+  id            String   @id @default(cuid())
+  ticketNumber  String   @unique
+  date          DateTime @default(now())
+  deviceType    String?
+  brand         String
+  model         String?
+  serialNumber  String?
+  defect        String
+  notes         String?
+  estimatedCost Decimal?  @map("estimated_cost")
+  finalCost     Decimal?  @map("final_cost")
+  status        String   @default("pending")
+  rework        Boolean  @default(false)
+  workDone      String?  @map("work_done")
+  deliveredAt   DateTime?
+  notifiedAt    DateTime?  @map("notified_at")
+  phoneCountry  String     @default("mx") @map("phone_country")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id])
+
+  originalNoteId String?      @map("original_note_id")
+  originalNote   ServiceNote? @relation("WarrantyChain", fields: [originalNoteId], references: [id])
+  warrantyNotes  ServiceNote[] @relation("WarrantyChain")
+
+  warranty         Warranty?
+  whatsappMessages WhatsAppMessage[]
+
+  @@map("service_notes")
+}
+
+model Warranty {
+  id        String   @id @default(cuid())
+  startDate DateTime @default(now())
+  endDate   DateTime
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  serviceNoteId String @unique
+  serviceNote   ServiceNote @relation(fields: [serviceNoteId], references: [id], onDelete: Cascade)
+
+  @@map("warranties")
+}
+
+model Product {
+  id                String   @id @default(cuid())
+  description       String
+  detailsOnPurchase String?  @map("details_on_purchase")
+  workDone          String?  @map("work_done")
+  purchasePrice     Decimal  @map("purchase_price")
+  expectedPrice     Decimal? @map("expected_price")
+  minPrice          Decimal? @map("min_price")
+  salePrice         Decimal? @map("sale_price")
+  quantity          Int      @default(1)
+  originalQuantity  Int      @default(1) @map("original_quantity")
+  partsQuantity     Int      @default(0) @map("parts_quantity")
+  partsCost         Decimal  @default(0) @map("parts_cost")
+  notes             String?
+  status            String   @default("in_progress")
+  soldAt            DateTime? @map("sold_at")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  parts Part[]
+  sales ProductSale[]
+
+  @@map("products")
+}
+
+model ProductSale {
+  id        String   @id @default(cuid())
+  quantity  Int      @default(1)
+  unitPrice Decimal
+  soldAt    DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("product_sales")
+}
+
+model Part {
+  id               String   @id @default(cuid())
+  name             String
+  quantity         Int      @default(1)
+  origin           String   @default("purchased")
+  sourceProductId  String?  @map("source_product_id")
+  purchasePrice    Decimal? @map("purchase_price")
+  reason           String?  @map("reason")
+  takenNote        String?  @map("taken_note")
+  status           String   @default("available")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  sourceProduct Product? @relation(fields: [sourceProductId], references: [id], onDelete: Cascade)
+
+  @@map("parts")
+}
+
+model DeviceType {
+  id       String          @id @default(cuid())
+  name     String          @unique
+  synonyms DeviceSynonym[]
+  brands   DeviceBrand[]
+  defects  DeviceDefect[]
+}
+
+model DeviceSynonym {
+  id           String     @id @default(cuid())
+  name         String     @unique
+  deviceTypeId String
+  deviceType   DeviceType @relation(fields: [deviceTypeId], references: [id], onDelete: Cascade)
+
+  @@map("device_synonyms")
+}
+
+model DeviceBrand {
+  id           String     @id @default(cuid())
+  name         String
+  deviceTypeId String
+  deviceType   DeviceType @relation(fields: [deviceTypeId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceTypeId, name])
+  @@map("device_brands")
+}
+
+model DeviceDefect {
+  id           String     @id @default(cuid())
+  name         String
+  deviceTypeId String
+  deviceType   DeviceType @relation(fields: [deviceTypeId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceTypeId, name])
+  @@map("device_defects")
+}
+
+model NoteSuggestion {
+  id        String   @id @default(cuid())
+  text      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model WhatsAppMessage {
+  id           String    @id @default(cuid())
+  to           String
+  message      String
+  status       String    @default("pending")
+  sentAt       DateTime?
+  errorMessage String?   @map("error_message")
+  createdAt    DateTime  @default(now())
+
+  serviceNoteId String
+  serviceNote   ServiceNote @relation(fields: [serviceNoteId], references: [id], onDelete: Cascade)
+
+  @@map("whatsapp_messages")
+}

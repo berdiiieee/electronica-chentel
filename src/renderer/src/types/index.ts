@@ -1,0 +1,146 @@
+export interface Client {
+  id: string
+  name: string
+  phone: string | null
+  email: string | null
+  address: string | null
+  notes: string | null
+  isGuest: boolean
+  createdAt: string
+  updatedAt: string
+  serviceNotes?: ServiceNote[]
+}
+
+export interface ServiceNoteSummary {
+  id: string
+  ticketNumber: string
+  defect: string
+  status: string
+  createdAt: string
+  client: { id: string; name: string }
+}
+
+export interface ServiceNote {
+  id: string
+  ticketNumber: string
+  date: string
+  deviceType: string | null
+  brand: string
+  model: string | null
+  serialNumber: string | null
+  defect: string
+  notes: string | null
+  estimatedCost: number | null
+  finalCost: number | null
+  workDone: string | null
+  status: string
+  rework: boolean
+  deliveredAt: string | null
+  notifiedAt: string | null
+  phoneCountry: string
+  createdAt: string
+  updatedAt: string
+  clientId: string
+  originalNoteId: string | null
+  client?: { id: string; name: string; phone: string | null }
+  originalNote?: ServiceNoteSummary | null
+  warrantyNotes?: ServiceNoteSummary[]
+  warranty: Warranty | null
+  whatsappMessages?: WhatsAppMessage[]
+}
+
+export interface Warranty {
+  id: string
+  startDate: string
+  endDate: string
+  isActive: boolean
+  serviceNoteId: string
+}
+
+export interface WhatsAppMessage {
+  id: string
+  to: string
+  message: string
+  status: string
+  sentAt: string | null
+  createdAt: string
+  serviceNoteId: string
+}
+
+export interface DeviceTypeResponse {
+  id: string
+  name: string
+  synonyms: { id: string; name: string }[]
+  brands: { id: string; name: string }[]
+  defects: { id: string; name: string }[]
+}
+
+export interface Product {
+  id: string
+  description: string
+  detailsOnPurchase: string | null
+  workDone: string | null
+  purchasePrice: number
+  expectedPrice: number | null
+  minPrice: number | null
+  salePrice: number | null
+  quantity: number
+  originalQuantity: number
+  partsQuantity: number
+  partsCost: number
+  notes: string | null
+  status: string
+  soldAt: string | null
+  createdAt: string
+  updatedAt: string
+  parts?: Part[]
+  sales?: ProductSale[]
+}
+
+export interface ProductSale {
+  id: string
+  quantity: number
+  unitPrice: number
+  soldAt: string
+  createdAt: string
+  productId: string
+}
+
+export interface Part {
+  id: string
+  name: string
+  quantity: number
+  origin: string
+  sourceProductId: string | null
+  purchasePrice: number | null
+  reason: string | null
+  takenNote: string | null
+  status: string
+  createdAt: string
+  updatedAt: string
+  sourceProduct?: { id: string; description: string } | null
+}
+
+export const PART_ORIGINS = [
+  { value: 'purchased', label: 'Comprada' },
+  { value: 'from_product', label: 'Para partes' }
+] as const
+
+export const PART_STATUSES = [
+  { value: 'available', label: 'Disponible' },
+  { value: 'out_of_stock', label: 'Agotado' }
+] as const
+
+export const PRODUCT_STATUSES = [
+  { value: 'in_progress', label: 'En proceso' },
+  { value: 'for_sale', label: 'Listo para vender' },
+  { value: 'sold', label: 'Vendido' },
+  { value: 'scrapped', label: 'Para partes' }
+] as const
+
+export const NOTE_STATUSES = [
+  { value: 'pending', label: 'Pendiente' },
+  { value: 'completed', label: 'Terminado' },
+  { value: 'delivered', label: 'Entregado' },
+  { value: 'cancelled', label: 'Cancelado' }
+] as const
