@@ -57,7 +57,7 @@ renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto) 
 | `npm run typecheck` | tipos de main y renderer |
 | `npm run lint` | lint. Los errores que quedan en `components/ui/*` (shadcn) ya existían |
 | `npm run db:migrate` / `npm run db:seed` | migración nueva / datos de prueba (el seed solo corre sobre `.dev-data`) |
-| `npm run e2e -- scripts/e2e/flujos/a1-papelera.mjs` | prueba de punta a punta con la app real (ventana invisible). Igual con `c-dos-aparatos`, `c-lista-clientes` y `c-productos-partes` |
+| `npm run e2e -- scripts/e2e/flujos/a1-papelera.mjs` | prueba de punta a punta con la app real (ventana invisible). Igual con `c-dos-aparatos`, `c-lista-clientes` y `c-productos-partes`. Con `E2E_DB=<ruta>` copian otra base en lugar de `.dev-data` (trampa 14) |
 | `npx electron-vite build && node scripts/e2e/dos-pcs.mjs` | principal + secundaria a la vez en la Mac |
 | `d=$(mktemp -d) && MODE=setup DATA_DIR=$d node scripts/e2e/driver.mjs scripts/e2e/flujos/a2-asistente-principal.mjs` | asistente en una instalación nueva |
 | `npx electron-vite build && node scripts/e2e/respaldo-restaurar.mjs` | Revisión 3: activar respaldos, restaurar, y recuperar en una PC nueva con la etiqueta |
@@ -82,6 +82,8 @@ renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto) 
 11. **Pruebas y base de desarrollo:** un `import` de nivel superior de un servicio que usa Prisma crea el cliente con la URL de `.env` (`.dev-data`) antes de que el helper ponga la suya. Ya pasó una vez y escribió en `.dev-data`. Ahora `vitest.config.ts` pone una URL que no existe como protección. En las pruebas, importa los servicios con `await import()` después de `startTestServer()`, y lo que no usa la base va en módulos aparte (`lib/backup-retention.ts`, `lib/backup-names.ts`).
 12. **Mac en desarrollo, app empacada y Llavero:** la app empacada tiene otra firma que el Electron de desarrollo, así que macOS pregunta por el Llavero ("Electronica Chentel Safe Storage") y la ventana se queda esperando. En las pruebas con la empacada hay que dar "Permitir siempre". En Windows (DPAPI) no pasa.
 13. **Ventanas de "Elegir archivo/carpeta" en e2e:** no se pueden manejar por CDP. Con `CHENTEL_E2E=1` (solo sin empacar) se pueden contestar con `CHENTEL_E2E_PICK_FILE` / `CHENTEL_E2E_PICK_FOLDER` ([api-bridge.ts](../src/main/api-bridge.ts)).
+14. **Las e2e copian `.dev-data/chentel.db` y teclean el PIN `1234` y la etiqueta del seed.** Si en `.dev-data` se cambió el PIN (pasó el 22 dic en la Revisión 4), `dos-pcs` y `respaldo-restaurar` se atoran en "código de enlace" / "rechaza un código equivocado". No es un error del código: corre las e2e con una base recién sembrada aparte, sin tocar `.dev-data`: `D=<carpeta temporal>/.dev-data && mkdir -p $D && DATABASE_URL="file:$D/chentel.db" npx prisma migrate deploy && DATABASE_URL="file:$D/chentel.db" npx prisma db seed`, y luego `E2E_DB=$D/chentel.db node scripts/e2e/dos-pcs.mjs` (la ruta debe contener `.dev-data` para que el seed acepte).
+15. **WhatsApp (Baileys) envejece rápido.** Con la `7.0.0-rc13` (mayo 2026) el QR salía, pero el teléfono rechazaba la vinculación; se arregló con la `7.3.0` (22 dic). Si "no deja vincular", lo primero es actualizar `@whiskeysockets/baileys` (`npm view @whiskeysockets/baileys dist-tags`). El registro de Baileys está en silencio (`pino({ level: 'silent' })`); para depurar, súbelo temporalmente.
 
 ## 2.1 Estado de A2 (implementada, falta Revisión 2)
 
@@ -504,7 +506,9 @@ Se acumularon tres revisiones. Hazlas en una sola sesión con el usuario, en la 
 
 Anota lo que pida cambiar; cada corrección va con su prueba (vitest o e2e) y su commit (preguntando).
 
-**Ojo con WhatsApp en la revisión:** `.dev-data/` tiene una sesión de WhatsApp vinculada. Los clientes del seed tienen teléfonos imposibles (`000…`), pero si el usuario crea un cliente con un número real, el aviso **sí se manda**. Díselo antes de empezar (o desvincula WhatsApp en Configuración, con PIN, si prefiere).
+**Ojo con WhatsApp en la revisión:** `.dev-data/` tiene una sesión de WhatsApp vinculada (se vinculó de nuevo el 22 dic, ya con Baileys 7.3.0; se vincula con el aviso del **encabezado**, no en Configuración). Los clientes del seed tienen teléfonos imposibles (`000…`), pero si el usuario crea un cliente con un número real, el aviso **sí se manda**. El usuario autorizó usar **su propio número** en las pruebas a mano (está en la memoria local del asistente; **nunca lo escribas en el repo**, que es público).
+
+**Avance del 22 dic (sesión 2):** el usuario eligió el orden R4 → R3 → R2. La DYMO está en el taller: **lo de imprimir (R2 y R4) se pasa a D4**. En `.dev-data` el PIN ya no es `1234` (lo cambió el usuario; él lo sabe). Con Baileys 7.3.0 se volvieron a correr todas las e2e y pasan (`dos-pcs` y `respaldo-restaurar` con `E2E_DB`, trampa 14).
 
 **Revisión 2 — dos PCs y etiqueta de recuperación (A2):**
 - [ ] Imprimir la **etiqueta de recuperación** en la DYMO. El código solo se ve cuando se crea (se guarda cifrado), así que se imprime en el **asistente de una instalación nueva** (carpeta de datos vacía: `d=$(mktemp -d) && CHENTEL_DATA_DIR=$d npm run dev`) o con **"Etiqueta nueva"** en la tarjeta de Respaldos (ojo: cambia el código; en `.dev-data` da igual). Usa el diálogo del sistema a propósito, porque es un secreto. Revisar tamaño 3.5" × 1.125", que el código se lea bien y que no se corte.

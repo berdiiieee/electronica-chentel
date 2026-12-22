@@ -7,6 +7,8 @@
 // Variables opcionales:
 //   DATA_DIR     carpeta de datos. Si no se da, se usa una copia temporal de
 //                .dev-data/chentel.db SIN la sesión de WhatsApp (nunca manda mensajes).
+//   E2E_DB       base que se copia en lugar de .dev-data/chentel.db (por ejemplo, una recién
+//                sembrada si en .dev-data cambiaron el PIN). También la usan dos-pcs y respaldo-restaurar.
 //   USER_DATA    carpeta de Electron (--user-data-dir). Una distinta por instancia
 //                permite abrir dos copias a la vez (el candado de instancia única es por carpeta).
 //   SHOTS        carpeta de capturas (por defecto, una temporal que se imprime al final).
@@ -23,7 +25,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { APP, launchApp } from './app.mjs'
+import { SOURCE_DB, launchApp } from './app.mjs'
 
 const STEPS = process.argv[2] ?? process.env.STEPS
 if (!STEPS) {
@@ -39,8 +41,7 @@ let DATA_DIR = process.env.DATA_DIR
 if (!PKG && !DATA_DIR) {
   DATA_DIR = path.join(tmp, 'datos')
   fs.mkdirSync(DATA_DIR, { recursive: true })
-  const devDb = path.join(APP, '.dev-data', 'chentel.db')
-  if (fs.existsSync(devDb)) fs.copyFileSync(devDb, path.join(DATA_DIR, 'chentel.db'))
+  if (fs.existsSync(SOURCE_DB)) fs.copyFileSync(SOURCE_DB, path.join(DATA_DIR, 'chentel.db'))
 }
 const MODE = process.env.MODE ?? 'principal'
 if (DATA_DIR && MODE === 'principal' && !fs.existsSync(path.join(DATA_DIR, 'config.json'))) {

@@ -4,11 +4,11 @@
 // 2. Respaldar ahora → un cliente nuevo → Restaurar el respaldo → el cliente nuevo ya no está
 // 3. "Se descompone la PC": carpeta de datos NUEVA y vacía → asistente → Recuperar desde un
 //    respaldo con la etiqueta → todo regresa (clientes, notas, folio, PIN, respaldos andando)
-// Usa una copia de .dev-data/chentel.db (sin WhatsApp) y carpetas temporales.
+// Usa una copia de .dev-data/chentel.db o de E2E_DB (sin WhatsApp) y carpetas temporales.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { APP, launchApp, sleep } from './app.mjs'
+import { SOURCE_DB, launchApp, sleep } from './app.mjs'
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'chentel-respaldo-'))
 const SHOTS = process.env.SHOTS ?? path.join(tmp, 'capturas')
@@ -24,7 +24,7 @@ const oldData = path.join(tmp, 'pc-vieja')
 const newData = path.join(tmp, 'pc-nueva')
 fs.mkdirSync(oldData, { recursive: true })
 fs.mkdirSync(newData, { recursive: true })
-fs.copyFileSync(path.join(APP, '.dev-data', 'chentel.db'), path.join(oldData, 'chentel.db'))
+fs.copyFileSync(SOURCE_DB, path.join(oldData, 'chentel.db'))
 fs.writeFileSync(
   path.join(oldData, 'config.json'),
   JSON.stringify({ mode: 'principal', deviceName: 'Taller' })

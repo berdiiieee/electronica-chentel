@@ -8,6 +8,12 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 export const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+/**
+ * Base que copian las pruebas: la de desarrollo, o la de E2E_DB. Las pruebas usan el PIN
+ * (1234) y la etiqueta de `npm run db:seed`: si se cambiaron en .dev-data, da E2E_DB con una
+ * base recién sembrada (ver docs/plan-siguiente-fase.md, trampa 14).
+ */
+export const SOURCE_DB = process.env.E2E_DB ?? path.join(APP, '.dev-data', 'chentel.db')
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const KEYS = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, Backspace: 8, Tab: 9, F2: 113 }

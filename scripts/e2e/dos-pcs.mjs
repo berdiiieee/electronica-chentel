@@ -3,13 +3,13 @@
 // 1. Enlazar con el código  2. Nota en la secundaria → aparece sola en la principal
 // 3. Apagón de la principal → aviso y campos desactivados  4. Vuelve → se reconecta sola
 // 5. Desenlazar → la secundaria muestra "Esta PC fue desenlazada"  6. Revisión de red
-// Usa una copia de .dev-data/chentel.db (sin WhatsApp) y carpetas temporales.
+// Usa una copia de .dev-data/chentel.db o de E2E_DB (sin WhatsApp) y carpetas temporales.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import https from 'node:https'
 import os from 'node:os'
 import path from 'node:path'
-import { APP, launchApp, sleep } from './app.mjs'
+import { SOURCE_DB, launchApp, sleep } from './app.mjs'
 
 const LAN_PORT = process.env.LAN_PORT ?? '47890'
 const DISCOVERY_PORT = process.env.DISCOVERY_PORT ?? '47891'
@@ -21,7 +21,7 @@ const pData = path.join(tmp, 'principal-datos')
 const sData = path.join(tmp, 'secundaria-datos')
 fs.mkdirSync(pData, { recursive: true })
 fs.mkdirSync(sData, { recursive: true })
-fs.copyFileSync(path.join(APP, '.dev-data', 'chentel.db'), path.join(pData, 'chentel.db'))
+fs.copyFileSync(SOURCE_DB, path.join(pData, 'chentel.db'))
 fs.writeFileSync(
   path.join(pData, 'config.json'),
   JSON.stringify({ mode: 'principal', deviceName: 'Taller' })
