@@ -1,246 +1,282 @@
-import { useEffect, useState, useRef, type ReactElement } from 'react'
-import { useConfirm } from '@/hooks/use-confirm'
-import { Input } from '@/components/ui/input'
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ChevronRight, Loader2, Search, UserPlus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog'
+import { MissingFields } from '@/components/common/MissingFields'
 import { useLiveRefresh } from '@/lib/system'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import { formatDate, formatPhone, onlyDigits } from '@/lib/format'
 import { toast } from '@/hooks/use-toast'
 import type { Client } from '@/types'
 
+interface ClientRow extends Client {
+  noteCount: number
+  lastVisit: string | null
+}
+
 export default function Clients(): ReactElement {
-  const [confirmDialog, confirm] = useConfirm()
-  const [clients, setClients] = useState<Client[]>([])
+  const navigate = useNavigate()
   const [search, setSearch] = useState('')
-  const [showForm, setShowForm] = useState(false)
-  const [name, setName] = useState('')
-  const [phone, setPhone] = useState('')
-  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const [clients, setClients] = useState<ClientRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [contextMenu, setContextMenu] = useState<{
-    x: number
-    y: number
-    client: Client
-  } | null>(null)
-  const [deleting, setDeleting] = useState(false)
-  const searchTimer = useRef<number | null>(null)
-  // Se recarga sola si cambian los datos (en esta PC o en la otra)
-  const [liveKey, setLiveKey] = useState(0)
-  const silentReload = useRef(false)
-  useLiveRefresh(['Client', 'ServiceNote'], () => {
-    silentReload.current = true
-    setLiveKey((k) => k + 1)
-  })
-
-  // Close context menu on click outside
-  useEffect(() => {
-    if (!contextMenu) return
-    const close = (): void => setContextMenu(null)
-    document.addEventListener('click', close)
-    return () => document.removeEventListener('click', close)
-  }, [contextMenu])
+  const [error, setError] = useState('')
+  const [creating, setCreating] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const requestId = useRef(0)
 
   useEffect(() => {
-    if (searchTimer.current) {
-      clearTimeout(searchTimer.current)
-    }
-    searchTimer.current = window.setTimeout(() => {
-      setError('')
-      // Las recargas en vivo no muestran "Cargando…" (evita parpadeos)
-      if (!silentReload.current) setLoading(true)
-      silentReload.current = false
-      api<Client[]>(`/clients${search ? `?q=${encodeURIComponent(search)}` : ''}`, { retry: 2 })
-        .then(setClients)
-        .catch((err) => {
-          console.error('Clients load error:', err)
-          setError(err instanceof Error ? err.message : 'Error al cargar clientes')
+    const t = setTimeout(() => setQuery(search.trim()), 300)
+    return () => clearTimeout(t)
+  }, [search])
+
+  const load = useCallback(
+    (silent: boolean): void => {
+      const id = ++requestId.current
+      if (!silent) setLoading(true)
+      const p = new URLSearchParams({ withStats: 'true' })
+      if (query) p.set('q', query)
+      api<ClientRow[]>(`/clients?${p.toString()}`)
+        .then((rows) => {
+          if (id !== requestId.current) return
+          setClients(rows)
+          setError('')
         })
-        .finally(() => setLoading(false))
-    }, 300)
-    return () => {
-      if (searchTimer.current) {
-        clearTimeout(searchTimer.current)
-        searchTimer.current = null
-      }
-    }
-  }, [search, liveKey])
+        .catch((err) => {
+          if (id === requestId.current)
+            setError(err instanceof Error ? err.message : 'No se pudieron cargar los clientes')
+        })
+        .finally(() => {
+          if (id === requestId.current) setLoading(false)
+        })
+    },
+    [query]
+  )
 
-  async function handleCreate(e: React.FormEvent): Promise<void> {
-    e.preventDefault()
-    setError('')
-    const digits = phone.replace(/\D/g, '')
-    if (digits.length !== 10) {
-      setError('El teléfono debe tener 10 dígitos')
-      return
-    }
-    try {
-      const client = await api<Client>('/clients', {
-        method: 'POST',
-        body: JSON.stringify({ name, phone: digits })
-      })
-      setClients((prev) => [client, ...prev])
-      setName('')
-      setPhone('')
-      setShowForm(false)
-      toast({ title: 'Cliente creado correctamente' })
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error al crear el cliente')
-    }
-  }
-
-  async function handleDelete(client: Client): Promise<void> {
-    const ok = await confirm({
-      title: `¿Mandar a ${client.name} a la Papelera?`,
-      description: 'Se puede recuperar desde Configuración → Papelera.',
-      confirmLabel: 'Mandar a la Papelera',
-      destructive: true
-    })
-    if (!ok) return
-    setDeleting(true)
-    try {
-      await api(`/clients/${client.id}`, { method: 'DELETE' })
-      setClients((prev) => prev.filter((c) => c.id !== client.id))
-      setContextMenu(null)
-      toast({ title: 'Cliente enviado a la Papelera' })
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Error al eliminar el cliente'
-      toast({ title: 'Error', description: msg, variant: 'destructive' })
-    }
-    setDeleting(false)
-  }
+  useEffect(() => {
+    const t = setTimeout(() => load(false), 0)
+    return () => clearTimeout(t)
+  }, [load])
+  useLiveRefresh(['Client', 'ServiceNote'], () => load(true))
 
   return (
-    <div className="flex flex-1 flex-col gap-5 px-6 pt-6 pb-16">
-      {confirmDialog}
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
-
-      <div className="flex items-center justify-between">
-        <div className="relative">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-8 pt-6 pb-10">
+      <div className="flex items-center gap-3">
+        <div className="relative flex-1">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-4 size-6 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
           <Input
-            placeholder="Buscar cliente..."
-            className="w-72 pl-8"
+            ref={searchRef}
+            autoFocus
+            aria-label="Buscar cliente"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && clients.length === 1 && query === search.trim())
+                navigate(`/clients/${clients[0].id}`)
+              if (e.key === 'Escape') setSearch('')
+            }}
+            placeholder="Buscar por nombre o teléfono"
+            className="h-14 pr-12 pl-13 text-lg"
           />
-          <svg
-            className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-            />
-          </svg>
+          {search && (
+            <button
+              type="button"
+              aria-label="Borrar búsqueda"
+              onClick={() => {
+                setSearch('')
+                searchRef.current?.focus()
+              }}
+              className="absolute top-1/2 right-3 flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-accent"
+            >
+              <X className="size-5" aria-hidden />
+            </button>
+          )}
         </div>
-        <Button onClick={() => setShowForm(!showForm)} className="text-sm">
-          {showForm ? 'Cancelar' : 'Nuevo Cliente'}
+        <Button size="lg" className="h-14" onClick={() => setCreating(true)}>
+          <UserPlus aria-hidden /> Nuevo cliente
         </Button>
       </div>
 
-      {showForm && (
-        <form
-          onSubmit={handleCreate}
-          className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-5"
+      {error && (
+        <p
+          role="alert"
+          className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
         >
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Nombre</label>
-            <Input
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Juan Pérez"
-              className="w-56"
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Teléfono *</label>
-            <Input
-              required
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="5550101234"
-              inputMode="numeric"
-              pattern="[0-9]{10}"
-              maxLength={10}
-              title="Ingresa 10 dígitos"
-              className="w-44"
-            />
-          </div>
-          <Button type="submit" className="text-sm">
-            Guardar
-          </Button>
-        </form>
+          {error}
+        </p>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-border bg-card">
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-border bg-muted/30">
-              <th className="px-5 py-3.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Nombre
-              </th>
-              <th className="px-5 py-3.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Teléfono
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {clients.map((c, i) => (
-              <tr
-                key={c.id}
-                className={`border-b border-border transition-colors hover:bg-accent/30 ${
-                  i === clients.length - 1 ? 'border-b-0' : ''
-                }`}
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  const x = Math.min(e.clientX, window.innerWidth - 180)
-                  const y = Math.min(e.clientY, window.innerHeight - 80)
-                  setContextMenu({ x, y, client: c })
-                }}
+      {loading && clients.length === 0 ? (
+        <p className="flex items-center gap-2 py-10 text-lg text-muted-foreground">
+          <Loader2 className="size-5 animate-spin" aria-hidden /> Cargando clientes…
+        </p>
+      ) : clients.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-border px-6 py-14 text-center text-lg text-muted-foreground">
+          {query ? `No hay clientes que coincidan con “${query}”.` : 'Todavía no hay clientes.'}
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2" aria-label="Clientes">
+          {clients.map((c) => (
+            <li key={c.id}>
+              <Link
+                to={`/clients/${c.id}`}
+                className="grid grid-cols-[minmax(0,1fr)_11rem_9rem_10rem_1.5rem] items-center gap-5 rounded-xl border border-border bg-card px-5 py-4 transition-colors hover:border-primary/50 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none"
               >
-                <td className="px-5 py-3.5 text-sm font-medium text-foreground">{c.name}</td>
-                <td className="px-5 py-3.5 text-sm text-muted-foreground">{c.phone ?? '—'}</td>
-              </tr>
-            ))}
-            {loading ? (
-              <tr>
-                <td colSpan={2} className="px-5 py-12 text-center text-sm text-muted-foreground">
-                  Cargando...
-                </td>
-              </tr>
-            ) : clients.length === 0 ? (
-              <tr>
-                <td colSpan={2} className="px-5 py-12 text-center text-sm text-muted-foreground">
-                  No hay clientes registrados
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+                <span className="truncate text-lg font-semibold text-foreground">{c.name}</span>
+                <span className="text-lg text-foreground">
+                  {formatPhone(c.phone)}
+                  {c.phoneCountry === 'us' && (
+                    <span className="ml-1 text-sm text-muted-foreground">(EE. UU.)</span>
+                  )}
+                </span>
+                <span className="text-base text-muted-foreground">
+                  {c.noteCount === 0
+                    ? 'Sin notas'
+                    : c.noteCount === 1
+                      ? '1 nota'
+                      : `${c.noteCount} notas`}
+                </span>
+                <span className="text-base text-muted-foreground">
+                  {c.lastVisit ? `Vino el ${formatDate(c.lastVisit)}` : '—'}
+                </span>
+                <ChevronRight className="size-5 text-muted-foreground" aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
 
-      {contextMenu && (
-        <div
-          className="fixed z-50 min-w-40 rounded-lg border border-border bg-card py-1 shadow-xl"
-          style={{ left: contextMenu.x, top: contextMenu.y }}
-        >
-          <button
-            type="button"
-            className="flex w-full items-center px-3 py-2 text-left text-sm text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
-            disabled={deleting}
-            onClick={() => handleDelete(contextMenu.client)}
-          >
-            {deleting ? 'Eliminando...' : 'Eliminar cliente'}
-          </button>
-        </div>
+      {creating && (
+        <NewClientDialog
+          initialName={/\d/.test(search) ? '' : search.trim()}
+          initialPhone={/\d/.test(search) ? onlyDigits(search) : ''}
+          onCancel={() => setCreating(false)}
+          onCreated={(c) => {
+            setCreating(false)
+            navigate(`/clients/${c.id}`)
+          }}
+        />
       )}
     </div>
+  )
+}
+
+function NewClientDialog({
+  initialName,
+  initialPhone,
+  onCancel,
+  onCreated
+}: Readonly<{
+  initialName: string
+  initialPhone: string
+  onCancel: () => void
+  onCreated: (c: Client) => void
+}>): ReactElement {
+  const [name, setName] = useState(initialName)
+  const [phone, setPhone] = useState(initialPhone)
+  const [isUS, setIsUS] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const missing: string[] = []
+  if (!name.trim()) missing.push('nombre')
+  if (onlyDigits(phone).length !== 10) missing.push('teléfono de 10 dígitos')
+
+  async function save(): Promise<void> {
+    setBusy(true)
+    setError('')
+    try {
+      const c = await api<Client>('/clients', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: name.trim(),
+          phone: onlyDigits(phone),
+          phoneCountry: isUS ? 'us' : 'mx'
+        })
+      })
+      toast({ title: `${c.name} quedó registrado` })
+      onCreated(c)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        const existing = (err.data as { client?: Client })?.client
+        setError(err.message)
+        if (existing) {
+          toast({ title: 'Ese teléfono ya tenía cliente', description: 'Te llevo a su ficha.' })
+          onCreated(existing)
+        }
+      } else setError(err instanceof Error ? err.message : 'No se pudo guardar')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle className="text-2xl">Nuevo cliente</DialogTitle>
+          <DialogDescription className="text-base">
+            El teléfono identifica al cliente: dos personas pueden llamarse igual.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="new-client-name">Nombre *</Label>
+            <Input
+              id="new-client-name"
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="new-client-phone">Teléfono (10 dígitos) *</Label>
+            <Input
+              id="new-client-phone"
+              inputMode="numeric"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="000 000 0000"
+            />
+          </div>
+          <label className="flex cursor-pointer items-center gap-3 text-base">
+            <Switch checked={isUS} onCheckedChange={setIsUS} />
+            Es un número de Estados Unidos (+1)
+          </label>
+          {error && (
+            <p
+              role="alert"
+              className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
+            >
+              {error}
+            </p>
+          )}
+        </div>
+        <DialogFooter className="items-center gap-3 sm:justify-between">
+          <MissingFields missing={missing} />
+          <div className="flex gap-3">
+            <Button variant="outline" size="lg" onClick={onCancel} disabled={busy}>
+              Cancelar
+            </Button>
+            <Button size="lg" disabled={busy || missing.length > 0} onClick={() => void save()}>
+              {busy ? 'Guardando…' : 'Guardar cliente'}
+            </Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

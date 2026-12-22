@@ -16,6 +16,7 @@ export function Header(): ReactElement {
   const { pathname } = useLocation()
   let title = pageTitles[pathname]
   if (!title && /^\/notes\/.+/.test(pathname)) title = 'Detalle de nota'
+  if (!title && /^\/clients\/.+/.test(pathname)) title = 'Ficha del cliente'
   title ??= 'Electrónica Chentel'
 
   return (

@@ -216,12 +216,15 @@ try {
   const copies = fs.readdirSync(path.join(sData, 'respaldos')).filter((f) => f.endsWith('.chbk'))
   check(copies.length === 1, `la secundaria guardó su copia (${copies[0]})`)
   await S.waitFor(
-    `!document.body.innerText.match(/Copia en esta PC\s*Todavía no hay/)`,
+    `!document.body.innerText.match(/Copia en esta PC\\s*Todavía no hay/)`,
     'fecha de la copia en pantalla'
   )
   await S.shot('4b-copia')
   const status = await P.api('GET', '/backup/status')
-  check(status.data.remoteCopy?.device === 'Mostrador', 'la principal sabe que Mostrador tiene copia')
+  check(
+    status.data.remoteCopy?.device === 'Mostrador',
+    'la principal sabe que Mostrador tiene copia'
+  )
 
   const devices = await P.api('GET', '/devices')
   const mostrador = devices.data.devices.find((d) => d.name === 'Mostrador')

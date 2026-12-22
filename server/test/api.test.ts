@@ -10,7 +10,7 @@ type Item = {
   deliveredAt: string | null
   warranty: object | null
 }
-type Note = { id: string; ticketNumber: string; status: string; items: Item[] }
+type Note = { id: string; ticketNumber: string; status: string; date?: string; items: Item[] }
 type Page = { notes: Note[]; nextCursor: string | null }
 type Client = { id: string; name: string; phone: string }
 
@@ -220,6 +220,18 @@ describe('varios aparatos en una nota', () => {
       const r = await t.req<Page>('GET', `/api/service-notes?q=${encodeURIComponent(q)}`)
       expect(r.data.notes.map((x) => x.id)).toContain(n.id)
     }
+    // Un cliente cuyo teléfono contiene esos números no sale al buscar el código
+    const other = await t.req<Client>('POST', '/api/clients', {
+      name: 'Teléfono parecido',
+      phone: `00000${digits.padStart(5, '0')}`.slice(-10)
+    })
+    await t.req('POST', '/api/service-notes', {
+      clientId: other.data.id,
+      items: [{ deviceType: 'tele', brand: 'LG', defect: 'x' }],
+      sendWhatsApp: false
+    })
+    const byCode = await t.req<Page>('GET', `/api/service-notes?q=${digits}-b`)
+    expect(byCode.data.notes.map((x) => x.id)).toEqual([n.id])
   })
 
   it('entregar uno de dos: la nota sigue en taller; al entregar el otro pasa a Entregados', async () => {
@@ -350,6 +362,20 @@ describe('varios aparatos en una nota', () => {
     expect(second.data.notes.some((n) => ids.has(n.id))).toBe(false)
   })
 
+  it('recargar "hasta" la última cargada no pierde nada aunque lleguen notas nuevas', async () => {
+    const first = await t.req<Page>('GET', '/api/service-notes?limit=3')
+    const last = first.data.notes[2]
+    const through = `${new Date(last.date as unknown as string).getTime()}_${last.id}`
+    await newNote({ brand: 'Nueva en vivo' })
+    const again = await t.req<Page>(
+      'GET',
+      `/api/service-notes?limit=3&through=${encodeURIComponent(through)}`
+    )
+    expect(again.data.notes).toHaveLength(4)
+    expect(again.data.notes[3].id).toBe(last.id)
+    expect(again.data.nextCursor).toBeTruthy()
+  })
+
   it('un solo WhatsApp de recibido que nombra los dos aparatos', async () => {
     const n = await newNote({ items: two, sendWhatsApp: true })
     await new Promise((r) => setTimeout(r, 300))
@@ -397,5 +423,25 @@ describe('versión', () => {
     )
     expect(r.data.version).toBeTruthy()
     expect(r.data.schema).toBeTruthy()
+  })
+})
+
+describe('ficha del cliente', () => {
+  it('lista con cuántas notas tiene y su última visita; ficha y sus notas', async () => {
+    const list = await t.req<{ id: string; noteCount: number; lastVisit: string | null }[]>(
+      'GET',
+      '/api/clients?withStats=true&q=ramon'
+    )
+    const me = list.data.find((c) => c.id === client.id)
+    expect(me?.noteCount).toBeGreaterThan(0)
+    expect(me?.lastVisit).toBeTruthy()
+
+    const one = await t.req<{ name: string; noteCount: number }>('GET', `/api/clients/${client.id}`)
+    expect(one.data.name).toBe('Ramón Pérez')
+    expect(one.data.noteCount).toBe(me?.noteCount)
+
+    const notes = await t.req<Page>('GET', `/api/service-notes?clientId=${client.id}&limit=500`)
+    expect(notes.data.notes.length).toBe(me?.noteCount)
+    expect((await t.req('GET', '/api/clients/no-existe')).status).toBe(404)
   })
 })

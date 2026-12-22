@@ -267,6 +267,11 @@ const listQuery = z.object({
   sortOrder: z.enum(['asc', 'desc']).catch('desc'),
   /** Para "Cargar más": el `nextCursor` de la página anterior */
   cursor: z.string().optional(),
+  /**
+   * Para recargar en vivo sin perder lo ya cargado: trae todo desde el principio
+   * hasta esa nota (incluida), aunque hayan llegado notas nuevas.
+   */
+  through: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).catch(50)
 })
 
@@ -295,7 +300,9 @@ export async function listNotes(req: Request, res: Response): Promise<void> {
       { searchText: { contains: key } },
       { client: { searchText: { contains: key } } }
     ]
-    if (digits.length >= 3) or.push({ client: { phone: { contains: digits } } })
+    // "1012-B" o "ID-1012b" es el código de un aparato, no un pedazo de teléfono
+    const looksLikeCode = /^(id[-\s]?)?\d+[-\s]?[a-z]$/i.test(query.q)
+    if (digits.length >= 3 && !looksLikeCode) or.push({ client: { phone: { contains: digits } } })
     and.push({ OR: or })
   }
   if (query.from || query.to) {
@@ -310,18 +317,44 @@ export async function listNotes(req: Request, res: Response): Promise<void> {
     and.push({ OR: [{ date: { [op]: c.date } }, { date: c.date, id: { [op]: c.id } }] })
   }
 
+  let limit = query.limit
+  if (query.through) {
+    const c = decodeCursor(query.through)
+    const op = query.sortOrder === 'desc' ? 'gte' : 'lte'
+    const strict = query.sortOrder === 'desc' ? 'gt' : 'lt'
+    and.push({ OR: [{ date: { [strict]: c.date } }, { date: c.date, id: { [op]: c.id } }] })
+    limit = 1000
+  }
+
   const rows = await prisma.serviceNote.findMany({
     where: { AND: and },
     include: listInclude,
     orderBy: [{ date: query.sortOrder }, { id: query.sortOrder }],
-    take: query.limit + 1
+    take: limit + 1
   })
-  const notes = rows.slice(0, query.limit)
+  const notes = rows.slice(0, limit)
   const last = notes[notes.length - 1]
-  res.json({
-    notes,
-    nextCursor: rows.length > query.limit && last ? `${last.date.getTime()}_${last.id}` : null
-  })
+  let nextCursor: string | null = null
+  if (last && (rows.length > limit || query.through)) {
+    // Con `through` se pregunta aparte si hay más después de la última
+    const more =
+      rows.length > limit ||
+      (await prisma.serviceNote.count({
+        where: {
+          AND: [
+            ...and.slice(0, -1),
+            {
+              OR: [
+                { date: { [query.sortOrder === 'desc' ? 'lt' : 'gt']: last.date } },
+                { date: last.date, id: { [query.sortOrder === 'desc' ? 'lt' : 'gt']: last.id } }
+              ]
+            }
+          ]
+        }
+      })) > 0
+    if (more) nextCursor = `${last.date.getTime()}_${last.id}`
+  }
+  res.json({ notes, nextCursor })
 }
 
 /** Cuántas notas hay en cada pestaña de la lista. */

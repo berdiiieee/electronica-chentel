@@ -1,0 +1,119 @@
+// Fase C: lista de notas (pestañas, conteos, buscador, "Cargar más") y ficha del cliente
+// (editar teléfono repetido, "Nueva nota para este cliente"). Usa `npm run db:seed`.
+//   npm run e2e -- scripts/e2e/flujos/c-lista-clientes.mjs
+const check = (ok, msg) => {
+  if (!ok) throw new Error('Falló: ' + msg)
+  console.log('✓', msg)
+}
+
+export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
+  const click = async (text, scope = 'body') => {
+    const r = await js(`(() => {
+      const root = document.querySelector(${JSON.stringify(scope)})
+      const els = [...(root?.querySelectorAll('button, a') ?? [])]
+        .filter(e => e.textContent.trim().includes(${JSON.stringify(text)}) && !e.disabled)
+      if (!els.length) return 'NO ENCONTRADO'
+      els[0].click(); return 'clic'
+    })()`)
+    if (r !== 'clic') throw new Error(`No se pudo dar clic en "${text}" (${scope}): ${r}`)
+    await sleep(400)
+  }
+  const rows = () => js(`document.querySelectorAll('ul[aria-label="Notas"] > li').length`)
+
+  await sleep(2000)
+  // Más notas para probar "Cargar más": 55 notas nuevas por la API
+  const fer = (await api('GET', '/clients?q=fernanda')).data[0]
+  for (let i = 0; i < 55; i++) {
+    const r = await api('POST', '/service-notes', {
+      clientId: fer.id,
+      items: [{ deviceType: 'tele', brand: 'LG', defect: `Prueba ${i}` }],
+      sendWhatsApp: false
+    })
+    if (r.status !== 201) throw new Error('No se creó la nota de prueba: ' + JSON.stringify(r.data))
+  }
+
+  // 1. Pestañas con conteo
+  // Entrar de nuevo a la lista (pantalla nueva, primera página de 50)
+  await js(`location.hash = '#/clients'`)
+  await sleep(800)
+  await js(`localStorage.removeItem('chentel-notes-tab'); location.hash = '#/notes'`)
+  await waitFor(`document.querySelectorAll('ul[aria-label="Notas"] > li').length > 0`, 'lista')
+  const counts = (await api('GET', '/service-notes/counts')).data
+  await waitFor(
+    `document.querySelector('[role="tablist"]').innerText.includes('En taller\\n${counts.pending}')`,
+    'conteo de En taller'
+  )
+  check(true, `pestaña "En taller" con ${counts.pending}`)
+  await waitFor(
+    `document.querySelectorAll('ul[aria-label="Notas"] > li').length === 50`,
+    '50 renglones'
+  )
+  check(
+    await js(`document.body.innerText.includes('Cargar 50 más')`),
+    'muestra 50 y el botón "Cargar 50 más"'
+  )
+  await click('Cargar 50 más')
+  await waitFor(`document.querySelectorAll('ul[aria-label="Notas"] > li').length > 50`, 'cargó más')
+  check((await rows()) === counts.pending, `con "Cargar más" ya están las ${counts.pending}`)
+  await shot('cl1-lista')
+
+  // 2. Una recarga en vivo no pierde lo cargado
+  await api('POST', '/service-notes', {
+    clientId: fer.id,
+    items: [{ deviceType: 'tele', brand: 'LG', defect: 'En vivo' }],
+    sendWhatsApp: false
+  })
+  await waitFor(
+    `document.querySelectorAll('ul[aria-label="Notas"] > li').length === ${counts.pending + 1}`,
+    'la nota nueva aparece sin perder lo cargado'
+  )
+  check(true, 'la recarga en vivo conserva lo ya cargado')
+
+  // 3. Buscador: por ID con letra, y Enter con un solo resultado abre la nota
+  await type('input[aria-label="Buscar notas"]', '1010-b')
+  await waitFor(
+    `document.querySelectorAll('ul[aria-label="Notas"] > li').length === 1`,
+    'un resultado'
+  )
+  check(
+    await js(`document.body.innerText.includes('ID-1010')`),
+    'buscar "1010-b" encuentra ID-1010'
+  )
+  await shot('cl2-buscar')
+  await key('Enter')
+  await waitFor(
+    `location.hash.startsWith('#/notes/') && !!document.querySelector('article')`,
+    'detalle'
+  )
+  check(true, 'Enter con un solo resultado abre la nota')
+
+  // 4. Clientes: ficha, teléfono repetido, nueva nota para este cliente
+  await js(`location.hash = '#/clients'`)
+  await waitFor(
+    `document.querySelectorAll('ul[aria-label="Clientes"] > li').length > 0`,
+    'clientes'
+  )
+  await shot('cl3-clientes')
+  await type('input[aria-label="Buscar cliente"]', 'ricardo')
+  await waitFor(`document.querySelectorAll('ul[aria-label="Clientes"] > li').length === 1`, 'uno')
+  await key('Enter')
+  await waitFor(`!!document.querySelector('#c-phone')`, 'ficha')
+  await js(`(() => {
+    const el = document.querySelector('#c-phone')
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    set.call(el, '0000001001'); el.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  await sleep(300)
+  await click('Guardar cambios')
+  await waitFor(`document.body.innerText.includes('Ese teléfono ya es de Fernanda')`, 'aviso')
+  check(true, 'avisa que el teléfono ya es de otro cliente')
+  await shot('cl4-ficha')
+  await click('Deshacer cambios')
+  await click('Nueva nota para este cliente')
+  await waitFor(
+    `document.body.innerText.includes('Ricardo Mendoza') && location.hash === '#/notes/new'`,
+    'nota'
+  )
+  check(true, 'Nueva nota llega con el cliente ya elegido')
+  await shot('cl5-nueva-nota-cliente')
+}

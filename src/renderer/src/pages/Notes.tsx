@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Clock, Loader2, Plus, Search, X } from 'lucide-react'
+import { Loader2, Plus, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { StatusBadge } from '@/components/common/StatusBadge'
+import { NoteRow } from '@/components/notes/NoteRow'
 import { useLiveRefresh } from '@/lib/system'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { formatDate, formatPhone } from '@/lib/format'
-import { daysLabel, daysSince, deviceLabel, isItemClosed, LONG_STAY_DAYS } from '@/lib/notes'
 import type { NotePage, ServiceNote } from '@/types'
 
 type Tab = 'pending' | 'completed' | 'delivered' | 'all'
@@ -28,6 +26,12 @@ function savedTab(): Tab {
   return TABS.some((t) => t.value === v) ? (v as Tab) : 'pending'
 }
 
+/** Cursor de la última nota de la lista (mismo formato que el del servidor). */
+function cursorOf(notes: ServiceNote[]): string | null {
+  const last = notes[notes.length - 1]
+  return last ? `${new Date(last.date).getTime()}_${last.id}` : null
+}
+
 type Counts = Record<'pending' | 'completed' | 'delivered' | 'cancelled' | 'total', number>
 
 export default function Notes(): ReactElement {
@@ -42,8 +46,8 @@ export default function Notes(): ReactElement {
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
-  // Cuántas hay cargadas, para que una recarga en vivo no pierda "Cargar más"
-  const loadedRef = useRef(PAGE)
+  // Hasta qué nota se cargó, para que una recarga en vivo no pierda "Cargar más"
+  const lastLoadedRef = useRef<string | null>(null)
   const requestId = useRef(0)
 
   // El buscador espera a que se deje de escribir
@@ -53,13 +57,14 @@ export default function Notes(): ReactElement {
   }, [search])
 
   const params = useCallback(
-    (limit: number, cursor?: string): string => {
+    (limit: number, cursor?: string, through?: string): string => {
       const p = new URLSearchParams()
       // Al buscar se busca en todas, para no "perder" una nota por estar en otra pestaña
       if (tab !== 'all' && !query) p.set('status', tab)
       if (query) p.set('q', query)
       p.set('limit', String(limit))
       if (cursor) p.set('cursor', cursor)
+      if (through) p.set('through', through)
       return p.toString()
     },
     [tab, query]
@@ -70,12 +75,12 @@ export default function Notes(): ReactElement {
       const id = ++requestId.current
       if (!silent) {
         setLoading(true)
-        loadedRef.current = PAGE
+        lastLoadedRef.current = null
       }
       setError('')
-      const limit = silent ? Math.min(500, Math.max(PAGE, loadedRef.current)) : PAGE
+      const through = silent ? (lastLoadedRef.current ?? undefined) : undefined
       Promise.all([
-        api<NotePage>(`/service-notes?${params(limit)}`),
+        api<NotePage>(`/service-notes?${params(PAGE, undefined, through)}`),
         api<Counts>('/service-notes/counts')
       ])
         .then(([page, c]) => {
@@ -83,6 +88,7 @@ export default function Notes(): ReactElement {
           setNotes(page.notes)
           setNextCursor(page.nextCursor)
           setCounts(c)
+          lastLoadedRef.current = cursorOf(page.notes)
         })
         .catch((err) => {
           if (id !== requestId.current) return
@@ -109,10 +115,9 @@ export default function Notes(): ReactElement {
       const page = await api<NotePage>(`/service-notes?${params(PAGE, nextCursor)}`)
       setNotes((prev) => {
         const seen = new Set(prev.map((n) => n.id))
-        const merged = [...prev, ...page.notes.filter((n) => !seen.has(n.id))]
-        loadedRef.current = merged.length
-        return merged
+        return [...prev, ...page.notes.filter((n) => !seen.has(n.id))]
       })
+      if (page.notes.length > 0) lastLoadedRef.current = cursorOf(page.notes)
       setNextCursor(page.nextCursor)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudieron cargar más notas')
@@ -256,84 +261,6 @@ export default function Notes(): ReactElement {
         </Button>
       )}
     </div>
-  )
-}
-
-function NoteRow({ note }: Readonly<{ note: ServiceNote }>): ReactElement {
-  const items = note.items
-  const single = items.length === 1
-  const open = items.filter((i) => !isItemClosed(i))
-  const inShop = note.status === 'pending' || note.status === 'completed'
-  const days = daysSince(note.date)
-  const long = inShop && days > LONG_STAY_DAYS
-  // Con un solo aparato se muestra su estado exacto (por ejemplo "No tiene arreglo")
-  const badgeStatus = single ? items[0].status : note.status
-
-  return (
-    <Link
-      to={`/notes/${note.id}`}
-      className="grid grid-cols-[11rem_minmax(0,1fr)_8.5rem_13rem] items-center gap-5 rounded-xl border border-border bg-card px-5 py-4 transition-colors hover:border-primary/50 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none"
-    >
-      <div className="min-w-0">
-        <p className="font-mono text-xl font-extrabold text-foreground">{note.ticketNumber}</p>
-        <p className="truncate text-base font-semibold text-foreground">{note.client?.name}</p>
-        <p className="text-base text-muted-foreground">{formatPhone(note.client?.phone)}</p>
-      </div>
-
-      <div className="min-w-0 text-base">
-        {single ? (
-          <>
-            <p className="truncate text-lg font-semibold text-foreground">
-              {deviceLabel(items[0]) || 'Aparato'}
-            </p>
-            <p className="truncate text-muted-foreground">{items[0].defect}</p>
-          </>
-        ) : (
-          <>
-            <p className="text-lg font-semibold text-foreground">{items.length} aparatos</p>
-            <ul className="text-muted-foreground">
-              {items.slice(0, 3).map((it) => (
-                <li key={it.id} className="flex min-w-0 gap-2">
-                  <span className="w-5 shrink-0 text-center font-bold text-foreground">
-                    {it.letter}
-                  </span>
-                  <span className="truncate">
-                    {deviceLabel(it)} · {it.defect}
-                  </span>
-                </li>
-              ))}
-              {items.length > 3 && <li>y {items.length - 3} más…</li>}
-            </ul>
-          </>
-        )}
-      </div>
-
-      <div className="text-base">
-        {inShop ? (
-          <p
-            className={cn(
-              'flex items-center gap-1.5',
-              long ? 'font-bold text-foreground' : 'text-muted-foreground'
-            )}
-            title={`Llegó el ${formatDate(note.date)}`}
-          >
-            {long && <Clock className="size-5 shrink-0" aria-hidden />}
-            {daysLabel(days)}
-          </p>
-        ) : (
-          <p className="text-muted-foreground">{formatDate(note.deliveredAt ?? note.date)}</p>
-        )}
-      </div>
-
-      <div className="flex flex-col items-start gap-1">
-        <StatusBadge status={badgeStatus} />
-        {!single && open.length > 0 && open.length < items.length && (
-          <span className="text-sm text-muted-foreground">
-            Faltan {open.length} de {items.length}
-          </span>
-        )}
-      </div>
-    </Link>
   )
 }
 

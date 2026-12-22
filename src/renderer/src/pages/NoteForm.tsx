@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { Link, useBlocker, useNavigate } from 'react-router-dom'
+import { Link, useBlocker, useLocation, useNavigate } from 'react-router-dom'
 import { CircleCheck, MessageCircle, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -44,6 +44,9 @@ interface CreatedNote {
 
 export default function NoteForm(): ReactElement {
   const navigate = useNavigate()
+  const location = useLocation()
+  // "Nueva nota para este cliente" (desde su ficha) llega con el cliente ya elegido
+  const presetClientId = (location.state as { clientId?: string } | null)?.clientId
 
   // Catálogos
   const [deviceTypes, setDeviceTypes] = useState<DeviceTypeResponse[]>([])
@@ -92,8 +95,15 @@ export default function NoteForm(): ReactElement {
         if (data.length > 0) setNoteChips(data.map((d) => d.text))
       })
       .catch(() => undefined)
-    clientSearchRef.current?.focus()
-  }, [])
+    if (presetClientId) {
+      api<Client>(`/clients/${presetClientId}`)
+        .then((c) => {
+          setClient({ kind: 'existing', client: { ...c, serviceNotes: [] } as ClientSearchResult })
+          setTimeout(() => firstDeviceRef.current?.focus(), 0)
+        })
+        .catch(() => clientSearchRef.current?.focus())
+    } else clientSearchRef.current?.focus()
+  }, [presetClientId])
 
   /* ---------------- aparatos ---------------- */
 

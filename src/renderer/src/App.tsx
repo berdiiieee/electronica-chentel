@@ -4,6 +4,7 @@ import { Sidebar } from './components/layout/Sidebar'
 import { Header } from './components/layout/Header'
 import { BackupBanner } from '@/components/backup/BackupBanner'
 import Clients from './pages/Clients'
+import ClientDetail from './pages/ClientDetail'
 import Notes from './pages/Notes'
 import NoteForm from './pages/NoteForm'
 import NoteDetail from './pages/NoteDetail'
@@ -52,6 +53,7 @@ const router = createHashRouter([
     children: [
       { index: true, element: <Navigate to="/notes" replace /> },
       { path: 'clients', element: <Clients /> },
+      { path: 'clients/:id', element: <ClientDetail /> },
       { path: 'notes', element: <Notes /> },
       { path: 'notes/new', element: <NoteForm /> },
       { path: 'notes/:id', element: <NoteDetail /> },

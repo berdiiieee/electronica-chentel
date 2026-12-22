@@ -13,6 +13,8 @@ const LIVE = { deletedAt: null }
 const listQuery = z.object({
   q: z.string().trim().optional(),
   withLastNote: z.enum(['true', 'false']).optional(),
+  /** Para la lista de Clientes: cuántas notas tiene y su última visita */
+  withStats: z.enum(['true', 'false']).optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional()
 })
 
@@ -26,6 +28,26 @@ export async function listClients(req: Request, res: Response): Promise<void> {
     const digits = onlyDigits(query.q)
     if (digits.length >= 3) or.push({ phone: { contains: digits } })
     where.OR = or
+  }
+
+  if (query.withStats === 'true') {
+    const rows = await prisma.client.findMany({
+      where,
+      orderBy: query.q ? { name: 'asc' } : { updatedAt: 'desc' },
+      take: query.limit ?? (query.q ? 50 : 200),
+      include: {
+        _count: { select: { serviceNotes: { where: LIVE } } },
+        serviceNotes: { where: LIVE, take: 1, orderBy: { date: 'desc' }, select: { date: true } }
+      }
+    })
+    res.json(
+      rows.map(({ _count, serviceNotes, ...c }) => ({
+        ...c,
+        noteCount: _count.serviceNotes,
+        lastVisit: serviceNotes[0]?.date ?? null
+      }))
+    )
+    return
   }
 
   const clients = await prisma.client.findMany({
@@ -53,6 +75,17 @@ export async function listClients(req: Request, res: Response): Promise<void> {
         : undefined
   })
   res.json(clients)
+}
+
+/** Ficha del cliente (sus notas se piden aparte con /service-notes?clientId=). */
+export async function getClient(req: Request, res: Response): Promise<void> {
+  const client = await prisma.client.findFirst({
+    where: { id: String(req.params.id), ...LIVE },
+    include: { _count: { select: { serviceNotes: { where: LIVE } } } }
+  })
+  if (!client) throw notFound('Cliente no encontrado')
+  const { _count, ...rest } = client
+  res.json({ ...rest, noteCount: _count.serviceNotes })
 }
 
 const createSchema = z.object({

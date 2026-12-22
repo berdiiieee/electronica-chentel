@@ -110,7 +110,10 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   await sleep(1200)
   await click('En taller', '[role="tablist"]')
   await sleep(800)
-  check(await js(`document.body.innerText.includes(${JSON.stringify(folio)})`), 'aparece en "En taller"')
+  check(
+    await js(`document.body.innerText.includes(${JSON.stringify(folio)})`),
+    'aparece en "En taller"'
+  )
   await shot('c7-lista-en-taller')
 
   // 6. B listo y entregado
@@ -133,6 +136,9 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   await sleep(1200)
   await click('Entregados', '[role="tablist"]')
   await sleep(800)
-  check(await js(`document.body.innerText.includes(${JSON.stringify(folio)})`), 'aparece en "Entregados"')
+  check(
+    await js(`document.body.innerText.includes(${JSON.stringify(folio)})`),
+    'aparece en "Entregados"'
+  )
   await shot('c9-lista-entregados')
 }
