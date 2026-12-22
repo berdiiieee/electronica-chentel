@@ -20,13 +20,8 @@ files:
   # Prisma trae motores WASM para todas las bases (Postgres, MySQL...); se usa el nativo de SQLite
   - '!node_modules/@prisma/client/runtime/{query_engine_bg,query_compiler_bg}.*'
   - '!node_modules/@prisma/client/runtime/*.{wasm,map}'
-  # Cliente de Prisma generado: no es un paquete de npm y electron-builder no lo
-  # recoge solo; se copia a mano.
-  - from: node_modules/.prisma/client
-    to: node_modules/.prisma/client
-    filter:
-      - '**/*'
-      - '!*.wasm'
+  # El cliente de Prisma generado (node_modules/.prisma/client) se copia en win/mac,
+  # cada uno solo con su motor (schema.prisma genera "native" + "windows").
 asarUnpack:
   - resources/**
   # El motor de Prisma es binario: debe quedar fuera del .asar
@@ -39,6 +34,15 @@ extraResources:
     to: logo.jpeg
 win:
   executableName: chentel
+  files:
+    # Cliente de Prisma generado: no es un paquete de npm y electron-builder no lo
+    # recoge solo; se copia a mano, sin el motor de Mac (~20 MB)
+    - from: node_modules/.prisma/client
+      to: node_modules/.prisma/client
+      filter:
+        - '**/*'
+        - '!*.wasm'
+        - '!libquery_engine-darwin*'
   target:
     - nsis
 nsis:
@@ -49,9 +53,21 @@ nsis:
   uninstallDisplayName: Electrónica Chentel
   createDesktopShortcut: always
   oneClick: false
+  # Para toda la PC (decisión del usuario, fase D): pide administrador al instalar y
+  # al actualizar, queda en Archivos de programa y la regla del firewall sí se crea.
+  # Los datos siguen en el AppData del usuario de Windows.
+  perMachine: true
   allowToChangeInstallationDirectory: false
 mac:
   entitlementsInherit: build/entitlements.mac.plist
+  files:
+    # Igual que en win, sin el motor de Windows (solo para probar en la Mac)
+    - from: node_modules/.prisma/client
+      to: node_modules/.prisma/client
+      filter:
+        - '**/*'
+        - '!*.wasm'
+        - '!query_engine-windows*'
   notarize: false
 dmg:
   artifactName: chentel-${version}.${ext}

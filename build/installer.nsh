@@ -2,9 +2,8 @@
 ; local alcance a la PC principal (HTTPS 47800 y búsqueda UDP 47801).
 ; Solo aplica a redes "Privadas". Si la red de Windows está como "Pública", la
 ; regla no aplica: el asistente debe explicar cómo cambiarla (se prueba en la fase D).
-; netsh necesita permisos de administrador: con la instalación por usuario puede
-; fallar sin avisar, y entonces Windows pregunta la primera vez que la app escucha
-; en la red. La fase D decide si la instalación es por máquina.
+; netsh necesita permisos de administrador: por eso la instalación es para toda
+; la PC (nsis.perMachine en electron-builder.yml) y el instalador corre elevado.
 
 !macro customInstall
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Electronica Chentel"'

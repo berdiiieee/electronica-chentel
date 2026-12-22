@@ -163,6 +163,8 @@ Lo de la sección 7 está hecho, con estas diferencias y detalles:
 - **Sin PIN:** borrar notas y clientes, y todo lo del uso diario. Cualquiera puede hacerlo porque va a la Papelera.
 - **Respuestas de la sección 5 (22 dic):** la principal es **"Taller"** y la secundaria **"Mostrador"**; PIN de **4 dígitos**; vaciar la Papelera borra **solo lo de más de 30 días**; la impresora es una **DYMO LabelWriter 450 Turbo con etiquetas 30252 de 1-1/8" × 3-1/2"** (no hay impresora carta); **no hay segunda computadora** por ahora: la prueba en red real queda para D.
 - **Respuestas de B (22 dic):** los respaldos van **solo en Documentos de la PC** (`Documentos\Respaldos Chentel`, se puede cambiar la carpeta), más la copia diaria en la otra PC; contraseña de respaldos de **mínimo 8 caracteres**.
+- **Respuestas de D (22 dic, sesión 2):** instalación **para toda la PC** (`perMachine`, pide administrador; la regla del firewall sí se crea); **sin firma** por ahora; **actualizaciones automáticas desde GitHub Releases** (baja sola, "se instala al cerrar" + "Reiniciar y actualizar", nunca reinicia sola; Actions deja el release **en borrador** y el usuario lo publica); **solo Windows** (sin instalador de Mac). PC de prueba: **una sola**, **Windows 11**, **un solo usuario de Windows, administrador, sin acentos**, **sin OneDrive**. La red real entre dos PCs se prueba después.
+- **Git (22 dic, sesión 2):** `master` se renombró a `main`, se avanzó hasta lo de C y **ya está en GitHub** (`1f713fd`). El repo es de la cuenta `berdiiieee` (la cuenta activa de `gh` en la Mac; `22041153ems` solo puede leer). **Seguir preguntando antes de cada commit.**
 
 ## 4. Fase A2: dos PCs y seguridad
 

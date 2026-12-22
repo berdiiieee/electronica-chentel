@@ -1,0 +1,59 @@
+# Instalador de Windows (fase D1).
+# - A mano (Actions → Windows → Run workflow) o al empujar una rama windows/*:
+#   corre las pruebas, arma chentel-<versión>-setup.exe y lo deja como "artifact"
+#   (se baja desde la página de la corrida, 14 días).
+# - Sin firma de código por ahora (decisión del usuario): Windows muestra
+#   "Windows protegió su PC" la primera vez.
+name: Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['windows/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # Sin certificado: que electron-builder no busque uno
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      # postinstall: electron-builder install-app-deps + prisma generate (motor de Windows)
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Pruebas
+        run: npm test
+
+      - name: Armar el instalador
+        run: npm run build:win -- --publish never
+
+      - name: Revisar el motor de Prisma empacado
+        shell: pwsh
+        run: |
+          $engines = Get-ChildItem -Recurse dist/win-unpacked/resources -Filter '*query_engine*' | Select-Object -ExpandProperty Name
+          Write-Output "Motores: $engines"
+          if (-not ($engines -match 'windows')) { throw 'Falta el motor de Prisma de Windows' }
+          if ($engines -match 'darwin') { throw 'Se empacó el motor de Mac' }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: instalador-windows
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
