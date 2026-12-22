@@ -197,12 +197,15 @@ export function DeliverDialog({
   const [days, setDays] = useState(String(warrantyDays))
   const [sendWhatsApp, setSendWhatsApp] = useState(hasPhone)
   const single = selected.length === 1 ? candidates.find((c) => c.id === selected[0]) : null
-  const [finalCost, setFinalCost] = useState(single?.finalCost?.toString() ?? '')
+  // El costo final se pone en "Marcar como listo"; aquí solo se pide si quedó sin poner
+  const askCost = !!single && single.finalCost === null && single.status !== 'unrepairable'
+  const [finalCost, setFinalCost] = useState('')
   const [busy, setBusy] = useState(false)
   const chosen = candidates.filter((c) => selected.includes(c.id))
   const repaired = chosen.filter((c) => c.status !== 'unrepairable')
   const stillInShop = chosen.filter((c) => c.status === 'pending')
-  const total = chosen.reduce((sum, c) => sum + (c.finalCost ?? c.estimatedCost ?? 0), 0)
+  const withCost = chosen.filter((c) => c.finalCost !== null)
+  const toCharge = withCost.reduce((sum, c) => sum + (c.finalCost ?? 0), 0)
 
   function toggle(id: string, on: boolean): void {
     setSelected((s) => (on ? [...s, id] : s.filter((x) => x !== id)))
@@ -250,6 +253,11 @@ export function DeliverDialog({
                         ? 'Sin arreglo'
                         : 'Listo'}
                   </span>
+                  {c.finalCost !== null && (
+                    <span className="w-28 text-right font-semibold">
+                      {formatMoney(c.finalCost)}
+                    </span>
+                  )}
                 </label>
               </li>
             ))}
@@ -275,16 +283,34 @@ export function DeliverDialog({
                 />
               </div>
             )}
-            {single && (
+            {askCost && (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="deliver-cost">Costo final</Label>
-                <MoneyInput id="deliver-cost" value={finalCost} onChange={setFinalCost} />
+                <MoneyInput
+                  id="deliver-cost"
+                  value={finalCost}
+                  onChange={setFinalCost}
+                  placeholder={single?.estimatedCost != null ? String(single.estimatedCost) : '0'}
+                />
+                <p className="text-sm text-muted-foreground">No se puso al marcarlo listo.</p>
               </div>
             )}
           </div>
-          {!single && chosen.length > 1 && total > 0 && (
+          {withCost.length > 0 && (
             <p className="text-lg">
-              Total: <strong>{formatMoney(total)}</strong>
+              A cobrar: <strong>{formatMoney(toCharge)}</strong>
+              {withCost.length < chosen.length && (
+                <span className="text-base text-muted-foreground">
+                  {' '}
+                  (sin contar{' '}
+                  {chosen
+                    .filter((c) => c.finalCost === null)
+                    .map((c) => codeOf(note, c))
+                    .join(', ')}
+                  , {chosen.length - withCost.length === 1 ? 'que no tiene' : 'que no tienen'} costo
+                  final)
+                </span>
+              )}
             </p>
           )}
           <WhatsAppCheck
@@ -307,7 +333,7 @@ export function DeliverDialog({
                 await onConfirm({
                   itemIds: chosen.map((c) => c.id),
                   warrantyDays: days,
-                  finalCost: single ? finalCost : '',
+                  finalCost: askCost ? finalCost : '',
                   sendWhatsApp
                 })
               } finally {
