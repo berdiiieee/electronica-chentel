@@ -17,41 +17,13 @@ import { DeviceCard } from '@/components/notes/DeviceCard'
 import { emptyItem, itemMissing, type DraftItem } from '@/components/notes/draft-item'
 import { PrintLabels } from '@/components/notes/PrintLabels'
 import { MissingFields } from '@/components/common/MissingFields'
+import { MoneyInput } from '@/components/common/MoneyInput'
 import { formatMoney } from '@/lib/format'
 import { codeOf, deviceLabel, isItemClosed } from '@/lib/notes'
 import type { DeviceTypeResponse, NoteItem, ServiceNote, Technician } from '@/types'
 import { TEXTAREA_CLASS } from './styles'
 
 const WIDE = 'sm:max-w-2xl'
-
-function Money({
-  id,
-  value,
-  onChange,
-  placeholder
-}: Readonly<{
-  id: string
-  value: string
-  onChange: (v: string) => void
-  placeholder?: string
-}>): ReactElement {
-  return (
-    <div className="relative">
-      <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-base text-muted-foreground">
-        $
-      </span>
-      <Input
-        id={id}
-        type="number"
-        min="0"
-        className="pl-7"
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </div>
-  )
-}
 
 function WhatsAppCheck({
   checked,
@@ -144,7 +116,7 @@ export function ReadyDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="ready-cost">Costo final</Label>
-              <Money
+              <MoneyInput
                 id="ready-cost"
                 value={form.finalCost}
                 onChange={(v) => setForm({ ...form, finalCost: v })}
@@ -295,7 +267,7 @@ export function DeliverDialog({
             {single && (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="deliver-cost">Costo final</Label>
-                <Money id="deliver-cost" value={finalCost} onChange={setFinalCost} />
+                <MoneyInput id="deliver-cost" value={finalCost} onChange={setFinalCost} />
               </div>
             )}
           </div>

@@ -29,6 +29,7 @@ import { formatDate, formatMoney } from '@/lib/format'
 import { deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
 import type { NoteItem, Technician } from '@/types'
 import { TEXTAREA_CLASS } from './styles'
+import { MENU_ITEM } from '@/components/common/menu'
 
 export type ItemAction =
   | 'ready'
@@ -52,8 +53,6 @@ export interface ItemEdit {
   workDone: string
   repairedById: string | null
 }
-
-const MENU_ITEM = 'gap-3 px-3 py-2.5 text-base [&_svg:not([class*=size-])]:size-5'
 
 interface ItemCardProps {
   item: NoteItem

@@ -62,8 +62,7 @@ export function SystemGate({ children }: Readonly<{ children: ReactNode }>): Rea
         <h1 className="text-2xl font-bold">Las dos PCs tienen versiones distintas</h1>
         <p className="max-w-lg text-lg text-muted-foreground">
           Esta PC tiene otra versión del programa que la PC principal ({connection.principalName}).
-          Actualiza las dos para que tengan la misma versión; después esta pantalla se conecta
-          sola.
+          Actualiza las dos para que tengan la misma versión; después esta pantalla se conecta sola.
         </p>
         <p className="rounded-lg bg-muted px-4 py-2 font-mono text-sm text-muted-foreground">
           Principal: {connection.principal.version} · {connection.principal.schema}

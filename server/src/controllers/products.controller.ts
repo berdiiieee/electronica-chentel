@@ -1,4 +1,7 @@
 import { Request, Response } from 'express'
+import { z } from 'zod'
+import { badRequest, notFound } from '../lib/errors'
+import { parse, optionalText, requiredText, optionalMoney } from '../lib/validate'
 import { deviceOf } from '../middleware/auth'
 import { audit } from '../services/audit'
 import {
@@ -9,215 +12,159 @@ import {
   deleteProduct,
   createSale,
   sendToParts,
-  returnPartsToStock
+  returnFromParts,
+  MANUAL_STATUSES
 } from '../services/products.service'
 
-function toOptionalNumber(value: unknown): number | undefined {
-  if (value === undefined || value === null || value === '') return undefined
-  return Number(value)
-}
+const PRODUCT_STATUSES = ['in_progress', 'for_sale', 'sold', 'scrapped'] as const
 
-function toInt(value: unknown, fallback: number): number {
-  const n = Number(value)
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback
-}
+/** Número entero de unidades (acepta "3" o 3). */
+const units = (message: string, max = 1000): z.ZodType<number, z.ZodTypeDef, unknown> =>
+  z.union([z.number(), z.string(), z.null(), z.undefined()]).transform((v, ctx) => {
+    if (v === null || v === undefined || v === '') return 1
+    const n = Number(v)
+    if (!Number.isInteger(n) || n < 1 || n > max) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message })
+      return z.NEVER
+    }
+    return n
+  })
+
+/** Dinero obligatorio. */
+const requiredMoney = (message: string): z.ZodType<number, z.ZodTypeDef, unknown> =>
+  optionalMoney.transform((v, ctx) => {
+    if (v === null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message })
+      return z.NEVER
+    }
+    return v
+  })
+
+const money = (n: number | { toString(): string } | null | undefined): string =>
+  n === null || n === undefined ? '—' : `$${Number(n).toFixed(2)}`
+
+const listQuery = z.object({
+  status: z.enum(PRODUCT_STATUSES, { message: 'Estado inválido' }).optional(),
+  q: z.string().trim().max(200).optional()
+})
 
 export async function listProductsHandler(req: Request, res: Response): Promise<void> {
-  const status = req.query.status as string | undefined
-  const q = req.query.q as string | undefined
-  const products = await listProducts({ status, q })
-  res.json(products)
+  const query = parse(listQuery, req.query)
+  res.json(await listProducts({ status: query.status, q: query.q || undefined }))
 }
 
 export async function getProductHandler(req: Request, res: Response): Promise<void> {
-  const id = req.params.id as string
-
-  const product = await getProduct(id)
-  if (!product) {
-    res.status(404).json({ error: 'Producto no encontrado' })
-    return
-  }
-
+  const product = await getProduct(req.params.id as string)
+  if (!product) throw notFound('Producto no encontrado')
   res.json(product)
 }
 
+const createSchema = z.object({
+  description: requiredText('Escribe qué es el producto', 300),
+  detailsOnPurchase: optionalText(1000),
+  workDone: optionalText(2000),
+  quantity: units('La cantidad debe ser un número entero de 1 a 1000'),
+  /** Costo de cada unidad */
+  purchasePrice: optionalMoney,
+  /** O el costo de todo el lote (se reparte entre las unidades) */
+  totalPrice: optionalMoney,
+  expectedPrice: optionalMoney,
+  minPrice: optionalMoney,
+  status: z.enum(MANUAL_STATUSES, { message: 'Estado inválido' }).default('in_progress')
+})
+
 export async function createProductHandler(req: Request, res: Response): Promise<void> {
-  const {
-    description,
-    detailsOnPurchase,
-    workDone,
-    purchasePrice,
-    expectedPrice,
-    minPrice,
-    status,
-    quantity,
-    totalPrice
-  } = req.body
-
-  if (!description) {
-    res.status(400).json({ error: 'La descripción es obligatoria' })
-    return
-  }
-
-  const qty = toInt(quantity, 1)
-
-  let purchasePriceNum: number
-  if (totalPrice !== undefined && totalPrice !== null && totalPrice !== '') {
-    const totalNum = Number(totalPrice)
-    if (isNaN(totalNum) || totalNum < 0) {
-      res.status(400).json({ error: 'El costo total debe ser un número válido' })
-      return
-    }
-    purchasePriceNum = qty > 1 ? Math.round((totalNum / qty) * 100) / 100 : totalNum
+  const data = parse(createSchema, req.body)
+  let purchasePrice: number
+  if (data.totalPrice !== null) {
+    purchasePrice = Math.round((data.totalPrice / data.quantity) * 100) / 100
+  } else if (data.purchasePrice !== null) {
+    purchasePrice = data.purchasePrice
   } else {
-    const pp = Number(purchasePrice)
-    if (
-      purchasePrice === undefined ||
-      purchasePrice === null ||
-      purchasePrice === '' ||
-      isNaN(pp) ||
-      pp < 0
-    ) {
-      res
-        .status(400)
-        .json({ error: 'El precio de compra es obligatorio y debe ser un número válido' })
-      return
-    }
-    purchasePriceNum = pp
-  }
-
-  if (status && !['in_progress', 'for_sale', 'sold', 'scrapped'].includes(status)) {
-    res.status(400).json({ error: 'Estado inválido' })
-    return
+    throw badRequest('Escribe cuánto te costó')
   }
 
   const product = await createProduct({
-    description,
-    detailsOnPurchase: detailsOnPurchase || undefined,
-    workDone: workDone || undefined,
-    purchasePrice: purchasePriceNum,
-    expectedPrice: toOptionalNumber(expectedPrice),
-    minPrice: toOptionalNumber(minPrice),
-    status: status || 'in_progress',
-    quantity: qty,
-    originalQuantity: qty,
+    description: data.description,
+    detailsOnPurchase: data.detailsOnPurchase,
+    workDone: data.workDone,
+    purchasePrice,
+    expectedPrice: data.expectedPrice,
+    minPrice: data.minPrice,
+    status: data.status,
+    quantity: data.quantity,
+    originalQuantity: data.quantity,
     partsQuantity: 0,
     partsCost: 0
   })
-
-  res.status(201).json(product)
+  res.status(201).json(await getProduct(product.id))
 }
+
+/** Lo que no se edita con "Editar": va por sus botones. */
+const LOCKED_FIELDS = ['quantity', 'originalQuantity', 'partsQuantity', 'salePrice', 'soldAt']
+
+const updateSchema = z.object({
+  description: requiredText('Escribe qué es el producto', 300).optional(),
+  detailsOnPurchase: optionalText(1000).optional(),
+  workDone: optionalText(2000).optional(),
+  notes: optionalText(2000).optional(),
+  purchasePrice: requiredMoney('Escribe cuánto te costó').optional(),
+  expectedPrice: optionalMoney.optional(),
+  minPrice: optionalMoney.optional(),
+  partsCost: optionalMoney.optional(),
+  status: z
+    .enum(MANUAL_STATUSES, {
+      message: 'Para vender o mandar a partes usa sus botones'
+    })
+    .optional()
+})
 
 export async function updateProductHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
-  const {
-    description,
-    detailsOnPurchase,
-    workDone,
-    purchasePrice,
-    expectedPrice,
-    minPrice,
-    salePrice,
-    status,
-    soldAt,
-    quantity,
-    partsCost,
-    notes
-  } = req.body
+  const body = (req.body ?? {}) as Record<string, unknown>
+  if (LOCKED_FIELDS.some((f) => f in body)) {
+    throw badRequest('La cantidad cambia con Vender, Mandar a partes o Regresar de partes')
+  }
+  const data = parse(updateSchema, body)
 
   const existing = await getProduct(id)
-  if (!existing) {
-    res.status(404).json({ error: 'Producto no encontrado' })
-    return
-  }
+  if (!existing) throw notFound('Producto no encontrado')
 
-  if (description !== undefined && !description) {
-    res.status(400).json({ error: 'La descripción es obligatoria' })
-    return
-  }
-
-  if (purchasePrice !== undefined && purchasePrice !== null && purchasePrice !== '') {
-    const purchasePriceNum = Number(purchasePrice)
-    if (isNaN(purchasePriceNum) || purchasePriceNum < 0) {
-      res.status(400).json({ error: 'El precio de compra debe ser un número válido' })
-      return
+  if (data.status && data.status !== existing.status) {
+    if (existing.status === 'sold') throw badRequest('Este producto ya se vendió')
+    if (existing.status === 'scrapped') {
+      throw badRequest('Este producto está en partes: usa "Regresar de partes"')
     }
-  }
-
-  if (salePrice !== undefined && salePrice !== null && salePrice !== '') {
-    const salePriceNum = Number(salePrice)
-    if (isNaN(salePriceNum) || salePriceNum < 0) {
-      res.status(400).json({ error: 'El precio de venta debe ser un número válido' })
-      return
-    }
-  }
-
-  if (status && !['in_progress', 'for_sale', 'sold', 'scrapped'].includes(status)) {
-    res.status(400).json({ error: 'Estado inválido' })
-    return
-  }
-
-  let nextPartsQuantity: number | undefined
-  let effectiveQuantity: number | undefined
-  if (quantity !== undefined && quantity !== null && quantity !== '') {
-    const qtyNum = Number(quantity)
-    if (isNaN(qtyNum) || qtyNum < 0) {
-      res.status(400).json({ error: 'La cantidad debe ser un número válido' })
-      return
-    }
-    const qty = Math.floor(qtyNum)
-    effectiveQuantity = qty
-    // Si sube la cantidad, regresa unidades desde partes a stock (una reparación)
-    if (qty > existing.quantity) {
-      const restored = qty - existing.quantity
-      nextPartsQuantity = Math.max(0, existing.partsQuantity - restored)
-      await returnPartsToStock(id, restored)
-    }
-  }
-
-  // Al pasar a "Vendido" la existencia siempre queda en 0
-  const finalStatus = status || existing.status
-  if (finalStatus === 'sold' && existing.status !== 'sold') {
-    effectiveQuantity = 0
   }
 
   const product = await updateProduct(id, {
-    description: description || undefined,
-    detailsOnPurchase:
-      detailsOnPurchase === undefined ? existing.detailsOnPurchase : detailsOnPurchase,
-    workDone: workDone === undefined ? existing.workDone : workDone,
-    purchasePrice:
-      purchasePrice === undefined || purchasePrice === null || purchasePrice === ''
-        ? existing.purchasePrice
-        : Number(purchasePrice),
-    expectedPrice: toOptionalNumber(expectedPrice),
-    minPrice: toOptionalNumber(minPrice),
-    salePrice:
-      salePrice === undefined || salePrice === null || salePrice === ''
-        ? existing.salePrice
-        : Number(salePrice),
-    status: status || undefined,
-    soldAt: soldAt === undefined ? existing.soldAt : soldAt ? new Date(soldAt) : null,
-    quantity: effectiveQuantity,
-    partsQuantity: nextPartsQuantity,
-    partsCost:
-      partsCost === undefined || partsCost === null || partsCost === ''
-        ? undefined
-        : Number(partsCost),
-    notes: notes === undefined ? existing.notes : notes
+    description: data.description,
+    detailsOnPurchase: data.detailsOnPurchase,
+    workDone: data.workDone,
+    notes: data.notes,
+    purchasePrice: data.purchasePrice,
+    expectedPrice: data.expectedPrice,
+    minPrice: data.minPrice,
+    partsCost: data.partsCost === null ? 0 : data.partsCost,
+    status: data.status
   })
 
+  if (data.status && data.status !== existing.status) {
+    await audit({
+      action: 'status',
+      entity: 'product',
+      entityId: id,
+      summary: `${product.description}: ${data.status === 'for_sale' ? 'en venta' : 'en proceso'}`,
+      device: deviceOf(req)
+    })
+  }
   res.json(product)
 }
 
 export async function deleteProductHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
-
   const existing = await getProduct(id)
-  if (!existing) {
-    res.status(404).json({ error: 'Producto no encontrado' })
-    return
-  }
+  if (!existing) throw notFound('Producto no encontrado')
 
   const device = deviceOf(req)
   await deleteProduct(id, device)
@@ -231,59 +178,88 @@ export async function deleteProductHandler(req: Request, res: Response): Promise
   res.json({ deleted: true })
 }
 
+const sellSchema = z.object({
+  quantity: units('La cantidad a vender debe ser un número entero mayor a 0'),
+  unitPrice: requiredMoney('Escribe en cuánto lo vendiste'),
+  /** Fecha de la venta (por si la anotan después); hoy si no viene */
+  soldAt: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v, ctx) => {
+      if (!v) return new Date()
+      // "2026-12-20" se toma como mediodía de ese día (sin brincos por zona horaria)
+      const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T12:00:00` : v)
+      if (Number.isNaN(date.getTime())) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'La fecha de venta no es válida' })
+        return z.NEVER
+      }
+      if (date.getTime() > Date.now() + 24 * 3600 * 1000) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'La fecha de venta no puede ser futura'
+        })
+        return z.NEVER
+      }
+      return date
+    })
+})
+
 export async function sellProductHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
-  const quantity = Number(req.body.quantity ?? 1)
-  const unitPrice = Number(req.body.unitPrice)
-
-  const existing = await getProduct(id)
-  if (!existing) {
-    res.status(404).json({ error: 'Producto no encontrado' })
-    return
-  }
-
-  if (isNaN(quantity) || quantity <= 0 || !Number.isInteger(quantity)) {
-    res.status(400).json({ error: 'La cantidad a vender debe ser un número entero mayor a 0' })
-    return
-  }
-  if (quantity > existing.quantity) {
-    res.status(400).json({ error: `Solo tienes ${existing.quantity} unidad(es) en stock` })
-    return
-  }
-  if (isNaN(unitPrice) || unitPrice < 0) {
-    res.status(400).json({ error: 'El precio de venta debe ser un número válido' })
-    return
-  }
-
-  try {
-    const result = await createSale(id, quantity, Math.round(unitPrice * 100) / 100)
-    res.json(result.product)
-  } catch (err) {
-    res.status(400).json({ error: err instanceof Error ? err.message : 'Error al vender' })
-  }
+  const data = parse(sellSchema, req.body)
+  const product = await createSale(id, data.quantity, data.unitPrice, data.soldAt)
+  await audit({
+    action: 'sell',
+    entity: 'product',
+    entityId: id,
+    summary: `${product.description}: vendió ${data.quantity} a ${money(data.unitPrice)}`,
+    device: deviceOf(req)
+  })
+  res.json(product)
 }
+
+const toPartsSchema = z.object({
+  units: units('Las unidades deben ser un número entero mayor a 0'),
+  reason: optionalText(300),
+  takenNote: optionalText(300)
+})
 
 export async function sendToPartsHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
-  const units = Number(req.body.units ?? 1)
-  const reason = typeof req.body.reason === 'string' ? req.body.reason : undefined
-  const takenNote = typeof req.body.takenNote === 'string' ? req.body.takenNote : undefined
-
-  const existing = await getProduct(id)
-  if (!existing) {
-    res.status(404).json({ error: 'Producto no encontrado' })
-    return
-  }
-
-  if (isNaN(units) || units <= 0 || !Number.isInteger(units)) {
-    res.status(400).json({ error: 'Las unidades a enviar deben ser un número entero mayor a 0' })
-    return
-  }
-  if (units > existing.quantity) {
-    res.status(400).json({ error: `Solo tienes ${existing.quantity} unidad(es) en stock` })
-    return
-  }
-
-  const product = await sendToParts(id, units, reason, takenNote)
+  const data = parse(toPartsSchema, req.body)
+  const product = await sendToParts(id, data.units, data.reason, data.takenNote)
+  await audit({
+    action: 'to-parts',
+    entity: 'product',
+    entityId: id,
+    summary: `${product.description}: ${data.units} a partes`,
+    device: deviceOf(req)
+  })
   res.json({ message: 'Unidades enviadas a partes', product })
+}
+
+const fromPartsSchema = z.object({
+  units: units('Las unidades deben ser un número entero mayor a 0'),
+  /** Qué se le hizo para arreglarlo (reemplaza "Trabajo hecho" si viene) */
+  workDone: optionalText(2000).optional(),
+  /** Lo que se gastó en refacciones para arreglarlo (se suma) */
+  extraPartsCost: optionalMoney
+})
+
+export async function returnFromPartsHandler(req: Request, res: Response): Promise<void> {
+  const id = req.params.id as string
+  const data = parse(fromPartsSchema, req.body)
+  const product = await returnFromParts(id, data.units, {
+    workDone: data.workDone,
+    extraPartsCost: data.extraPartsCost
+  })
+  await audit({
+    action: 'from-parts',
+    entity: 'product',
+    entityId: id,
+    summary: `${product.description}: ${data.units} regresó de partes`,
+    device: deviceOf(req)
+  })
+  res.json(product)
 }

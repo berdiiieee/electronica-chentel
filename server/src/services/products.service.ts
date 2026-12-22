@@ -1,5 +1,6 @@
 import prisma from '../lib/prisma'
-import { Prisma, type Product, type ProductSale } from '@prisma/client'
+import { Prisma, type Product } from '@prisma/client'
+import { badRequest, notFound } from '../lib/errors'
 import { buildSearchText, normalizeText } from '../lib/text'
 
 const LIVE = { deletedAt: null }
@@ -10,11 +11,26 @@ const productInclude = {
 
 export type ProductWithRelations = Prisma.ProductGetPayload<{ include: typeof productInclude }>
 
+/** Estados que se cambian a mano; "Vendido" y "Para partes" solo salen de sus acciones. */
+export const MANUAL_STATUSES = ['in_progress', 'for_sale'] as const
+
+/** Partes de este producto que siguen en el inventario (las que se pueden regresar). */
+const returnablePartsWhere = (productId: string): Prisma.PartWhereInput => ({
+  sourceProductId: productId,
+  origin: 'from_product',
+  status: 'available',
+  quantity: { gt: 0 },
+  ...LIVE
+})
+
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+const left = (n: number): string =>
+  n === 1 ? 'Solo te queda 1 unidad' : `Solo te quedan ${n} unidades`
+
 export function listProducts(
   filters: { status?: string; q?: string } = {}
 ): Promise<ProductWithRelations[]> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const where: any = { ...LIVE }
+  const where: Prisma.ProductWhereInput = { ...LIVE }
   if (filters.status) where.status = filters.status
   if (filters.q) where.searchText = { contains: normalizeText(filters.q) }
   return prisma.product.findMany({
@@ -37,13 +53,23 @@ export function createProduct(data: Prisma.ProductUncheckedCreateInput): Promise
   })
 }
 
-export function updateProduct(
+/**
+ * Cambia solo los datos que se mandan (descripción, precios, notas…).
+ * La cantidad y el estado "Vendido"/"Para partes" nunca cambian aquí.
+ */
+export async function updateProduct(
   id: string,
   data: Prisma.ProductUncheckedUpdateInput
-): Promise<Product> {
-  const searchText =
-    typeof data.description === 'string' ? buildSearchText(data.description) : undefined
-  return prisma.product.update({ where: { id }, data: { ...data, searchText } })
+): Promise<ProductWithRelations> {
+  const current = await prisma.product.findFirst({ where: { id, ...LIVE } })
+  if (!current) throw notFound('Producto no encontrado')
+  const description = typeof data.description === 'string' ? data.description : current.description
+  const notes = data.notes === undefined ? current.notes : (data.notes as string | null)
+  return prisma.product.update({
+    where: { id },
+    data: { ...data, searchText: buildSearchText(description, notes) },
+    include: productInclude
+  })
 }
 
 /** Manda el producto a la Papelera (sus partes se quedan en el inventario). */
@@ -57,81 +83,70 @@ export function deleteProduct(id: string, device: string): Promise<Product> {
 export function createSale(
   productId: string,
   quantity: number,
-  unitPrice: number
-): Promise<{ sale: ProductSale; product: ProductWithRelations }> {
+  unitPrice: number,
+  soldAt: Date = new Date()
+): Promise<ProductWithRelations> {
   return prisma.$transaction(async (tx) => {
-    const product = await tx.product.findUnique({ where: { id: productId } })
-    if (!product) {
-      throw new Error('Producto no encontrado')
-    }
+    const product = await tx.product.findFirst({ where: { id: productId, ...LIVE } })
+    if (!product) throw notFound('Producto no encontrado')
+    if (product.quantity === 0) throw badRequest('Este producto ya no tiene unidades para vender')
     if (quantity > product.quantity) {
-      throw new Error('No hay suficiente stock para vender')
+      throw badRequest(left(product.quantity))
     }
     const nextQuantity = product.quantity - quantity
-    const sale = await tx.productSale.create({
-      data: { productId, quantity, unitPrice }
-    })
-    const updated = await tx.product.update({
+    await tx.productSale.create({ data: { productId, quantity, unitPrice, soldAt } })
+    return tx.product.update({
       where: { id: productId },
       data: {
         quantity: nextQuantity,
         salePrice: unitPrice,
-        soldAt: nextQuantity === 0 ? new Date() : product.soldAt,
+        soldAt: nextQuantity === 0 ? soldAt : product.soldAt,
         status: nextQuantity === 0 ? 'sold' : product.status
       },
       include: productInclude
     })
-    return { sale, product: updated }
   })
 }
 
 export function sendToParts(
   productId: string,
   units: number,
-  reason?: string,
-  takenNote?: string
+  reason?: string | null,
+  takenNote?: string | null
 ): Promise<ProductWithRelations> {
   return prisma.$transaction(async (tx) => {
-    const product = await tx.product.findUnique({ where: { id: productId } })
-    if (!product) {
-      throw new Error('Producto no encontrado')
-    }
+    const product = await tx.product.findFirst({ where: { id: productId, ...LIVE } })
+    if (!product) throw notFound('Producto no encontrado')
+    if (product.quantity === 0) throw badRequest('Este producto ya no tiene unidades')
     if (units > product.quantity) {
-      throw new Error('No puedes enviar más unidades a partes de las que tienes')
+      throw badRequest(left(product.quantity))
     }
     const nextQuantity = product.quantity - units
-    const nextParts = product.partsQuantity + units
 
     const noteParts: string[] = []
-    if (reason && reason.trim()) noteParts.push(`A partes: ${reason.trim()}`)
-    if (takenNote && takenNote.trim()) noteParts.push(`Se tomó ${takenNote.trim()} para otra`)
+    if (reason) noteParts.push(`A partes: ${reason}`)
+    if (takenNote) noteParts.push(`Se tomó ${takenNote} para otra`)
     const newNote = noteParts.join(' | ')
-    const notes = newNote
-      ? product.notes
-        ? `${product.notes}\n${newNote}`
-        : newNote
-      : product.notes
+    const notes = [product.notes, newNote].filter(Boolean).join('\n') || null
 
-    if (units > 0) {
-      await tx.part.createMany({
-        data: Array.from({ length: units }, () => ({
-          name: product.description,
-          quantity: 1,
-          origin: 'from_product',
-          sourceProductId: productId,
-          purchasePrice: product.purchasePrice,
-          reason: reason && reason.trim() ? reason.trim() : null,
-          takenNote: takenNote && takenNote.trim() ? takenNote.trim() : null,
-          status: 'available'
-        }))
-      })
-    }
+    await tx.part.createMany({
+      data: Array.from({ length: units }, () => ({
+        name: product.description,
+        quantity: 1,
+        origin: 'from_product',
+        sourceProductId: productId,
+        purchasePrice: product.purchasePrice,
+        reason: reason || null,
+        takenNote: takenNote || null,
+        status: 'available'
+      }))
+    })
 
     return tx.product.update({
       where: { id: productId },
       data: {
         quantity: nextQuantity,
-        partsQuantity: nextParts,
+        partsQuantity: product.partsQuantity + units,
         status: nextQuantity === 0 ? 'scrapped' : product.status,
         notes
       },
@@ -140,16 +155,48 @@ export function sendToParts(
   })
 }
 
-export async function returnPartsToStock(productId: string, units: number): Promise<void> {
-  if (units <= 0) return
-  const toReturn = await prisma.part.findMany({
-    where: { sourceProductId: productId, origin: 'from_product', ...LIVE },
-    orderBy: { createdAt: 'asc' },
-    take: units,
-    select: { id: true }
-  })
-  if (toReturn.length === 0) return
-  await prisma.part.deleteMany({
-    where: { id: { in: toReturn.map((p) => p.id) } }
+/**
+ * "Regresar de partes": se arregló una unidad que estaba en partes.
+ * Saca esas partes del inventario y la unidad vuelve a estar en venta.
+ */
+export function returnFromParts(
+  productId: string,
+  units: number,
+  extra: { workDone?: string | null; extraPartsCost?: number | null } = {}
+): Promise<ProductWithRelations> {
+  return prisma.$transaction(async (tx) => {
+    const product = await tx.product.findFirst({ where: { id: productId, ...LIVE } })
+    if (!product) throw notFound('Producto no encontrado')
+    const parts = await tx.part.findMany({
+      where: returnablePartsWhere(productId),
+      orderBy: { createdAt: 'asc' },
+      take: units,
+      select: { id: true }
+    })
+    const max = Math.min(parts.length, product.partsQuantity)
+    if (max === 0) {
+      throw badRequest(
+        product.partsQuantity > 0
+          ? 'Las partes de este producto ya se usaron; no hay unidades para regresar'
+          : 'Este producto no tiene unidades en partes'
+      )
+    }
+    if (units > max) {
+      throw badRequest(`Solo puedes regresar ${plural(max, 'unidad', 'unidades')}`)
+    }
+    await tx.part.deleteMany({ where: { id: { in: parts.map((p) => p.id) } } })
+    return tx.product.update({
+      where: { id: productId },
+      data: {
+        quantity: product.quantity + units,
+        partsQuantity: product.partsQuantity - units,
+        status: 'for_sale',
+        workDone: extra.workDone === undefined ? undefined : extra.workDone,
+        partsCost: extra.extraPartsCost
+          ? new Prisma.Decimal(product.partsCost).add(extra.extraPartsCost)
+          : undefined
+      },
+      include: productInclude
+    })
   })
 }

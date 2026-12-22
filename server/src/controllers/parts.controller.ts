@@ -1,130 +1,105 @@
 import { Request, Response } from 'express'
+import { z } from 'zod'
+import { badRequest, notFound } from '../lib/errors'
+import { parse, optionalMoney, requiredText } from '../lib/validate'
 import { deviceOf } from '../middleware/auth'
 import { audit } from '../services/audit'
-import { listParts, getPart, createPart, updatePart, deletePart } from '../services/parts.service'
+import {
+  listParts,
+  getPart,
+  createPart,
+  updatePart,
+  deletePart,
+  consumePart
+} from '../services/parts.service'
+
+/** Número entero de piezas (acepta "3" o 3). */
+const pieces = (message: string, min: number): z.ZodType<number, z.ZodTypeDef, unknown> =>
+  z.unknown().transform((v, ctx) => {
+    const n = typeof v === 'number' || (typeof v === 'string' && v !== '') ? Number(v) : Number.NaN
+    if (!Number.isInteger(n) || n < min || n > 10000) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message })
+      return z.NEVER
+    }
+    return n
+  })
+
+/** "Agotada" sale de la cantidad: así nunca hay una parte "disponible" con 0 piezas. */
+const statusFor = (quantity: number): 'available' | 'out_of_stock' =>
+  quantity > 0 ? 'available' : 'out_of_stock'
+
+const listQuery = z.object({
+  origin: z.enum(['purchased', 'from_product'], { message: 'Origen inválido' }).optional()
+})
 
 export async function listPartsHandler(req: Request, res: Response): Promise<void> {
-  const origin = req.query.origin as string | undefined
-  const parts = await listParts({ origin })
-  res.json(parts)
+  const query = parse(listQuery, req.query)
+  res.json(await listParts({ origin: query.origin }))
 }
 
 export async function getPartHandler(req: Request, res: Response): Promise<void> {
-  const id = req.params.id as string
-
-  const part = await getPart(id)
-  if (!part) {
-    res.status(404).json({ error: 'Parte no encontrada' })
-    return
-  }
-
+  const part = await getPart(req.params.id as string)
+  if (!part) throw notFound('Parte no encontrada')
   res.json(part)
 }
 
+const createSchema = z.object({
+  name: requiredText('Escribe el nombre de la parte', 200),
+  quantity: pieces('La cantidad debe ser un número entero mayor a 0', 1).default(1),
+  purchasePrice: optionalMoney
+})
+
+/** Las partes nuevas a mano son compradas; las "de un producto" salen de "Mandar a partes". */
 export async function createPartHandler(req: Request, res: Response): Promise<void> {
-  const { name, quantity, origin, sourceProductId, purchasePrice, status } = req.body
-
-  if (!name || !String(name).trim()) {
-    res.status(400).json({ error: 'El nombre es obligatorio' })
-    return
-  }
-
-  const validOrigins = ['purchased', 'from_product']
-  if (!origin || !validOrigins.includes(origin)) {
-    res.status(400).json({ error: 'El origen debe ser purchased o from_product' })
-    return
-  }
-
-  const quantityNum = Number(quantity ?? 1)
-  if (isNaN(quantityNum) || quantityNum <= 0) {
-    res.status(400).json({ error: 'La cantidad debe ser un número válido' })
-    return
-  }
-
-  if (origin === 'from_product' && !sourceProductId) {
-    res.status(400).json({ error: 'Una parte de origen from_product debe indicar sourceProductId' })
-    return
-  }
-
-  if (status && !['available', 'out_of_stock'].includes(status)) {
-    res.status(400).json({ error: 'Estado inválido' })
-    return
-  }
-
+  const data = parse(createSchema, req.body)
   const part = await createPart({
-    name: String(name).trim(),
-    quantity: Math.floor(quantityNum),
-    origin,
-    sourceProductId: sourceProductId || undefined,
-    purchasePrice:
-      purchasePrice === undefined || purchasePrice === null || purchasePrice === ''
-        ? undefined
-        : Number(purchasePrice),
-    status: status || 'available'
+    name: data.name,
+    quantity: data.quantity,
+    origin: 'purchased',
+    purchasePrice: data.purchasePrice,
+    status: 'available'
   })
-
-  res.status(201).json(part)
+  res.status(201).json(await getPart(part.id))
 }
+
+const updateSchema = z.object({
+  name: requiredText('Escribe el nombre de la parte', 200).optional(),
+  quantity: pieces('La cantidad debe ser un número entero (0 o más)', 0).optional(),
+  purchasePrice: optionalMoney.optional()
+})
 
 export async function updatePartHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
-  const { name, quantity, origin, sourceProductId, purchasePrice, status } = req.body
-
+  const data = parse(updateSchema, req.body)
   const existing = await getPart(id)
-  if (!existing) {
-    res.status(404).json({ error: 'Parte no encontrada' })
-    return
-  }
-
-  if (name !== undefined && !String(name).trim()) {
-    res.status(400).json({ error: 'El nombre es obligatorio' })
-    return
-  }
-
-  if (origin !== undefined && !['purchased', 'from_product'].includes(origin)) {
-    res.status(400).json({ error: 'El origen debe ser purchased o from_product' })
-    return
-  }
-
-  if (quantity !== undefined) {
-    const quantityNum = Number(quantity)
-    if (isNaN(quantityNum) || quantityNum < 0) {
-      res.status(400).json({ error: 'La cantidad debe ser un número válido' })
-      return
-    }
-  }
-
-  if (status !== undefined && !['available', 'out_of_stock'].includes(status)) {
-    res.status(400).json({ error: 'Estado inválido' })
-    return
+  if (!existing) throw notFound('Parte no encontrada')
+  if (existing.origin === 'from_product' && data.name && data.name !== existing.name) {
+    throw badRequest('Esta parte salió de un producto: su nombre no se cambia')
   }
 
   const part = await updatePart(id, {
-    name: name === undefined ? undefined : String(name).trim(),
-    quantity: quantity === undefined ? undefined : Math.floor(Number(quantity)),
-    origin: origin || undefined,
-    sourceProductId:
-      sourceProductId === undefined ? existing.sourceProductId : sourceProductId || null,
-    purchasePrice:
-      purchasePrice === undefined
-        ? existing.purchasePrice
-        : purchasePrice === ''
-          ? null
-          : Number(purchasePrice),
-    status: status || undefined
+    name: data.name,
+    quantity: data.quantity,
+    purchasePrice: data.purchasePrice,
+    status: data.quantity === undefined ? undefined : statusFor(data.quantity)
   })
-
   res.json(part)
+}
+
+const useSchema = z.object({
+  quantity: pieces('La cantidad debe ser un número entero mayor a 0', 1).default(1)
+})
+
+/** "Usé 1": descuenta piezas; al llegar a 0 queda agotada. */
+export async function consumePartHandler(req: Request, res: Response): Promise<void> {
+  const data = parse(useSchema, req.body)
+  res.json(await consumePart(req.params.id as string, data.quantity))
 }
 
 export async function deletePartHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
-
   const existing = await getPart(id)
-  if (!existing) {
-    res.status(404).json({ error: 'Parte no encontrada' })
-    return
-  }
+  if (!existing) throw notFound('Parte no encontrada')
 
   const device = deviceOf(req)
   await deletePart(id, device)

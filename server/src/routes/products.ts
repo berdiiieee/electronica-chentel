@@ -8,6 +8,7 @@ router.get('/:id', products.getProductHandler)
 router.post('/', products.createProductHandler)
 router.put('/:id', products.updateProductHandler)
 router.post('/:id/to-parts', products.sendToPartsHandler)
+router.post('/:id/from-parts', products.returnFromPartsHandler)
 router.post('/:id/sell', products.sellProductHandler)
 router.delete('/:id', products.deleteProductHandler)
 

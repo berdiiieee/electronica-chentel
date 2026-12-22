@@ -39,8 +39,8 @@ import { formatDate, formatDateTime, formatPhone } from '@/lib/format'
 import { codeOf, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
 import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
 import type { AppSettings, DeviceTypeResponse, NoteItem, ServiceNote, Technician } from '@/types'
+import { MENU_ITEM } from '@/components/common/menu'
 
-const MENU_ITEM = 'gap-3 px-3 py-2.5 text-base [&_svg:not([class*=size-])]:size-5'
 const DEFAULT_NOTE_CHIPS = ['Con cargador', 'Sin cargador', 'Con control', 'Con cable de corriente']
 
 type Dialog =

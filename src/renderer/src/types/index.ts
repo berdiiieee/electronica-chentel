@@ -236,25 +236,8 @@ export interface Part {
   status: string
   createdAt: string
   updatedAt: string
-  sourceProduct?: { id: string; description: string } | null
+  sourceProduct?: { id: string; description: string; deletedAt?: string | null } | null
 }
-
-export const PART_ORIGINS = [
-  { value: 'purchased', label: 'Comprada' },
-  { value: 'from_product', label: 'Para partes' }
-] as const
-
-export const PART_STATUSES = [
-  { value: 'available', label: 'Disponible' },
-  { value: 'out_of_stock', label: 'Agotado' }
-] as const
-
-export const PRODUCT_STATUSES = [
-  { value: 'in_progress', label: 'En proceso' },
-  { value: 'for_sale', label: 'Listo para vender' },
-  { value: 'sold', label: 'Vendido' },
-  { value: 'scrapped', label: 'Para partes' }
-] as const
 
 export const NOTE_STATUSES = (
   ['pending', 'completed', 'delivered', 'unrepairable', 'cancelled'] as const

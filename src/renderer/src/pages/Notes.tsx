@@ -4,9 +4,9 @@ import { Loader2, Plus, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NoteRow } from '@/components/notes/NoteRow'
+import { StatusTabs } from '@/components/common/StatusTabs'
 import { useLiveRefresh } from '@/lib/system'
 import { api } from '@/lib/api'
-import { cn } from '@/lib/utils'
 import type { NotePage, ServiceNote } from '@/types'
 
 type Tab = 'pending' | 'completed' | 'delivered' | 'all'
@@ -131,9 +131,6 @@ export default function Notes(): ReactElement {
     localStorage.setItem(TAB_KEY, next)
   }
 
-  const tabCount = (t: Tab): number | null =>
-    counts ? (t === 'all' ? counts.total : counts[t]) : null
-
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-8 pt-6 pb-10">
       {/* Buscador */}
@@ -184,43 +181,20 @@ export default function Notes(): ReactElement {
           </button>
         </p>
       ) : (
-        <div
-          role="tablist"
-          aria-label="Estado de las notas"
-          className="flex gap-2 border-b border-border"
-        >
-          {TABS.map((t) => {
-            const active = tab === t.value
-            const n = tabCount(t.value)
-            return (
-              <button
-                key={t.value}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => chooseTab(t.value)}
-                className={cn(
-                  '-mb-px flex cursor-pointer items-center gap-2 border-b-[3px] px-4 py-3 text-lg font-semibold transition-colors',
-                  active
-                    ? 'border-primary text-foreground'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                )}
-              >
-                {t.label}
-                {n !== null && (
-                  <span
-                    className={cn(
-                      'min-w-8 rounded-full px-2 py-0.5 text-center text-base font-bold',
-                      active ? 'bg-primary text-primary-foreground' : 'bg-secondary text-foreground'
-                    )}
-                  >
-                    {n}
-                  </span>
-                )}
-              </button>
-            )
-          })}
-        </div>
+        <StatusTabs
+          tabs={TABS}
+          value={tab}
+          onChange={chooseTab}
+          label="Estado de las notas"
+          counts={
+            counts && {
+              pending: counts.pending,
+              completed: counts.completed,
+              delivered: counts.delivered,
+              all: counts.total
+            }
+          }
+        />
       )}
 
       {error && (

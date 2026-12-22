@@ -7,7 +7,7 @@
  */
 import fs from 'fs'
 import path from 'path'
-import { PrismaClient } from '@prisma/client'
+import { PrismaClient, type Prisma } from '@prisma/client'
 import { normalizeText, buildSearchText } from '../src/lib/text'
 import { formatTicket } from '../src/services/ticket'
 import { noteSearchText, summarizeNoteStatus } from '../src/lib/note-status'
@@ -302,6 +302,9 @@ async function main(): Promise<void> {
   await prisma.warranty.deleteMany()
   await prisma.noteItem.updateMany({ data: { originalItemId: null } })
   await prisma.noteItem.deleteMany()
+  await prisma.part.deleteMany()
+  await prisma.productSale.deleteMany()
+  await prisma.product.deleteMany()
   await prisma.serviceNote.updateMany({ data: { originalNoteId: null } })
   await prisma.serviceNote.deleteMany()
   await prisma.client.deleteMany()
@@ -417,6 +420,73 @@ async function main(): Promise<void> {
   }
   await prisma.counter.update({ where: { name: 'ticket' }, data: { value: lastSeq } })
   console.log(`  ✓ ${noteData.length} notas (siguiente folio: ${formatTicket(lastSeq + 1)})`)
+
+  // Mis productos y Partes (uno en cada pestaña)
+  const days = (n: number): Date => new Date(Date.now() - n * 86_400_000)
+  const product = (
+    data: Omit<Prisma.ProductUncheckedCreateInput, 'searchText'>
+  ): Promise<{ id: string; description: string }> =>
+    prisma.product.create({
+      data: { ...data, searchText: buildSearchText(data.description, data.notes) }
+    })
+  await product({
+    description: 'Laptop HP Pavilion i5, 8 GB',
+    detailsOnPurchase: 'Sin disco duro',
+    purchasePrice: 1800,
+    expectedPrice: 3500,
+    minPrice: 3000,
+    createdAt: days(6)
+  })
+  await product({
+    description: 'Xbox One S 1 TB',
+    workDone: 'Limpieza y pasta térmica',
+    purchasePrice: 1500,
+    expectedPrice: 2800,
+    minPrice: 2400,
+    status: 'for_sale',
+    createdAt: days(12)
+  })
+  const sold = await product({
+    description: 'iPhone 11 64 GB',
+    workDone: 'Batería nueva',
+    purchasePrice: 3200,
+    partsCost: 450,
+    expectedPrice: 5000,
+    salePrice: 4800,
+    quantity: 0,
+    status: 'sold',
+    soldAt: days(2),
+    createdAt: days(20)
+  })
+  await prisma.productSale.create({
+    data: { productId: sold.id, quantity: 1, unitPrice: 4800, soldAt: days(2) }
+  })
+  const tv = await product({
+    description: 'Smart TV Samsung 50"',
+    purchasePrice: 900,
+    quantity: 0,
+    partsQuantity: 1,
+    status: 'scrapped',
+    notes: 'A partes: Panel roto',
+    createdAt: days(30)
+  })
+  await prisma.part.create({
+    data: {
+      name: tv.description,
+      origin: 'from_product',
+      sourceProductId: tv.id,
+      purchasePrice: 900,
+      reason: 'Panel roto'
+    }
+  })
+  await prisma.part.createMany({
+    data: [
+      { name: 'Capacitor 1000 µF 25 V', quantity: 10, purchasePrice: 6 },
+      { name: 'Flex de carga iPhone 11', quantity: 2, purchasePrice: 180 },
+      { name: 'Fusible 5 A', quantity: 0, status: 'out_of_stock', purchasePrice: 4 }
+    ]
+  })
+  console.log('  ✓ 4 productos y 4 partes')
 
   // Configuración inicial ya hecha, para que `npm run dev` no pida el asistente
   const internal = async (key: string, value: unknown): Promise<void> => {

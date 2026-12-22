@@ -1,407 +1,548 @@
-import { useEffect, useState, useRef, type ReactElement } from 'react'
-import { useConfirm } from '@/hooks/use-confirm'
-import { useNavigate } from 'react-router-dom'
-import { PackagePlus, Trash2 } from 'lucide-react'
-import { Input } from '@/components/ui/input'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react'
+import { ChevronDown, Loader2, Minus, PackagePlus, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
-import { useLiveRefresh } from '@/lib/system'
-import { api } from '@/lib/api'
+import { MissingFields } from '@/components/common/MissingFields'
+import { MoneyInput } from '@/components/common/MoneyInput'
+import { SearchBox } from '@/components/common/SearchBox'
+import { StatusTabs } from '@/components/common/StatusTabs'
+import { useConfirm } from '@/hooks/use-confirm'
 import { toast } from '@/hooks/use-toast'
+import { api } from '@/lib/api'
+import { formatDate, formatMoney, normalizeText } from '@/lib/format'
+import { groupParts, originLine, partToUse, type PartGroup } from '@/lib/parts'
+import { useLiveRefresh } from '@/lib/system'
+import { cn } from '@/lib/utils'
 import type { Part } from '@/types'
-import { PART_ORIGINS, PART_STATUSES } from '@/types'
 
-const originStyles: Record<string, string> = {
-  purchased: 'bg-blue-50 text-blue-700 border-blue-200',
-  from_product: 'bg-purple-50 text-purple-700 border-purple-200'
-}
+type Tab = 'available' | 'out'
+const TABS: { value: Tab; label: string }[] = [
+  { value: 'available', label: 'Disponibles' },
+  { value: 'out', label: 'Agotadas' }
+]
 
-const statusStyles: Record<string, string> = {
-  available: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  out_of_stock: 'bg-red-50 text-red-700 border-red-200'
-}
+type OpenDialog =
+  | { kind: 'new' }
+  | { kind: 'add'; group: PartGroup }
+  | { kind: 'edit'; part: Part }
+  | null
 
-interface PartFormState {
-  name: string
-  quantity: string
-  purchasePrice: string
-}
-
-const emptyForm: PartFormState = { name: '', quantity: '1', purchasePrice: '' }
+const errorText = (err: unknown, fallback: string): string =>
+  err instanceof Error ? err.message : fallback
 
 export default function Partes(): ReactElement {
   const [confirmDialog, confirm] = useConfirm()
-  const navigate = useNavigate()
   const [parts, setParts] = useState<Part[]>([])
-  const [originFilter, setOriginFilter] = useState('all')
-  const [error, setError] = useState('')
+  const [tab, setTab] = useState<Tab>('available')
+  const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [open, setOpen] = useState<Set<string>>(() => new Set())
+  const [dialog, setDialog] = useState<OpenDialog>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const requestId = useRef(0)
 
-  const [formOpen, setFormOpen] = useState(false)
-  const [editing, setEditing] = useState<Part | null>(null)
-  const [form, setForm] = useState<PartFormState>(emptyForm)
-  const [saving, setSaving] = useState(false)
-
-  const loadTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  // Se recarga sola si cambian los datos (en esta PC o en la otra)
-  const [liveKey, setLiveKey] = useState(0)
-  const silentReload = useRef(false)
-  useLiveRefresh(['Part'], () => {
-    silentReload.current = true
-    setLiveKey((k) => k + 1)
-  })
+  const load = useCallback(async (live = false): Promise<void> => {
+    const id = ++requestId.current
+    if (!live) setLoading(true)
+    try {
+      const list = await api<Part[]>('/parts', { retry: 2 })
+      if (id !== requestId.current) return
+      setParts(list)
+      setError('')
+    } catch (err) {
+      if (id === requestId.current) setError(errorText(err, 'No se pudieron cargar las partes'))
+    } finally {
+      if (id === requestId.current) setLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
-    clearTimeout(loadTimer.current)
-    loadTimer.current = setTimeout(() => {
-      setError('')
-      // Las recargas en vivo no muestran "Cargando…" (evita parpadeos)
-      if (!silentReload.current) setLoading(true)
-      silentReload.current = false
-      const params = new URLSearchParams()
-      if (originFilter !== 'all') params.set('origin', originFilter)
-      api<Part[]>(`/parts${params.toString() ? `?${params.toString()}` : ''}`, { retry: 2 })
-        .then(setParts)
-        .catch((err) => {
-          console.error('Parts load error:', err)
-          setError(err instanceof Error ? err.message : 'Error al cargar las partes')
-        })
-        .finally(() => setLoading(false))
-    }, 300)
-    return () => clearTimeout(loadTimer.current)
-  }, [originFilter, liveKey])
+    const t = setTimeout(() => void load(), 0)
+    return () => clearTimeout(t)
+  }, [load])
+  // Se recarga sola si cambian los datos (en esta PC o en la otra)
+  useLiveRefresh(['Part', 'Product'], () => void load(true))
 
-  function formatMoney(n: number | null | undefined): string {
-    if (n === null || n === undefined) return '—'
-    return n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
+  const groups = groupParts(parts)
+  const q = normalizeText(search)
+  const matching = q ? groups.filter((g) => g.key.includes(q)) : groups
+  const counts = {
+    available: matching.filter((g) => g.total > 0).length,
+    out: matching.filter((g) => g.total === 0).length
+  }
+  const shown = matching.filter((g) => (tab === 'available' ? g.total > 0 : g.total === 0))
+
+  function replace(updated: Part): void {
+    setParts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
   }
 
-  function openCreate(): void {
-    setEditing(null)
-    setForm(emptyForm)
-    setFormOpen(true)
-  }
-
-  function openEdit(part: Part): void {
-    setEditing(part)
-    setForm({
-      name: part.name,
-      quantity: String(part.quantity),
-      purchasePrice: part.purchasePrice !== null ? String(part.purchasePrice) : ''
-    })
-    setFormOpen(true)
-  }
-
-  async function handleSave(e: React.FormEvent): Promise<void> {
-    e.preventDefault()
-    setSaving(true)
-    setError('')
+  async function takeOne(part: Part | null, name: string): Promise<void> {
+    if (!part) return
+    setBusy(part.id)
     try {
-      const payload = {
-        name: form.name,
-        quantity: Number(form.quantity),
-        purchasePrice: form.purchasePrice ? Number(form.purchasePrice) : undefined
-      }
-      if (editing) {
-        const updated = await api<Part>(`/parts/${editing.id}`, {
-          method: 'PUT',
-          body: JSON.stringify(payload)
-        })
-        setParts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
-        toast({ title: 'Parte actualizada correctamente' })
-      } else {
-        const created = await api<Part>('/parts', {
-          method: 'POST',
-          body: JSON.stringify({ ...payload, origin: 'purchased' })
-        })
-        setParts((prev) => [created, ...prev])
-        toast({ title: 'Parte creada correctamente' })
-      }
-      setFormOpen(false)
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Error al guardar la parte'
-      toast({ title: 'Error', description: msg, variant: 'destructive' })
-    }
-    setSaving(false)
-  }
-
-  async function handleToggleStock(part: Part): Promise<void> {
-    const nextStatus = part.status === 'available' ? 'out_of_stock' : 'available'
-    try {
-      const updated = await api<Part>(`/parts/${part.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          status: nextStatus,
-          quantity: nextStatus === 'out_of_stock' ? 0 : part.quantity
-        })
-      })
-      setParts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+      const updated = await api<Part>(`/parts/${part.id}/use`, { method: 'POST', body: '{}' })
+      replace(updated)
+      const left = groupParts(parts.map((p) => (p.id === updated.id ? updated : p))).find(
+        (g) => g.key === normalizeText(name).replace(/\s+/g, ' ')
+      )?.total
       toast({
-        title: nextStatus === 'out_of_stock' ? 'Parte marcada como agotada' : 'Parte disponible'
+        title: `Usaste 1: ${name}`,
+        description: left === 0 ? 'Ya no quedan: pasó a “Agotadas”.' : `Quedan ${left}.`
       })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Error al actualizar la parte'
-      toast({ title: 'Error', description: msg, variant: 'destructive' })
+      toast({
+        title: 'No se pudo descontar',
+        description: errorText(err, ''),
+        variant: 'destructive'
+      })
+    } finally {
+      setBusy(null)
     }
   }
 
-  async function handleDelete(part: Part): Promise<void> {
+  async function trash(part: Part): Promise<void> {
     const ok = await confirm({
-      title: `¿Mandar "${part.name}" a la Papelera?`,
+      title: `¿Mandar “${part.name}” a la Papelera?`,
       description: 'Se puede recuperar desde Configuración → Papelera.',
       confirmLabel: 'Mandar a la Papelera',
       destructive: true
     })
     if (!ok) return
+    setBusy(part.id)
     try {
       await api(`/parts/${part.id}`, { method: 'DELETE' })
       setParts((prev) => prev.filter((p) => p.id !== part.id))
-      toast({ title: 'Parte enviada a la Papelera' })
+      toast({ title: 'Parte mandada a la Papelera' })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Error al eliminar la parte'
-      toast({ title: 'Error', description: msg, variant: 'destructive' })
+      toast({ title: 'No se pudo', description: errorText(err, ''), variant: 'destructive' })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  function toggle(key: string): void {
+    setOpen((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-8 pt-6 pb-10">
+      {confirmDialog}
+      <div className="flex items-center gap-3">
+        <div className="flex-1">
+          <SearchBox
+            value={search}
+            onChange={setSearch}
+            label="Buscar partes"
+            placeholder="Buscar parte por nombre"
+          />
+        </div>
+        <Button size="lg" onClick={() => setDialog({ kind: 'new' })}>
+          <PackagePlus aria-hidden /> Nueva parte
+        </Button>
+      </div>
+
+      <StatusTabs
+        tabs={TABS}
+        value={tab}
+        onChange={setTab}
+        label="Existencia de las partes"
+        counts={loading && parts.length === 0 ? null : counts}
+      />
+
+      {error && (
+        <p
+          role="alert"
+          className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
+        >
+          {error}
+        </p>
+      )}
+
+      {loading && parts.length === 0 ? (
+        <p className="flex items-center gap-2 py-10 text-lg text-muted-foreground">
+          <Loader2 className="size-5 animate-spin" aria-hidden /> Cargando partes…
+        </p>
+      ) : shown.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-border px-6 py-14 text-center text-lg text-muted-foreground">
+          {q
+            ? `No hay partes ${tab === 'available' ? 'disponibles' : 'agotadas'} que coincidan con “${search.trim()}”.`
+            : tab === 'available'
+              ? 'No hay partes disponibles.'
+              : 'No hay partes agotadas.'}
+        </div>
+      ) : (
+        <ul className="flex flex-col gap-3" aria-label="Partes">
+          {shown.map((g) => {
+            const expanded = open.has(g.key)
+            const origin = originLine(g)
+            const next = partToUse(g)
+            return (
+              <li
+                key={g.key}
+                className="rounded-2xl border border-border bg-card px-5 py-4 shadow-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xl font-semibold">{g.name}</p>
+                    {origin && <p className="text-base text-muted-foreground">{origin}</p>}
+                  </div>
+                  <p className={cn('text-2xl font-bold', g.total === 0 && 'text-muted-foreground')}>
+                    {g.total === 0 ? 'Agotada' : `Quedan ${g.total}`}
+                  </p>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {g.total > 0 && (
+                    <Button
+                      size="lg"
+                      className="h-12 px-6"
+                      disabled={busy !== null}
+                      onClick={() => void takeOne(next, g.name)}
+                    >
+                      <Minus aria-hidden /> Usé 1
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="h-12"
+                    disabled={busy !== null}
+                    onClick={() => setDialog({ kind: 'add', group: g })}
+                  >
+                    <Plus aria-hidden /> Compré más
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="ml-auto h-12"
+                    aria-expanded={expanded}
+                    onClick={() => toggle(g.key)}
+                  >
+                    <ChevronDown
+                      className={cn('transition-transform', expanded && 'rotate-180')}
+                      aria-hidden
+                    />
+                    {expanded ? 'Ocultar detalle' : `Ver detalle (${g.parts.length})`}
+                  </Button>
+                </div>
+                {expanded && (
+                  <ul className="mt-4 flex flex-col divide-y divide-border rounded-xl border border-border">
+                    {g.parts.map((p) => (
+                      <PartLine
+                        key={p.id}
+                        part={p}
+                        busy={busy !== null}
+                        onUse={() => void takeOne(p, p.name)}
+                        onEdit={() => setDialog({ kind: 'edit', part: p })}
+                        onTrash={() => void trash(p)}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      {dialog?.kind === 'edit' && (
+        <EditPartDialog
+          part={dialog.part}
+          onClose={() => setDialog(null)}
+          onDone={(p) => {
+            setDialog(null)
+            replace(p)
+            toast({ title: 'Cambios guardados' })
+          }}
+        />
+      )}
+      {(dialog?.kind === 'new' || dialog?.kind === 'add') && (
+        <NewPartDialog
+          group={dialog.kind === 'add' ? dialog.group : null}
+          onClose={() => setDialog(null)}
+          onDone={(p) => {
+            setDialog(null)
+            setParts((prev) => [p, ...prev])
+            toast({ title: `Guardado: ${p.quantity} × ${p.name}` })
+            if (tab === 'out') setTab('available')
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function PartLine({
+  part: p,
+  busy,
+  onUse,
+  onEdit,
+  onTrash
+}: Readonly<{
+  part: Part
+  busy: boolean
+  onUse: () => void
+  onEdit: () => void
+  onTrash: () => void
+}>): ReactElement {
+  const from =
+    p.origin === 'from_product'
+      ? `De “${p.sourceProduct?.description ?? 'un producto borrado'}”${p.sourceProduct?.deletedAt ? ' (en la Papelera)' : ''}`
+      : `Comprada${p.purchasePrice !== null ? ` a ${formatMoney(p.purchasePrice)}` : ''}`
+  const why = [p.reason && `Motivo: ${p.reason}`, p.takenNote && `Se tomó: ${p.takenNote}`]
+    .filter(Boolean)
+    .join(' · ')
+  return (
+    <li className="flex flex-wrap items-center gap-3 px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-base font-medium">
+          {from} · <span className="text-muted-foreground">{formatDate(p.createdAt)}</span>
+        </p>
+        {why && <p className="text-base text-muted-foreground">{why}</p>}
+      </div>
+      <p className="w-24 text-lg font-semibold">
+        {p.quantity === 0 ? 'Agotada' : `${p.quantity} pza${p.quantity === 1 ? '' : 's'}`}
+      </p>
+      {p.quantity > 0 && (
+        <Button variant="outline" disabled={busy} onClick={onUse}>
+          <Minus aria-hidden /> Usé 1
+        </Button>
+      )}
+      <Button variant="outline" disabled={busy} onClick={onEdit}>
+        <Pencil aria-hidden /> Editar
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={`Mandar a la Papelera: ${p.name}`}
+        className="text-destructive"
+        disabled={busy}
+        onClick={onTrash}
+      >
+        <Trash2 aria-hidden />
+      </Button>
+    </li>
+  )
+}
+
+function NewPartDialog({
+  group,
+  onClose,
+  onDone
+}: Readonly<{
+  group: PartGroup | null
+  onClose: () => void
+  onDone: (p: Part) => void
+}>): ReactElement {
+  const [name, setName] = useState(group?.name ?? '')
+  const [quantity, setQuantity] = useState('1')
+  const [price, setPrice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const qty = Number(quantity)
+  const missing: string[] = []
+  if (!name.trim()) missing.push('nombre')
+  if (!Number.isInteger(qty) || qty < 1) missing.push('cantidad (1 o más)')
+
+  async function save(e: FormEvent): Promise<void> {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const created = await api<Part>('/parts', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          quantity: qty,
+          purchasePrice: price.trim() === '' ? null : Number(price)
+        })
+      })
+      onDone(created)
+    } catch (err) {
+      setError(errorText(err, 'No se pudo guardar'))
+      setBusy(false)
     }
   }
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-5 px-6 pt-6 pb-16">
-      {confirmDialog}
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Select value={originFilter} onValueChange={setOriginFilter}>
-          <SelectTrigger className="w-56">
-            <SelectValue placeholder="Todos los orígenes" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos los orígenes</SelectItem>
-            {PART_ORIGINS.map((o) => (
-              <SelectItem key={o.value} value={o.value}>
-                {o.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <div className="ml-auto">
-          <Button onClick={openCreate} className="text-sm">
-            <PackagePlus className="h-4 w-4" />
-            Nueva Parte
-          </Button>
-        </div>
-      </div>
-
-      <div className="min-w-0 overflow-auto rounded-xl border border-border bg-card">
-        <table className="min-w-[1000px]">
-          <thead>
-            <tr className="border-b border-border bg-muted/30">
-              <th className="px-5 py-3.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Nombre
-              </th>
-              <th className="px-5 py-3.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Cantidad
-              </th>
-              <th className="px-5 py-3.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Origen
-              </th>
-              <th className="px-5 py-3.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Producto de origen
-              </th>
-              <th className="px-5 py-3.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Motivo
-              </th>
-              <th className="px-5 py-3.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Partes tomadas
-              </th>
-              <th className="px-5 py-3.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Precio compra
-              </th>
-              <th className="px-5 py-3.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Estado
-              </th>
-              <th className="px-5 py-3.5 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Acciones
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {parts.map((p, i) => (
-              <tr
-                key={p.id}
-                className={`border-b border-border transition-colors hover:bg-accent/30 ${
-                  i === parts.length - 1 ? 'border-b-0' : ''
-                }`}
-                onDoubleClick={() => openEdit(p)}
-              >
-                <td className="px-5 py-3.5 text-sm font-medium text-foreground">{p.name}</td>
-                <td className="px-5 py-3.5 text-sm text-foreground">{p.quantity}</td>
-                <td className="px-5 py-3.5">
-                  <span
-                    className={`inline-flex w-fit shrink-0 items-center justify-center rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${
-                      originStyles[p.origin] ?? ''
-                    }`}
-                  >
-                    {PART_ORIGINS.find((o) => o.value === p.origin)?.label ?? p.origin}
-                  </span>
-                </td>
-                <td className="px-5 py-3.5 text-sm text-muted-foreground">
-                  {p.sourceProduct ? (
-                    <button
-                      type="button"
-                      className="text-primary underline-offset-4 hover:underline"
-                      onClick={() => navigate('/products')}
-                    >
-                      {p.sourceProduct.description}
-                    </button>
-                  ) : (
-                    '—'
-                  )}
-                </td>
-                <td className="px-5 py-3.5 text-sm text-foreground">{p.reason || '—'}</td>
-                <td className="px-5 py-3.5 text-sm text-foreground">{p.takenNote || '—'}</td>
-                <td className="px-5 py-3.5 text-sm text-foreground">
-                  {formatMoney(p.purchasePrice)}
-                </td>
-                <td className="px-5 py-3.5">
-                  <span
-                    className={`inline-flex w-fit shrink-0 items-center justify-center rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${
-                      statusStyles[p.status] ?? ''
-                    }`}
-                  >
-                    {PART_STATUSES.find((s) => s.value === p.status)?.label ?? p.status}
-                  </span>
-                </td>
-                <td className="px-5 py-3.5">
-                  <div className="flex items-center justify-end gap-1.5">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="text-xs"
-                      onClick={() => handleToggleStock(p)}
-                    >
-                      {p.status === 'available' ? 'Agotar' : 'Disponible'}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="text-xs"
-                      onClick={() => openEdit(p)}
-                    >
-                      Editar
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="text-xs text-red-600 hover:text-red-700"
-                      onClick={() => handleDelete(p)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {loading ? (
-              <tr>
-                <td colSpan={7} className="px-5 py-12 text-center text-sm text-muted-foreground">
-                  Cargando...
-                </td>
-              </tr>
-            ) : parts.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-5 py-12 text-center text-sm text-muted-foreground">
-                  No hay partes registradas
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
-
-      <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{editing ? 'Editar parte' : 'Nueva parte'}</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSave} className="flex flex-col gap-4">
-            {editing && editing.origin === 'from_product' && (
-              <p className="text-xs rounded-lg border border-border bg-muted/30 px-3 py-2 text-muted-foreground">
-                Esta parte proviene de un producto desguazado. Solo puedes editar su cantidad y
-                estado.
-              </p>
-            )}
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle className="text-2xl">
+            {group ? `Compré más: ${group.name}` : 'Nueva parte'}
+          </DialogTitle>
+          <DialogDescription className="text-base">
+            Piezas que compraste para usar en reparaciones.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(e) => void save(e)} className="flex flex-col gap-4">
+          {!group && (
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Nombre *</label>
+              <Label htmlFor="np-name">Nombre *</Label>
               <Input
-                required
-                disabled={!!editing && editing.origin === 'from_product'}
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="Disco duro 500GB"
+                id="np-name"
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Ej. Capacitor 1000 µF"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium text-muted-foreground">Cantidad *</label>
-                <Input
-                  required
-                  type="number"
-                  min="1"
-                  value={form.quantity}
-                  onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-                  placeholder="1"
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium text-muted-foreground">
-                  Precio compra (opcional)
-                </label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  disabled={!!editing && editing.origin === 'from_product'}
-                  value={form.purchasePrice}
-                  onChange={(e) => setForm({ ...form, purchasePrice: e.target.value })}
-                  placeholder="15"
-                />
-              </div>
+          )}
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="np-qty">¿Cuántas? *</Label>
+              <Input
+                id="np-qty"
+                autoFocus={!!group}
+                type="number"
+                min="1"
+                step="1"
+                inputMode="numeric"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+              />
             </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setFormOpen(false)}
-                disabled={saving}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={saving}>
-                {saving ? 'Guardando...' : 'Guardar'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="np-price">Costo de cada una</Label>
+              <MoneyInput id="np-price" value={price} onChange={setPrice} />
+            </div>
+          </div>
+          {error && (
+            <p
+              role="alert"
+              className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
+            >
+              {error}
+            </p>
+          )}
+          <MissingFields missing={missing} />
+          <DialogFooter>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={busy}>
+              Cancelar
+            </Button>
+            <Button type="submit" size="lg" disabled={busy || missing.length > 0}>
+              {busy ? 'Guardando…' : 'Guardar'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function EditPartDialog({
+  part,
+  onClose,
+  onDone
+}: Readonly<{ part: Part; onClose: () => void; onDone: (p: Part) => void }>): ReactElement {
+  const fromProduct = part.origin === 'from_product'
+  const initialPrice = part.purchasePrice === null ? '' : String(part.purchasePrice)
+  const [name, setName] = useState(part.name)
+  const [quantity, setQuantity] = useState(String(part.quantity))
+  const [price, setPrice] = useState(initialPrice)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const qty = Number(quantity)
+  const missing: string[] = []
+  if (!name.trim()) missing.push('nombre')
+  if (quantity.trim() === '' || !Number.isInteger(qty) || qty < 0)
+    missing.push('cantidad (0 o más)')
+
+  async function save(e: FormEvent): Promise<void> {
+    e.preventDefault()
+    // Solo lo que cambió
+    const changes: Record<string, unknown> = {}
+    if (name.trim() !== part.name) changes.name = name.trim()
+    if (qty !== part.quantity) changes.quantity = qty
+    if (price.trim() !== initialPrice)
+      changes.purchasePrice = price.trim() === '' ? null : Number(price)
+    if (Object.keys(changes).length === 0) {
+      onClose()
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      onDone(await api<Part>(`/parts/${part.id}`, { method: 'PUT', body: JSON.stringify(changes) }))
+    } catch (err) {
+      setError(errorText(err, 'No se pudo guardar'))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle className="text-2xl">Editar parte</DialogTitle>
+          <DialogDescription className="text-base">
+            {fromProduct
+              ? `Salió de “${part.sourceProduct?.description ?? 'un producto'}”: su nombre no se cambia.`
+              : 'Con 0 piezas pasa a “Agotadas”.'}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(e) => void save(e)} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="ep-name">Nombre *</Label>
+            <Input
+              id="ep-name"
+              disabled={fromProduct}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ep-qty">Piezas que quedan *</Label>
+              <Input
+                id="ep-qty"
+                autoFocus
+                type="number"
+                min="0"
+                step="1"
+                inputMode="numeric"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ep-price">Costo de cada una</Label>
+              <MoneyInput id="ep-price" value={price} onChange={setPrice} />
+            </div>
+          </div>
+          {error && (
+            <p
+              role="alert"
+              className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
+            >
+              {error}
+            </p>
+          )}
+          <MissingFields missing={missing} />
+          <DialogFooter>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={busy}>
+              Cancelar
+            </Button>
+            <Button type="submit" size="lg" disabled={busy || missing.length > 0}>
+              {busy ? 'Guardando…' : 'Guardar cambios'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
