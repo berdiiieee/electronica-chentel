@@ -175,9 +175,32 @@ try {
       break
     }
   }
+  // 4a. La principal vuelve con OTRA versión → la secundaria no trabaja y lo dice
+  P = await launchApp({ ...principalOpts, env: { ...env, CHENTEL_E2E_FAKE_VERSION: '9.9.9' } })
+  await S.waitFor(
+    `document.body.innerText.includes('Las dos PCs tienen versiones distintas')`,
+    'pantalla de versiones distintas',
+    30000
+  )
+  check(
+    await S.js(`document.body.innerText.includes('Principal: 9.9.9')`),
+    'la secundaria avisa que las versiones son distintas (principal 9.9.9)'
+  )
+  await S.shot('4a-versiones-distintas')
+  await P.close()
+  for (let i = 0; i < 40; i++) {
+    try {
+      await lanGet('/api/health')
+      await sleep(250)
+    } catch {
+      break
+    }
+  }
+
+  // 4b. La principal vuelve con la misma versión → la secundaria se reconecta sola
   P = await launchApp(principalOpts)
   await S.waitFor(
-    `!document.body.innerText.includes('Sin conexión con la PC principal')`,
+    `!document.body.innerText.includes('Sin conexión con la PC principal') && !document.body.innerText.includes('versiones distintas')`,
     'reconexión',
     25000
   )

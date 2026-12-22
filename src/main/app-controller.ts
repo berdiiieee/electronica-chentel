@@ -39,6 +39,15 @@ export interface AppInfo {
   secondaryCopy: { lastAt: string; file: string } | null
 }
 
+/**
+ * Versión del programa. Solo en las pruebas e2e se puede fingir otra
+ * (CHENTEL_E2E_FAKE_VERSION) para probar la pantalla "versiones distintas".
+ */
+function appVersion(): string {
+  const fake = process.env.CHENTEL_E2E === '1' && !app.isPackaged
+  return (fake && process.env.CHENTEL_E2E_FAKE_VERSION) || app.getVersion()
+}
+
 /** Nombre de la última migración que trae este programa (identifica el esquema de la base). */
 function lastMigration(dir: string): string {
   try {
@@ -161,7 +170,7 @@ export class AppController extends EventEmitter {
       CHENTEL_PORT: '0',
       ...(this.config.deviceName ? { CHENTEL_DEVICE_NAME: this.config.deviceName } : {}),
       CHENTEL_BACKUP_DEFAULT_DIR: this.paths.backupDir,
-      CHENTEL_APP_VERSION: app.getVersion(),
+      CHENTEL_APP_VERSION: appVersion(),
       ...prismaEngineEnv()
     })
     server.on('lan', (msg: { type: string; port?: number; message?: string }) => {
@@ -247,7 +256,7 @@ export class AppController extends EventEmitter {
       this.emit('info', this.info())
       return
     }
-    const local = { version: app.getVersion(), schema: lastMigration(this.paths.migrationsDir) }
+    const local = { version: appVersion(), schema: lastMigration(this.paths.migrationsDir) }
     const remote = new RemotePrincipalTarget(link, token, local, (host, port) => {
       if (!this.config.principal) return
       this.config.principal = { ...this.config.principal, host, port }
