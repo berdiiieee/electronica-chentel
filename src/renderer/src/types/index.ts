@@ -1,3 +1,5 @@
+import { NOTE_STATUS_INFO } from '@/lib/status'
+
 export interface Client {
   id: string
   name: string
@@ -9,6 +11,33 @@ export interface Client {
   createdAt: string
   updatedAt: string
   serviceNotes?: ServiceNote[]
+}
+
+/** Cliente como lo devuelve la búsqueda con ?withLastNote=true */
+export interface ClientSearchResult extends Omit<Client, 'serviceNotes'> {
+  serviceNotes: {
+    id: string
+    ticketNumber: string
+    deviceType: string | null
+    brand: string
+    model: string | null
+    date: string
+    phoneCountry: string
+  }[]
+}
+
+export interface Technician {
+  id: string
+  name: string
+  active: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DeviceSuggestions {
+  deviceType: string | null
+  brands: string[]
+  defects: string[]
 }
 
 export interface ServiceNoteSummary {
@@ -42,6 +71,10 @@ export interface ServiceNote {
   updatedAt: string
   clientId: string
   originalNoteId: string | null
+  receivedById: string | null
+  repairedById: string | null
+  receivedBy?: { id: string; name: string } | null
+  repairedBy?: { id: string; name: string } | null
   client?: { id: string; name: string; phone: string | null }
   originalNote?: ServiceNoteSummary | null
   warrantyNotes?: ServiceNoteSummary[]
@@ -138,9 +171,6 @@ export const PRODUCT_STATUSES = [
   { value: 'scrapped', label: 'Para partes' }
 ] as const
 
-export const NOTE_STATUSES = [
-  { value: 'pending', label: 'Pendiente' },
-  { value: 'completed', label: 'Terminado' },
-  { value: 'delivered', label: 'Entregado' },
-  { value: 'cancelled', label: 'Cancelado' }
-] as const
+export const NOTE_STATUSES = (
+  ['pending', 'completed', 'delivered', 'unrepairable', 'cancelled'] as const
+).map((value) => ({ value, label: NOTE_STATUS_INFO[value].label }))

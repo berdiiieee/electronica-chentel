@@ -8,12 +8,10 @@ app.commandLine.appendSwitch('disable-software-rasterizer')
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 1000,
-    minHeight: 650,
-    maxWidth: 1400,
-    maxHeight: 900,
+    width: 1440,
+    height: 900,
+    minWidth: 1100,
+    minHeight: 700,
     show: false,
     title: 'Electrónica Chentel',
     autoHideMenuBar: true,
@@ -25,6 +23,8 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => {
+    // En el taller se usa a pantalla completa (monitor 1080p)
+    mainWindow.maximize()
     mainWindow.show()
   })
 

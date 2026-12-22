@@ -2,54 +2,47 @@ import { Request, Response } from 'express'
 import prisma from '../lib/prisma'
 
 export async function listClients(req: Request, res: Response) {
-  const q = req.query.q as string | undefined
-  const showGuests = req.query.guests === 'true'
+  const q = (req.query.q as string | undefined)?.trim()
+  const withLastNote = req.query.withLastNote === 'true'
 
   const where: Record<string, unknown> = {}
 
-  if (!showGuests) {
-    where.isGuest = false
-  }
-
   if (q) {
-    where.OR = [
-      { name: { contains: q, mode: 'insensitive' as const } },
-      { phone: { contains: q, mode: 'insensitive' as const } }
-    ]
+    const digits = q.replace(/\D/g, '')
+    const or: Record<string, unknown>[] = [{ name: { contains: q, mode: 'insensitive' as const } }]
+    // Si escribieron números (con o sin guiones/espacios), buscar también por teléfono
+    if (digits.length >= 3) or.push({ phone: { contains: digits } })
+    where.OR = or
   }
 
   const clients = await prisma.client.findMany({
     where,
-    orderBy: { createdAt: 'desc' }
+    orderBy: q ? { name: 'asc' } : { createdAt: 'desc' },
+    take: q ? 20 : undefined,
+    include: withLastNote
+      ? {
+          serviceNotes: {
+            take: 1,
+            orderBy: { date: 'desc' },
+            select: {
+              id: true,
+              ticketNumber: true,
+              deviceType: true,
+              brand: true,
+              model: true,
+              date: true,
+              phoneCountry: true
+            }
+          }
+        }
+      : undefined
   })
 
   res.json(clients)
 }
 
-export async function checkDuplicate(req: Request, res: Response) {
-  const name = req.query.name as string
-  const phone = req.query.phone as string | undefined
-
-  if (!name) {
-    res.status(400).json({ error: 'El nombre es obligatorio' })
-    return
-  }
-
-  const where: Record<string, unknown> = {
-    name: { equals: name, mode: 'insensitive' }
-  }
-
-  if (phone) {
-    where.phone = phone
-  }
-
-  const existing = await prisma.client.findFirst({ where })
-
-  res.json({ duplicate: !!existing, client: existing })
-}
-
 export async function createClient(req: Request, res: Response) {
-  const { name, phone, email, address, notes, isGuest } = req.body
+  const { name, phone, email, address, notes } = req.body
 
   if (!name) {
     res.status(400).json({ error: 'El nombre es obligatorio' })
@@ -62,22 +55,19 @@ export async function createClient(req: Request, res: Response) {
     return
   }
 
-  const existing = await prisma.client.findFirst({
-    where: {
-      name: { equals: name, mode: 'insensitive' }
-    }
-  })
+  // El teléfono identifica al cliente: dos personas pueden llamarse igual
+  const existing = await prisma.client.findFirst({ where: { phone: phoneDigits } })
 
   if (existing) {
     res.status(409).json({
-      error: 'Ya existe un cliente con ese nombre',
+      error: `Ese teléfono ya está registrado a nombre de ${existing.name}`,
       client: existing
     })
     return
   }
 
   const client = await prisma.client.create({
-    data: { name, phone: phoneDigits, email, address, notes, isGuest: isGuest ?? false }
+    data: { name: String(name).trim(), phone: phoneDigits, email, address, notes }
   })
 
   res.status(201).json(client)

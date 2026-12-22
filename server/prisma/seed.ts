@@ -634,17 +634,19 @@ const deviceData = [
 ]
 
 const clientData = [
-  { name: 'Fernanda Ríos', phone: '555-1001', isGuest: false },
-  { name: 'Ricardo Mendoza', phone: '555-1002', isGuest: false },
-  { name: 'Diana Paredes', phone: '555-1003', isGuest: false },
-  { name: 'Héctor Vázquez', phone: '555-1004', isGuest: false },
-  { name: 'Claudia Núñez', phone: null, isGuest: true },
-  { name: 'Alejandro Delgado', phone: '555-1005', isGuest: false },
-  { name: 'Mariana Islas', phone: '555-1006', isGuest: false },
-  { name: 'Jorge Peña', phone: '555-1007', isGuest: true },
-  { name: 'Liliana Soto', phone: '555-1008', isGuest: false },
-  { name: 'Daniel Zavala', phone: '555-1009', isGuest: false }
+  { name: 'Fernanda Ríos', phone: '0000001001' },
+  { name: 'Ricardo Mendoza', phone: '0000001002' },
+  { name: 'Diana Paredes', phone: '0000001003' },
+  { name: 'Héctor Vázquez', phone: '0000001004' },
+  { name: 'Claudia Núñez', phone: '0000001010' },
+  { name: 'Alejandro Delgado', phone: '0000001005' },
+  { name: 'Mariana Islas', phone: '0000001006' },
+  { name: 'Jorge Peña', phone: '0000001007' },
+  { name: 'Liliana Soto', phone: '0000001008' },
+  { name: 'Daniel Zavala', phone: '0000001009' }
 ]
+
+const technicianData = ['Vicente', 'Roberto', 'Antonio']
 
 interface NoteSeed {
   ticketNumber: string
@@ -864,7 +866,14 @@ async function main() {
   await prisma.serviceNote.deleteMany()
   await prisma.client.deleteMany()
   await prisma.deviceType.deleteMany()
+  await prisma.technician.deleteMany()
   console.log('  ✓ Done')
+
+  console.log('\nSeeding technicians...')
+  const technicians = await Promise.all(
+    technicianData.map((name) => prisma.technician.create({ data: { name } }))
+  )
+  for (const t of technicians) console.log(`  ✓ ${t.name}`)
 
   console.log('\nSeeding device types...')
   for (const data of deviceData) {
@@ -890,7 +899,7 @@ async function main() {
   console.log('\nSeeding clients...')
   const clients = await Promise.all(clientData.map((c) => prisma.client.create({ data: c })))
   for (const c of clients) {
-    console.log(`  ✓ ${c.name}${c.phone ? ` (${c.phone})` : ''}${c.isGuest ? ' [invitado]' : ''}`)
+    console.log(`  ✓ ${c.name} (${c.phone})`)
   }
 
   console.log('\nSeeding service notes...')
@@ -916,7 +925,8 @@ async function main() {
         rework: n.rework,
         date: noteDate,
         createdAt: noteDate,
-        originalNoteId: n.originalTicketRef ? noteMap.get(n.originalTicketRef) : undefined
+        originalNoteId: n.originalTicketRef ? noteMap.get(n.originalTicketRef) : undefined,
+        receivedById: technicians[noteData.indexOf(n) % technicians.length].id
       }
     })
 

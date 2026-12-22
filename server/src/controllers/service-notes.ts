@@ -1,6 +1,7 @@
 import { Request, Response } from 'express'
 import prisma from '../lib/prisma'
 import { generateTicketNumber } from '../services/ticket'
+import { ensureCatalogEntries } from '../services/catalog'
 import { createAndSendWhatsAppMessage, BUSINESS_LOGO_PATH, type PhoneCountry } from '../services/whatsapp.service'
 
 function toPhoneCountry(value: unknown): PhoneCountry {
@@ -77,7 +78,9 @@ export async function listNotes(req: Request, res: Response) {
     where,
     include: {
       client: { select: { id: true, name: true, phone: true } },
-      warranty: true
+      warranty: true,
+      receivedBy: { select: { id: true, name: true } },
+      repairedBy: { select: { id: true, name: true } }
     },
     orderBy
   })
@@ -93,6 +96,8 @@ export async function getNote(req: Request, res: Response) {
     include: {
       client: true,
       warranty: true,
+      receivedBy: { select: { id: true, name: true } },
+      repairedBy: { select: { id: true, name: true } },
       originalNote: { include: { client: { select: { id: true, name: true } } } },
       warrantyNotes: {
         include: { client: { select: { id: true, name: true } } },
@@ -122,6 +127,7 @@ export async function createNote(req: Request, res: Response) {
     estimatedCost,
     finalCost,
     originalNoteId,
+    receivedById,
     sendWhatsApp
   } = req.body
 
@@ -158,18 +164,30 @@ export async function createNote(req: Request, res: Response) {
     }
   }
 
+  if (receivedById) {
+    const tech = await prisma.technician.findUnique({ where: { id: receivedById } })
+    if (!tech) {
+      res.status(400).json({ error: 'El técnico seleccionado no existe' })
+      return
+    }
+  }
+
+  // Guarda aparato/marca/falla nuevos en el catálogo y resuelve sinónimos ("cel" → "Smartphone")
+  const officialDeviceType = (await ensureCatalogEntries(deviceType, brand, defect)) ?? deviceType
+
   const ticketNumber = await generateTicketNumber()
 
   const note = await prisma.serviceNote.create({
     data: {
       ticketNumber,
       clientId,
-      deviceType,
-      brand,
+      deviceType: officialDeviceType,
+      brand: String(brand).trim(),
       model,
       serialNumber,
-      defect,
+      defect: String(defect).trim(),
       notes,
+      receivedById: receivedById || undefined,
       rework: !!originalNoteId,
       originalNoteId: originalNoteId ?? undefined,
       estimatedCost: estimatedCost ?? undefined,
@@ -179,18 +197,20 @@ export async function createNote(req: Request, res: Response) {
     include: { client: { select: { id: true, name: true, phone: true } } }
   })
 
+  // Responder de inmediato; el WhatsApp se manda en segundo plano y queda registrado
+  // (enviado o pendiente) en whatsappMessages de la nota.
+  res.status(201).json(note)
+
   if (sendWhatsApp && client.phone) {
     const msg = buildReceivedMessage(note, client)
-    await createAndSendWhatsAppMessage(
+    createAndSendWhatsAppMessage(
       client.phone,
       msg,
       note.id,
       phoneCountry,
       BUSINESS_LOGO_PATH ?? undefined
-    )
+    ).catch((err) => console.error('Error enviando WhatsApp de recibido:', err))
   }
-
-  res.status(201).json(note)
 }
 
 export async function updateNote(req: Request, res: Response) {
@@ -205,16 +225,18 @@ export async function updateNote(req: Request, res: Response) {
     estimatedCost,
     finalCost,
     status,
-    workDone
+    workDone,
+    receivedById,
+    repairedById
   } = req.body
 
-  const validStatuses = ['pending', 'completed', 'delivered', 'cancelled']
+  const validStatuses = ['pending', 'completed', 'delivered', 'cancelled', 'unrepairable']
   if (status && !validStatuses.includes(status)) {
     res
       .status(400)
       .json({
         error:
-          'Estado inválido. Los valores válidos son: pendiente, terminado, entregado, cancelado'
+          'Estado inválido. Los valores válidos son: pendiente, terminado, entregado, cancelado, no tiene arreglo'
       })
     return
   }
@@ -231,7 +253,9 @@ export async function updateNote(req: Request, res: Response) {
       estimatedCost,
       finalCost,
       status,
-      workDone
+      workDone,
+      receivedById,
+      repairedById
     }
   })
 

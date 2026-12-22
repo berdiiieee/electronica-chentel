@@ -1,5 +1,5 @@
-import { useEffect, useState, useRef, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState, useRef, useCallback, type ReactElement } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { ChevronUp, ChevronDown, BadgeAlert, BadgeCheck } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -25,7 +25,7 @@ const statusStyles: Record<string, string> = {
 
 type SortField = 'ticketNumber' | 'clientName' | 'deviceType' | 'brand' | 'status' | 'date'
 
-export default function Notes(): JSX.Element {
+export default function Notes(): ReactElement {
   const navigate = useNavigate()
   const [notes, setNotes] = useState<ServiceNote[]>([])
   const [deviceTypes, setDeviceTypes] = useState<DeviceTypeResponse[]>([])
@@ -78,7 +78,7 @@ export default function Notes(): JSX.Element {
     [sortBy]
   )
 
-  useEffect((): void => {
+  useEffect(() => {
     clearTimeout(searchTimer.current)
     searchTimer.current = setTimeout(() => {
       setError('')
@@ -187,7 +187,7 @@ export default function Notes(): JSX.Element {
             </SelectContent>
           </Select>
           <Button className="text-sm" asChild>
-            <a href="/notes/new">Nueva Nota</a>
+            <Link to="/notes/new">Nueva Nota</Link>
           </Button>
         </div>
 

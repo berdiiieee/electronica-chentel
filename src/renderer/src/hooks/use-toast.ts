@@ -10,24 +10,29 @@ export interface Toast {
 const listeners: ((toasts: Toast[]) => void)[] = []
 let toasts: Toast[] = []
 
-function dispatch() {
+function dispatch(): void {
   listeners.forEach((l) => l([...toasts]))
 }
 
 let toastId = 0
 
-export function toast(opts: Omit<Toast, 'id'>) {
+/** Los avisos de éxito se van solos a los 5 s; los de error se quedan hasta cerrarlos. */
+const SUCCESS_DURATION_MS = 5000
+
+export function toast(opts: Omit<Toast, 'id'>): void {
   const id = String(++toastId)
   toasts = [...toasts, { id, ...opts }]
   dispatch()
 
-  setTimeout(() => {
-    toasts = toasts.filter((t) => t.id !== id)
-    dispatch()
-  }, 3500)
+  if (opts.variant !== 'destructive') {
+    setTimeout(() => {
+      toasts = toasts.filter((t) => t.id !== id)
+      dispatch()
+    }, SUCCESS_DURATION_MS)
+  }
 }
 
-export function useToast() {
+export function useToast(): { toasts: Toast[]; dismiss: (id: string) => void } {
   const [state, setState] = useState<Toast[]>(toasts)
 
   useEffect(() => {

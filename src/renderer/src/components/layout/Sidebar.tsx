@@ -1,42 +1,64 @@
-import { NavLink } from 'react-router-dom'
-import { Users, ClipboardList, Package, PackagePlus, Wrench } from 'lucide-react'
+import type { ReactElement } from 'react'
+import { NavLink, useNavigate } from 'react-router-dom'
+import { ClipboardList, Package, PackagePlus, Plus, Settings, Users, Wrench } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 const navItems = [
   { to: '/notes', label: 'Notas', icon: ClipboardList },
   { to: '/clients', label: 'Clientes', icon: Users },
-  { to: '/products', label: 'Mis Productos', icon: PackagePlus },
+  { to: '/products', label: 'Mis productos', icon: PackagePlus },
   { to: '/partes', label: 'Partes', icon: Package }
 ] as const
 
-export function Sidebar() {
+function navClass({ isActive }: { isActive: boolean }): string {
+  return cn(
+    'flex h-12 items-center gap-3 rounded-lg px-3.5 text-base font-semibold transition-colors',
+    isActive ? 'bg-primary-soft text-primary' : 'text-foreground hover:bg-accent'
+  )
+}
+
+export function Sidebar(): ReactElement {
+  const navigate = useNavigate()
   return (
-    <aside className="flex h-full w-56 flex-col border-r border-border bg-card">
-      <div className="flex h-14 items-center border-b border-border px-6">
-        <Wrench className="mr-8 h-6 w-6 text-primary" />
-        <span title="Electronica Chentel" className="pl-2 text-base font-semibold tracking-tight text-primary">Electronica Chentel</span>
+    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-border bg-card">
+      <div className="flex h-16 items-center gap-2.5 border-b border-border px-5">
+        <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <Wrench className="size-5" aria-hidden />
+        </span>
+        <span className="leading-tight">
+          <span className="block text-[0.7rem] font-bold tracking-[0.12em] text-muted-foreground">
+            ELECTRÓNICA
+          </span>
+          <span className="block text-lg font-extrabold tracking-tight text-primary">CHENTEL</span>
+        </span>
       </div>
-      <nav className="flex-1 space-y-0.5 p-3">
+
+      <div className="px-3 pt-4">
+        <button
+          type="button"
+          onClick={() => navigate('/notes/new')}
+          className="flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary text-lg font-bold text-primary-foreground shadow-sm transition-colors outline-none hover:bg-primary-hover focus-visible:ring-[3px] focus-visible:ring-ring/40"
+        >
+          <Plus className="size-6" strokeWidth={2.5} aria-hidden />
+          Nueva nota
+          <kbd className="ml-1 rounded border border-white/40 px-1.5 text-xs font-semibold">F2</kbd>
+        </button>
+      </div>
+
+      <nav className="flex-1 space-y-1 p-3" aria-label="Secciones">
         {navItems.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to !== '/notes'}
-            className={({ isActive }) =>
-              [
-                'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                isActive
-                  ? 'bg-accent text-primary'
-                  : 'text-muted-foreground hover:bg-accent/50 hover:text-primary'
-              ].join(' ')
-            }
-          >
-            <item.icon className="h-4 w-4 text-current" />
+          <NavLink key={item.to} to={item.to} end={item.to !== '/notes'} className={navClass}>
+            <item.icon className="size-5" aria-hidden />
             {item.label}
           </NavLink>
         ))}
       </nav>
-      <div className="border-t border-border p-4 text-xs text-muted-foreground">
-        Taller de reparación
+
+      <div className="border-t border-border p-3">
+        <NavLink to="/settings" className={navClass}>
+          <Settings className="size-5" aria-hidden />
+          Configuración
+        </NavLink>
       </div>
     </aside>
   )

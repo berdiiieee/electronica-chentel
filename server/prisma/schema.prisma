@@ -47,6 +47,11 @@ model ServiceNote {
   clientId String
   client   Client @relation(fields: [clientId], references: [id])
 
+  receivedById String?     @map("received_by_id")
+  receivedBy   Technician? @relation("ReceivedBy", fields: [receivedById], references: [id])
+  repairedById String?     @map("repaired_by_id")
+  repairedBy   Technician? @relation("RepairedBy", fields: [repairedById], references: [id])
+
   originalNoteId String?      @map("original_note_id")
   originalNote   ServiceNote? @relation("WarrantyChain", fields: [originalNoteId], references: [id])
   warrantyNotes  ServiceNote[] @relation("WarrantyChain")
@@ -55,6 +60,19 @@ model ServiceNote {
   whatsappMessages WhatsAppMessage[]
 
   @@map("service_notes")
+}
+
+model Technician {
+  id        String   @id @default(cuid())
+  name      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  receivedNotes ServiceNote[] @relation("ReceivedBy")
+  repairedNotes ServiceNote[] @relation("RepairedBy")
+
+  @@map("technicians")
 }
 
 model Warranty {

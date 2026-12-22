@@ -1,986 +1,737 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
-import { useNavigate, useBlocker } from 'react-router-dom'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode
+} from 'react'
+import { Link, useBlocker, useNavigate } from 'react-router-dom'
+import {
+  ChevronDown,
+  CircleCheck,
+  CirclePlus,
+  Gamepad2,
+  Laptop,
+  MessageCircle,
+  Microwave,
+  PcCase,
+  PlugZap,
+  Smartphone,
+  Speaker,
+  Tablet,
+  Tv
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Checkbox } from '@/components/ui/checkbox'
-import { api } from '@/lib/api'
+import { Switch } from '@/components/ui/switch'
+import { Autocomplete } from '@/components/common/Autocomplete'
+import { ChoiceChips, type ChoiceOption } from '@/components/common/ChoiceChips'
+import { ClientPicker, type ClientChoice } from '@/components/common/ClientPicker'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
+import { MissingFields } from '@/components/common/MissingFields'
+import { api, ApiError } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import { formatPhone, normalizeText, onlyDigits } from '@/lib/format'
+import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
 import { toast } from '@/hooks/use-toast'
-import type { Client, DeviceTypeResponse } from '@/types'
+import type {
+  Client,
+  ClientSearchResult,
+  DeviceSuggestions,
+  DeviceTypeResponse,
+  ServiceNote,
+  Technician
+} from '@/types'
 
-export default function NoteForm() {
+/** Botones grandes: los aparatos que más llegan al taller (valor = nombre en el catálogo). */
+const DEVICE_TILES: ChoiceOption[] = [
+  { value: 'TV / Television', label: 'TV', icon: Tv },
+  { value: 'Smartphone', label: 'Celular', icon: Smartphone },
+  { value: 'Laptop', label: 'Laptop', icon: Laptop },
+  { value: 'PC', label: 'PC', icon: PcCase },
+  { value: 'Tablet', label: 'Tablet', icon: Tablet },
+  { value: 'Consola', label: 'Consola', icon: Gamepad2 },
+  { value: 'Bocina / Altavoz', label: 'Bocina', icon: Speaker },
+  { value: 'Microondas', label: 'Microondas', icon: Microwave },
+  { value: 'Cargador / Fuente', label: 'Cargador / Fuente', icon: PlugZap }
+]
+const OTHER_TILE = '__otro__'
+
+const QUICK_CHIPS = 8
+
+const DEFAULT_NOTE_CHIPS = ['Con cargador', 'Sin cargador', 'Con control', 'Con cable de corriente']
+
+interface CreatedNote {
+  note: ServiceNote
+  clientName: string
+  clientPhone: string | null
+  sendWhatsApp: boolean
+}
+
+export default function NoteForm(): ReactElement {
   const navigate = useNavigate()
 
-  const [clients, setClients] = useState<Client[]>([])
-  const [clientSearch, setClientSearch] = useState('')
-  const [clientPhone, setClientPhone] = useState('')
-  const [clientOpen, setClientOpen] = useState(false)
-  const [selectedClient, setSelectedClient] = useState<Client | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [saveClient, setSaveClient] = useState(true)
-  const [error, setError] = useState('')
-
+  // Catálogos
   const [deviceTypes, setDeviceTypes] = useState<DeviceTypeResponse[]>([])
-  const [customDeviceTypes, setCustomDeviceTypes] = useState<string[]>([])
-  const [customBrandsMap, setCustomBrandsMap] = useState<Record<string, string[]>>({})
-  const [customDefectsMap, setCustomDefectsMap] = useState<Record<string, string[]>>({})
-  const notesRef = useRef<HTMLDivElement>(null)
-  const [notesOpen, setNotesOpen] = useState(false)
+  const [technicians, setTechnicians] = useState<Technician[]>([])
+  const [noteChips, setNoteChips] = useState<string[]>(DEFAULT_NOTE_CHIPS)
+  // Sugerencias guardadas junto con el aparato al que pertenecen
+  const [suggestionsFor, setSuggestionsFor] = useState<{
+    key: string
+    data: DeviceSuggestions
+  } | null>(null)
+
+  // Datos de la nota
+  const [client, setClient] = useState<ClientChoice | null>(null)
   const [deviceType, setDeviceType] = useState('')
-  const [deviceOpen, setDeviceOpen] = useState(false)
-  const [deviceTyped, setDeviceTyped] = useState(false)
+  const [brand, setBrand] = useState('')
+  const [defect, setDefect] = useState('')
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [model, setModel] = useState('')
+  const [serialNumber, setSerialNumber] = useState('')
+  const [estimatedCost, setEstimatedCost] = useState('')
+  const [notes, setNotes] = useState('')
+  const [receivedById, setReceivedById] = useState<string | null>(null)
+  const [sendWhatsApp, setSendWhatsApp] = useState(true)
+
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const [created, setCreated] = useState<CreatedNote | null>(null)
+
+  const clientSearchRef = useRef<HTMLInputElement>(null)
   const deviceInputRef = useRef<HTMLInputElement>(null)
   const brandInputRef = useRef<HTMLInputElement>(null)
   const defectInputRef = useRef<HTMLInputElement>(null)
-  const [brand, setBrand] = useState('')
-  const [model, setModel] = useState('')
-  const [serialNumber, setSerialNumber] = useState('')
-  const [defect, setDefect] = useState('')
-  const [estimatedCost, setEstimatedCost] = useState('')
-  const [notes, setNotes] = useState('')
-  const [sendWhatsApp, setSendWhatsApp] = useState(true)
-  const [phoneCountry, setPhoneCountry] = useState<'mx' | 'us'>('mx')
+  const saveButtonRef = useRef<HTMLButtonElement>(null)
 
-  const clientRef = useRef<HTMLDivElement>(null)
-  const deviceRef = useRef<HTMLDivElement>(null)
-  const brandRef = useRef<HTMLDivElement>(null)
-  const defectRef = useRef<HTMLDivElement>(null)
-  const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const submittedRef = useRef(false)
+  /* ---------------- carga inicial ---------------- */
 
-  const [brandOpen, setBrandOpen] = useState(false)
-  const [defectOpen, setDefectOpen] = useState(false)
-
-  const contextMenuRef = useRef<HTMLDivElement>(null)
-  type ContextMenuState =
-    | { kind: 'deviceType'; name: string; x: number; y: number }
-    | { kind: 'brand'; name: string; deviceType: string; x: number; y: number }
-    | { kind: 'defect'; name: string; deviceType: string; x: number; y: number }
-    | null
-  const [contextMenu, setContextMenu] = useState<ContextMenuState>(null)
-
-  // Debounced client search
-  useEffect(() => {
-    if (!clientSearch.trim()) {
-      setClients([])
-      return
-    }
-    clearTimeout(searchTimer.current)
-    searchTimer.current = setTimeout(() => {
-      api<Client[]>(`/clients?guests=true&q=${encodeURIComponent(clientSearch)}`)
-        .then(setClients)
-        .catch(() => setError('Error al buscar clientes'))
-    }, 300)
-    return () => clearTimeout(searchTimer.current)
-  }, [clientSearch])
-
-  // Warn before leaving with unsaved data
-  useEffect(() => {
-    const hasData =
-      clientSearch.trim() ||
-      clientPhone ||
-      deviceType ||
-      brand ||
-      model ||
-      serialNumber ||
-      defect ||
-      notes ||
-      estimatedCost
-
-    if (!hasData || selectedClient) return
-
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-    }
-    window.addEventListener('beforeunload', handler)
-    return () => window.removeEventListener('beforeunload', handler)
-  }, [
-    clientSearch,
-    clientPhone,
-    deviceType,
-    brand,
-    model,
-    serialNumber,
-    defect,
-    notes,
-    estimatedCost,
-    selectedClient
-  ])
-
-  // Block in-app navigation with unsaved data
-  const hasData =
-    clientSearch.trim() ||
-    clientPhone ||
-    deviceType ||
-    brand ||
-    model ||
-    serialNumber ||
-    defect ||
-    notes ||
-    estimatedCost
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      !!hasData &&
-      !submittedRef.current &&
-      currentLocation.pathname !== nextLocation.pathname
-  )
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return
-    // eslint-disable-next-line no-console
-    console.log('[blocker] state blocked, showing confirm')
-    if (confirm('¿Descartar nota? Los datos no guardados se perderán.')) {
-      blocker.proceed()
-    } else {
-      blocker.reset()
-    }
-  }, [blocker.state])
-
-  // Fetch device types from API
   useEffect(() => {
     api<DeviceTypeResponse[]>('/device-types')
-      .then((data) => {
-        setDeviceTypes(data)
-      })
+      .then((data) => setDeviceTypes(data.filter((d) => d.name !== 'Otro...')))
       .catch(() =>
         toast({
-          title: 'Error',
-          description: 'No se pudieron cargar los tipos de aparato',
+          title: 'No se pudo cargar la lista de aparatos',
+          description: 'Puedes escribir el aparato a mano.',
           variant: 'destructive'
         })
       )
+    api<Technician[]>('/technicians')
+      .then((list) => {
+        setTechnicians(list)
+        const last = getLastTechnicianId()
+        if (last && list.some((t) => t.id === last)) setReceivedById(last)
+        else if (list.length === 1) setReceivedById(list[0].id)
+      })
+      .catch(() => setTechnicians([]))
+    api<{ text: string }[]>('/note-suggestions')
+      .then((data) => {
+        if (data.length > 0) setNoteChips(data.map((d) => d.text))
+      })
+      .catch(() => undefined)
+    clientSearchRef.current?.focus()
   }, [])
 
-  // Load custom device types from localStorage
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem('chentel-custom-device-types')
-      if (raw) setCustomDeviceTypes(JSON.parse(raw))
-    } catch {
-      setCustomDeviceTypes([])
-    }
-  }, [])
+  /* ---------------- aparato (con sinónimos) ---------------- */
 
-  // Load custom brands/defects map from localStorage
-  useEffect(() => {
-    try {
-      const rawB = localStorage.getItem('chentel-custom-brands')
-      if (rawB) setCustomBrandsMap(JSON.parse(rawB))
-    } catch {}
-    try {
-      const rawD = localStorage.getItem('chentel-custom-defects')
-      if (rawD) setCustomDefectsMap(JSON.parse(rawD))
-    } catch {}
-  }, [])
-
-  const deviceNames = [...deviceTypes.map((d) => d.name), ...customDeviceTypes].filter(
-    (t) => t !== 'Otro...'
+  /** Nombre oficial si lo escrito coincide con un aparato o con uno de sus sinónimos. */
+  const resolveDevice = useCallback(
+    (text: string): string | null => {
+      const q = normalizeText(text)
+      if (!q) return null
+      const found = deviceTypes.find(
+        (d) => normalizeText(d.name) === q || d.synonyms.some((s) => normalizeText(s.name) === q)
+      )
+      return found?.name ?? null
+    },
+    [deviceTypes]
   )
-  const filteredDevices = deviceTyped
-    ? deviceNames.filter((t) => t.toLowerCase().includes(deviceType.trim().toLowerCase()))
-    : deviceNames
 
-  // Find the selected device type details (trimmed to ignore whitespace)
-  const selectedDeviceType = deviceTypes.find((d) => d.name === deviceType.trim())
+  const officialDevice = resolveDevice(deviceType)
+  const deviceKey = officialDevice ?? deviceType.trim()
+  const tileValue = DEVICE_TILES.some((t) => t.value === officialDevice) ? officialDevice : null
 
-  // Auto-correct typed input: check if input matches a synonym
-  function handleDeviceChange(value: string) {
-    const v = value.trim()
-    const prev = deviceType
-    setDeviceType(value)
-    setDeviceTyped(true)
-    setDeviceOpen(true)
+  const deviceNames = useMemo(() => deviceTypes.map((d) => d.name), [deviceTypes])
+  const deviceFilter = useCallback(
+    (item: string, q: string): boolean => {
+      if (normalizeText(item).includes(q)) return true
+      const type = deviceTypes.find((d) => d.name === item)
+      return !!type?.synonyms.some((s) => normalizeText(s.name).includes(q))
+    },
+    [deviceTypes]
+  )
 
-    if (v && v !== prev) {
+  // Marcas y fallas más usadas para el aparato elegido
+  useEffect(() => {
+    if (!deviceKey) return
+    const timer = setTimeout(() => {
+      api<DeviceSuggestions>(`/device-types/${encodeURIComponent(deviceKey)}/suggestions`)
+        .then((data) => setSuggestionsFor({ key: deviceKey, data }))
+        .catch(() => undefined)
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [deviceKey])
+  const suggestions = deviceKey && suggestionsFor?.key === deviceKey ? suggestionsFor.data : null
+
+  function changeDevice(text: string): void {
+    const before = resolveDevice(deviceType) ?? deviceType.trim()
+    const after = resolveDevice(text) ?? text.trim()
+    if (normalizeText(before) !== normalizeText(after)) {
       setBrand('')
       setDefect('')
     }
-
-    }
-
-  const [notesSuggestions, setNotesSuggestions] = useState<string[]>([
-    'Con cargador',
-    'Sin cargador',
-    'Con cable AC',
-    'Sin cable AC',
-    'Con funda/estuche'
-  ])
-  useEffect(() => {
-    let mounted = true
-    ;(async () => {
-      try {
-        const data = await api<{ id: string; text: string }[]>('/note-suggestions')
-        if (!mounted) return
-        setNotesSuggestions(data.map((d) => d.text))
-      } catch {}
-    })()
-    return () => {
-      mounted = false
-    }
-  }, [])
-
-  const showCreateOption =
-    clientSearch.trim().length > 0 &&
-    !clients.some((c) => c.name.toLowerCase() === clientSearch.trim().toLowerCase())
-
-  const handleClickOutside = useCallback((e: MouseEvent) => {
-    if (contextMenuRef.current && contextMenuRef.current.contains(e.target as Node)) {
-      return
-    }
-    if (clientRef.current && !clientRef.current.contains(e.target as Node)) {
-      setClientOpen(false)
-    }
-    if (deviceRef.current && !deviceRef.current.contains(e.target as Node)) {
-      setDeviceOpen(false)
-    }
-    if (brandRef.current && !brandRef.current.contains(e.target as Node)) {
-      setBrandOpen(false)
-    }
-    if (defectRef.current && !defectRef.current.contains(e.target as Node)) {
-      setDefectOpen(false)
-    }
-    if (notesRef.current && !notesRef.current.contains(e.target as Node)) {
-      setNotesOpen(false)
-    }
-    if (contextMenuRef.current && !contextMenuRef.current.contains(e.target as Node)) {
-      setContextMenu(null)
-    }
-  }, [])
-
-  useEffect(() => {
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [handleClickOutside])
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setContextMenu(null)
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [])
-
-  async function removeFromList(menu: NonNullable<ContextMenuState>): Promise<void> {
-    setContextMenu(null)
-    setDeviceOpen(false)
-    setBrandOpen(false)
-    setDefectOpen(false)
-    if (menu.kind === 'deviceType') {
-      try {
-        await api(`/device-types/${encodeURIComponent(menu.name)}`, { method: 'DELETE' })
-      } catch {}
-      setDeviceTypes((prev) => prev.filter((d) => d.name !== menu.name))
-      if (customDeviceTypes.includes(menu.name)) {
-        const next = customDeviceTypes.filter((t) => t !== menu.name)
-        setCustomDeviceTypes(next)
-        try {
-          localStorage.setItem('chentel-custom-device-types', JSON.stringify(next))
-        } catch {}
-      }
-      setCustomBrandsMap((prev) => {
-        const next = { ...prev }
-        delete next[menu.name]
-        try {
-          localStorage.setItem('chentel-custom-brands', JSON.stringify(next))
-        } catch {}
-        return next
-      })
-      setCustomDefectsMap((prev) => {
-        const next = { ...prev }
-        delete next[menu.name]
-        try {
-          localStorage.setItem('chentel-custom-defects', JSON.stringify(next))
-        } catch {}
-        return next
-      })
-    } else if (menu.kind === 'brand') {
-      try {
-        await api(
-          `/device-types/${encodeURIComponent(menu.deviceType)}/brands/${encodeURIComponent(menu.name)}`,
-          { method: 'DELETE' }
-        )
-      } catch {}
-      setDeviceTypes((prev) =>
-        prev.map((d) =>
-          d.name === menu.deviceType
-            ? { ...d, brands: d.brands.filter((b) => b.name !== menu.name) }
-            : d
-        )
-      )
-      setCustomBrandsMap((prev) => {
-        const key = menu.deviceType
-        const existing = prev[key] || []
-        if (!existing.includes(menu.name)) return prev
-        const next = { ...prev, [key]: existing.filter((b) => b !== menu.name) }
-        try {
-          localStorage.setItem('chentel-custom-brands', JSON.stringify(next))
-        } catch {}
-        return next
-      })
-    } else {
-      try {
-        await api(
-          `/device-types/${encodeURIComponent(menu.deviceType)}/defects/${encodeURIComponent(menu.name)}`,
-          { method: 'DELETE' }
-        )
-      } catch {}
-      setDeviceTypes((prev) =>
-        prev.map((d) =>
-          d.name === menu.deviceType
-            ? { ...d, defects: d.defects.filter((df) => df.name !== menu.name) }
-            : d
-        )
-      )
-      setCustomDefectsMap((prev) => {
-        const key = menu.deviceType
-        const existing = prev[key] || []
-        if (!existing.includes(menu.name)) return prev
-        const next = { ...prev, [key]: existing.filter((d) => d !== menu.name) }
-        try {
-          localStorage.setItem('chentel-custom-defects', JSON.stringify(next))
-        } catch {}
-        return next
-      })
-    }
-    toast({ title: `"${menu.name}" quitado de la lista` })
+    setDeviceType(text)
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (clientPhone.trim() === "" || !deviceType || !brand || !defect) return
-    const phoneDigits = clientPhone.replace(/\D/g, '')
-    if (phoneDigits.length !== 10) {
-      setError('El teléfono debe tener 10 dígitos')
+  function pickDeviceTile(value: string): void {
+    if (value === OTHER_TILE) {
+      changeDevice('')
+      deviceInputRef.current?.focus()
       return
     }
+    changeDevice(value)
+    // Siguiente paso: la marca
+    setTimeout(() => brandInputRef.current?.focus(), 0)
+  }
 
-    const clientName = clientSearch.trim()
-    if (!selectedClient && !clientName) return
+  /* ---------------- notas rápidas ---------------- */
 
+  const noteParts = notes
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+
+  function toggleNoteChip(chip: string): void {
+    const has = noteParts.some((p) => normalizeText(p) === normalizeText(chip))
+    const next = has
+      ? noteParts.filter((p) => normalizeText(p) !== normalizeText(chip))
+      : [...noteParts, chip]
+    setNotes(next.join(', '))
+  }
+
+  /* ---------------- validación ---------------- */
+
+  const phoneTaken = client?.kind === 'new' && !!client.takenBy
+  const clientReady =
+    client?.kind === 'existing' ||
+    (client?.kind === 'new' &&
+      client.name.trim().length > 0 &&
+      onlyDigits(client.phone).length === 10 &&
+      !phoneTaken)
+  const needsTechnician = technicians.length > 0
+
+  const missing: string[] = []
+  if (phoneTaken) missing.push('un teléfono que no sea de otro cliente')
+  else if (!clientReady)
+    missing.push(client?.kind === 'new' ? 'nombre y teléfono del cliente' : 'cliente')
+  if (!deviceType.trim()) missing.push('aparato')
+  if (!brand.trim()) missing.push('marca')
+  if (!defect.trim()) missing.push('falla')
+  if (needsTechnician && !receivedById) missing.push('quién recibió')
+  const canSubmit = missing.length === 0 && !submitting
+
+  const hasData =
+    !!client ||
+    !!deviceType.trim() ||
+    !!brand.trim() ||
+    !!defect.trim() ||
+    !!model.trim() ||
+    !!serialNumber.trim() ||
+    !!notes.trim() ||
+    !!estimatedCost.trim()
+
+  /* ---------------- guardar ---------------- */
+
+  async function handleSubmit(): Promise<void> {
+    if (!canSubmit || !client) return
     setSubmitting(true)
     setError('')
 
     try {
       let clientId: string
+      let clientName: string
+      let clientPhone: string | null
+      let phoneCountry: 'mx' | 'us' = 'mx'
 
-      if (selectedClient) {
-        clientId = selectedClient.id
-        // Update phone if changed and client is not a guest
-        if (clientPhone.trim() && clientPhone.trim() !== selectedClient.phone) {
-          await api(`/clients/${selectedClient.id}`, {
-            method: 'PUT',
-            body: JSON.stringify({ name: selectedClient.name, phone: clientPhone.trim() })
-          })
-        }
+      if (client.kind === 'existing') {
+        clientId = client.client.id
+        clientName = client.client.name
+        clientPhone = client.client.phone
+        phoneCountry = client.client.serviceNotes?.[0]?.phoneCountry === 'us' ? 'us' : 'mx'
       } else {
-        // Check for duplicate by name first
-        const dup = await api<{ duplicate: boolean; client: Client | null }>(
-          `/clients/check-duplicate?name=${encodeURIComponent(clientName)}`
-        )
-        if (dup.duplicate && dup.client) {
-          clientId = dup.client.id
-        } else {
+        try {
           const newClient = await api<Client>('/clients', {
             method: 'POST',
-            body: JSON.stringify({
-              name: clientName,
-              phone: clientPhone || null,
-              isGuest: !saveClient
-            })
+            body: JSON.stringify({ name: client.name.trim(), phone: onlyDigits(client.phone) })
           })
           clientId = newClient.id
+          clientName = newClient.name
+          clientPhone = newClient.phone
+          phoneCountry = client.isUS ? 'us' : 'mx'
+        } catch (err) {
+          // El teléfono ya era de otro cliente: lo seleccionamos y pedimos revisar
+          if (err instanceof ApiError && err.status === 409) {
+            const existing = (err.data as { client?: Client })?.client
+            if (existing) {
+              setClient({
+                kind: 'existing',
+                client: { ...existing, serviceNotes: [] } as ClientSearchResult
+              })
+              setError(
+                `Ese teléfono ya estaba registrado a nombre de ${existing.name}. Lo seleccioné; revisa que sea la persona correcta y vuelve a guardar.`
+              )
+              setSubmitting(false)
+              return
+            }
+          }
+          throw err
         }
       }
 
-      await api('/service-notes', {
+      const note = await api<ServiceNote>('/service-notes', {
         method: 'POST',
         body: JSON.stringify({
           clientId,
-          deviceType,
-          brand,
-          model: model || undefined,
-          serialNumber: serialNumber || undefined,
-          defect,
-          notes: notes || undefined,
-          estimatedCost: estimatedCost !== '' ? Number(estimatedCost) : undefined,
+          deviceType: deviceType.trim(),
+          brand: brand.trim(),
+          model: model.trim() || undefined,
+          serialNumber: serialNumber.trim() || undefined,
+          defect: defect.trim(),
+          notes: notes.trim() || undefined,
+          estimatedCost: estimatedCost.trim() !== '' ? Number(estimatedCost) : undefined,
+          receivedById: receivedById ?? undefined,
           sendWhatsApp,
           phoneCountry
         })
       })
 
-      // Persist custom device type locally if it's new
-      const trimmed = deviceType.trim()
-      if (
-        trimmed &&
-        !deviceTypes.some((d) => d.name === trimmed) &&
-        !customDeviceTypes.includes(trimmed)
-      ) {
-        const next = [...customDeviceTypes, trimmed]
-        setCustomDeviceTypes(next)
-        try {
-          localStorage.setItem('chentel-custom-device-types', JSON.stringify(next))
-        } catch {}
-      }
-      // Try to persist deviceType to server
-      try {
-        if (trimmed && !deviceTypes.some((d) => d.name === trimmed)) {
-          await api(`/device-types`, { method: 'POST', body: JSON.stringify({ name: trimmed }) })
-        }
-      } catch {}
-      // Persist custom brand (per deviceType) if new
-      const brandTrim = brand.trim()
-      const dtTrim = deviceType.trim()
-      if (brandTrim && dtTrim) {
-        const existing = customBrandsMap[dtTrim] || []
-        const serverHas = selectedDeviceType?.brands.some((b) => b.name === brandTrim)
-        if (!serverHas && !existing.includes(brandTrim)) {
-          const nextMap = { ...customBrandsMap, [dtTrim]: [...existing, brandTrim] }
-          setCustomBrandsMap(nextMap)
-          try {
-            localStorage.setItem('chentel-custom-brands', JSON.stringify(nextMap))
-          } catch {}
-        }
-        // Try to persist brand to server
-        try {
-          if (!serverHas) {
-            await api(`/device-types/${encodeURIComponent(dtTrim)}/brands`, {
-              method: 'POST',
-              body: JSON.stringify({ name: brandTrim })
-            })
-          }
-        } catch {}
-      }
-      // Persist custom defect (per deviceType) if new
-      const defectTrim = defect.trim()
-      if (defectTrim && dtTrim) {
-        const existingD = customDefectsMap[dtTrim] || []
-        const serverHasD = selectedDeviceType?.defects.some((d) => d.name === defectTrim)
-        if (!serverHasD && !existingD.includes(defectTrim)) {
-          const nextMap = { ...customDefectsMap, [dtTrim]: [...existingD, defectTrim] }
-          setCustomDefectsMap(nextMap)
-          try {
-            localStorage.setItem('chentel-custom-defects', JSON.stringify(nextMap))
-          } catch {}
-        }
-        // Try to persist defect to server
-        try {
-          if (!serverHasD) {
-            await api(`/device-types/${encodeURIComponent(dtTrim)}/defects`, {
-              method: 'POST',
-              body: JSON.stringify({ name: defectTrim })
-            })
-          }
-        } catch {}
-      }
-      submittedRef.current = true
-      toast({ title: 'Nota creada correctamente' })
-      navigate('/notes')
+      if (receivedById) setLastTechnicianId(receivedById)
+      setCreated({ note, clientName, clientPhone, sendWhatsApp })
     } catch (err) {
-      submittedRef.current = false
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Error al crear la nota. Verifica los datos e intenta de nuevo.'
-      )
+      setError(err instanceof Error ? err.message : 'No se pudo guardar la nota. Intenta de nuevo.')
+    } finally {
       setSubmitting(false)
     }
   }
 
-  function handleDeviceSelect(value: string) {
-    if (value === 'Otro...') {
-      setDeviceType('')
-      setDeviceTyped(true)
-      setDeviceOpen(false)
-      setTimeout(() => deviceInputRef.current?.focus(), 50)
-    } else {
-      if (value !== deviceType.trim()) {
-        setBrand('')
-        setDefect('')
+  // Ctrl+Enter (o Cmd+Enter en Mac) guarda desde cualquier campo
+  const submitRef = useRef(handleSubmit)
+  useEffect(() => {
+    submitRef.current = handleSubmit
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault()
+        void submitRef.current()
       }
-      setDeviceType(value)
-      setDeviceOpen(false)
     }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  function resetForm(): void {
+    setClient(null)
+    setDeviceType('')
+    setBrand('')
+    setDefect('')
+    setMoreOpen(false)
+    setModel('')
+    setSerialNumber('')
+    setEstimatedCost('')
+    setNotes('')
+    setSendWhatsApp(true)
+    setError('')
+    setCreated(null)
+    setTimeout(() => clientSearchRef.current?.focus(), 0)
   }
 
-  function handleBrandSelect(value: string) {
-    if (value === 'Otro...') {
-      setBrand('')
-      setBrandOpen(false)
-      setTimeout(() => brandInputRef.current?.focus(), 50)
-    } else {
-      setBrand(value)
-      setBrandOpen(false)
-    }
+  /* ---------------- salir sin guardar ---------------- */
+
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      hasData && !created && currentLocation.pathname !== nextLocation.pathname
+  )
+
+  /* ---------------- render ---------------- */
+
+  if (created) {
+    return (
+      <NoteCreated
+        created={created}
+        onNew={resetForm}
+        onView={() => navigate(`/notes/${created.note.id}`)}
+      />
+    )
   }
 
-  function handleDefectSelect(value: string) {
-    if (value === 'Otro...') {
-      setDefect('')
-      setDefectOpen(false)
-      setTimeout(() => defectInputRef.current?.focus(), 50)
-    } else {
-      setDefect(value)
-      setDefectOpen(false)
-    }
-  }
+  const brandChips = (suggestions?.brands ?? []).slice(0, QUICK_CHIPS)
+  const defectChips = (suggestions?.defects ?? []).slice(0, QUICK_CHIPS)
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-6 pt-6 pb-16">
-      <h2 className="text-base font-medium text-foreground">Nueva Nota de Servicio</h2>
+    <div className="flex w-full flex-1 flex-col">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-8 pt-6 pb-8">
+        {/* 1. Cliente */}
+        <Section number={1} title="Cliente" done={clientReady}>
+          <ClientPicker
+            value={client}
+            onChange={setClient}
+            searchRef={clientSearchRef}
+            onDone={() => setTimeout(() => deviceInputRef.current?.focus(), 0)}
+          />
+        </Section>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-        {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
-
-        {/* === Datos del Cliente === */}
-        <div>
-          <p className="mb-4 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            Datos del Cliente
-          </p>
-          <div className="grid grid-cols-2 gap-6">
-            <div className="flex flex-col gap-2">
-              <Label className="text-xs font-medium text-muted-foreground">Cliente *</Label>
-              <div className="relative" ref={clientRef}>
-                <div className="flex gap-2">
-                  <div className="min-w-0 flex-1">
-                    <Input
-                      placeholder="Nombre del cliente..."
-                      value={selectedClient ? selectedClient.name : clientSearch}
-                      onChange={(e) => {
-                        setSelectedClient(null)
-                        setClientSearch(e.target.value)
-                        setClientOpen(true)
-                      }}
-                      onFocus={() => {
-                        if (!selectedClient) setClientOpen(true)
-                      }}
-                    />
-                  </div>
-                  {selectedClient && (
-                    <button
-                      type="button"
-                      className="flex shrink-0 items-center justify-center rounded-lg border border-border px-3 text-sm text-muted-foreground transition-colors hover:bg-accent"
-                      title="Quitar cliente seleccionado"
-                      onClick={() => {
-                        setSelectedClient(null)
-                        setClientPhone('')
-                        setClientSearch('')
-                      }}
-                    >
-                      ×
-                    </button>
-                  )}
-                  <div className="flex shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 text-sm text-muted-foreground">
-                    <Checkbox
-                      id="save-client"
-                      checked={saveClient}
-                      onCheckedChange={(v) => setSaveClient(v === true)}
-                    />
-                    <label htmlFor="save-client" className="cursor-pointer text-xs">
-                      Registrarlo
-                    </label>
-                  </div>
-                </div>
-                {clientOpen && (
-                    <div className="absolute z-10 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-border bg-card shadow-lg">
-                      {clients.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          className="flex w-full items-center px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent"
-                          onClick={() => {
-                            setSelectedClient(c)
-                            setClientPhone(c.phone ?? '')
-                            setClientOpen(false)
-                            setClientSearch('')
-                          }}
-                        >
-                          <span className="font-medium text-foreground">{c.name}</span>
-                          {c.phone && (
-                            <span className="ml-auto pl-3 text-xs text-muted-foreground">
-                              {c.phone}
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                      {showCreateOption && (
-                        <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-                          Cliente nuevo — se creará al guardar la nota
-                        </div>
-                      )}
-                      {clients.length === 0 && !showCreateOption && null}
-                    </div>
-                  )}
-                </div>
+        {/* 2. Equipo */}
+        <Section number={2} title="Equipo" done={!!deviceType.trim() && !!brand.trim()}>
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-2.5">
+              <Label>¿Qué aparato es? *</Label>
+              <ChoiceChips
+                variant="tile"
+                label="Tipo de aparato"
+                options={[...DEVICE_TILES, { value: OTHER_TILE, label: 'Otro…', icon: CirclePlus }]}
+                value={tileValue}
+                onChange={pickDeviceTile}
+              />
+              <Autocomplete
+                aria-label="Tipo de aparato"
+                inputRef={deviceInputRef}
+                value={deviceType}
+                onChange={changeDevice}
+                suggestions={deviceNames}
+                filter={deviceFilter}
+                placeholder="…o escribe el aparato (ej. tele, cel, freidora)"
+                onEnter={(value) => {
+                  const official = resolveDevice(value)
+                  if (official) setDeviceType(official)
+                  brandInputRef.current?.focus()
+                }}
+                newHint={(v) => {
+                  const official = resolveDevice(v)
+                  return official
+                    ? `Se guardará como “${official}”`
+                    : `“${v}” se agregará como aparato nuevo`
+                }}
+              />
             </div>
-            <div className="flex flex-col gap-2">
-              <Label className="text-xs font-medium text-muted-foreground">Teléfono *</Label>
-              <Input
-                value={clientPhone}
-                onChange={(e) => setClientPhone(e.target.value)}
-                placeholder="555-0101"
-                
+
+            <div className="flex flex-col gap-2.5">
+              <Label htmlFor="brand-input">Marca *</Label>
+              {brandChips.length > 0 && (
+                <ChoiceChips
+                  label="Marcas más usadas"
+                  options={brandChips.map((b) => ({ value: b, label: b }))}
+                  value={brand}
+                  onChange={(v) => {
+                    setBrand(v)
+                    setTimeout(() => defectInputRef.current?.focus(), 0)
+                  }}
+                />
+              )}
+              <Autocomplete
+                id="brand-input"
+                inputRef={brandInputRef}
+                value={brand}
+                onChange={setBrand}
+                suggestions={suggestions?.brands ?? []}
+                placeholder={brandChips.length > 0 ? '…o escribe la marca' : 'Escribe la marca'}
+                onEnter={() => defectInputRef.current?.focus()}
+                newHint={(v) => `“${v}” se agregará como marca nueva`}
               />
             </div>
           </div>
-        </div>
+        </Section>
 
-        <hr className="border-border" />
-
-        {/* === Datos del Equipo === */}
-        <div>
-          <p className="mb-4 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            Datos del Equipo
-          </p>
-          <div className="flex flex-col gap-5">
-            <div className="grid grid-cols-2 gap-6">
-              <div className="flex flex-col gap-2">
-                <Label className="text-xs font-medium text-muted-foreground">Tipo de aparato *</Label>
-                <div className="relative" ref={deviceRef}>
-                  <Input
-                    ref={deviceInputRef}
-                    placeholder="PC, Laptop, Televisión..."
-                    value={deviceType}
-                    
-                    onChange={(e) => handleDeviceChange(e.target.value)}
-                    onFocus={() => {
-                      setDeviceTyped(false)
-                      setDeviceOpen(true)
-                    }}
-                  />
-                  {deviceOpen && (
-                    <div className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-border bg-card shadow-lg">
-                      {filteredDevices.map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          className="flex w-full items-center px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent"
-                          onClick={() => handleDeviceSelect(t)}
-                          onContextMenu={(e) => {
-                            e.preventDefault()
-                            setContextMenu({ kind: 'deviceType', name: t, x: e.clientX, y: e.clientY })
-                          }}
-                        >
-                          {t}
-                        </button>
-                      ))}
-                      <div className="border-t border-border">
-                        <button
-                          type="button"
-                          className="flex w-full items-center px-3 py-2.5 text-left text-sm text-muted-foreground transition-colors hover:bg-accent"
-                          onClick={() => handleDeviceSelect('Otro...')}
-                        >
-                          Otro...
-                        </button>
-                      </div>
-                      {deviceTyped && deviceType && !deviceNames.includes(deviceType.trim()) && (
-                        <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-                          Se registrará como &quot;{deviceType}&quot;
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label className="text-xs font-medium text-muted-foreground">Marca *</Label>
-                <div className="relative" ref={brandRef}>
-                  <Input
-                    ref={brandInputRef}
-                    required
-                    value={brand}
-                    onChange={(e) => {
-                      setBrand(e.target.value)
-                      setBrandOpen(true)
-                    }}
-                    onFocus={() => setBrandOpen(true)}
-                    placeholder="Dell, Samsung, LG..."
-                    
-                  />
-                  {brandOpen && (
-                      <div className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-border bg-card shadow-lg">
-                        {(() => {
-                          const server = (selectedDeviceType?.brands || []).map((b) => b.name)
-                          const custom = customBrandsMap[deviceType.trim()] || []
-                          const all = Array.from(new Set([...server, ...custom]))
-                          const list = all
-                            .filter((name) => name.toLowerCase().includes(brand.trim().toLowerCase()))
-                            .slice(0, 40)
-                          return list.map((name) => (
-                            <button
-                              key={name}
-                              type="button"
-                              className="flex w-full items-center px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent"
-                              onClick={() => handleBrandSelect(name)}
-                              onContextMenu={(e) => {
-                                e.preventDefault()
-                                setContextMenu({
-                                  kind: 'brand',
-                                  name,
-                                  deviceType: deviceType.trim(),
-                                  x: e.clientX,
-                                  y: e.clientY
-                                })
-                              }}
-                            >
-                              {name}
-                            </button>
-                          ))
-                        })()}
-                        {brand &&
-                          !(
-                            (selectedDeviceType?.brands || []).some((b) => b.name === brand) ||
-                            (customBrandsMap[deviceType.trim()] || []).includes(brand)
-                          ) && (
-                            <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-                              Se registrará como &quot;{brand}&quot;
-                            </div>
-                          )}
-                        <div className="border-t border-border">
-                          <button
-                            type="button"
-                            className="flex w-full items-center px-3 py-2.5 text-left text-sm text-muted-foreground transition-colors hover:bg-accent"
-                            onClick={() => handleBrandSelect('Otro...')}
-                          >
-                            Otro...
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-6">
-              <div className="flex flex-col gap-2">
-                <Label className="text-xs font-medium text-muted-foreground">Modelo (opcional)</Label>
-                <Input
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder="XPS 15, Galaxy S24..."
-                  
-                />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label className="text-xs font-medium text-muted-foreground">Serie (opcional)</Label>
-                <Input
-                  value={serialNumber}
-                  onChange={(e) => setSerialNumber(e.target.value)}
-                  placeholder="SN-12345..."
-                  
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <Label className="text-xs font-medium text-muted-foreground">Defecto / Falla *</Label>
-              <div className="relative" ref={defectRef}>
-                <Input
-                  ref={defectInputRef}
-                  required
-                  value={defect}
-                  onChange={(e) => {
-                    setDefect(e.target.value)
-                    setDefectOpen(true)
-                  }}
-                  onFocus={() => setDefectOpen(true)}
-                  placeholder="No enciende, pantalla rota, no carga..."
-                  
-                />
-                {defectOpen && (
-                    <div className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-border bg-card shadow-lg">
-                      {(() => {
-                        const server = (selectedDeviceType?.defects || []).map((d) => d.name)
-                        const custom = customDefectsMap[deviceType.trim()] || []
-                        const all = Array.from(new Set([...server, ...custom]))
-                        const list = all
-                          .filter((name) => name.toLowerCase().includes(defect.trim().toLowerCase()))
-                          .slice(0, 40)
-                        return list.map((name) => (
-                          <button
-                            key={name}
-                            type="button"
-                            className="flex w-full items-center px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent"
-                            onClick={() => handleDefectSelect(name)}
-                            onContextMenu={(e) => {
-                              e.preventDefault()
-                              setContextMenu({
-                                kind: 'defect',
-                                name,
-                                deviceType: deviceType.trim(),
-                                x: e.clientX,
-                                y: e.clientY
-                              })
-                            }}
-                          >
-                            {name}
-                          </button>
-                        ))
-                      })()}
-                      {defect &&
-                        !(
-                          (selectedDeviceType?.defects || []).some((d) => d.name === defect) ||
-                          (customDefectsMap[deviceType.trim()] || []).includes(defect)
-                        ) && (
-                          <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-                            Se registrará como &quot;{defect}&quot;
-                          </div>
-                        )}
-                      <div className="border-t border-border">
-                        <button
-                          type="button"
-                          className="flex w-full items-center px-3 py-2.5 text-left text-sm text-muted-foreground transition-colors hover:bg-accent"
-                          onClick={() => handleDefectSelect('Otro...')}
-                        >
-                          Otro...
-                        </button>
-                      </div>
-                    </div>
-                  )}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <Label className="text-xs font-medium text-muted-foreground">
-                Notas adicionales (opcional)
-              </Label>
-              <div className="relative" ref={notesRef}>
-                <Input
-                  value={notes}
-                  onChange={(e) => {
-                    setNotes(e.target.value)
-                    setNotesOpen(true)
-                  }}
-                  onFocus={() => setNotesOpen(true)}
-                  placeholder="Observaciones del cliente, diagnóstico inicial..."
-                  
-                />
-                {notesOpen && (
-                  <div className="absolute z-10 mt-1 max-h-40 w-full overflow-auto rounded-lg border border-border bg-card shadow-lg">
-                    {notesSuggestions.map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        className="flex w-full items-center px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent"
-                        onClick={async () => {
-                          const already = notes.split(',').map((t) => t.trim())
-                          if (!already.includes(s)) {
-                            setNotes((prev) => (prev ? `${prev.trim()}, ${s}` : s))
-                            try {
-                              await api(`/note-suggestions`, {
-                                method: 'POST',
-                                body: JSON.stringify({ text: s })
-                              })
-                            } catch {}
-                          }
-                          setNotesOpen(false)
-                        }}
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <hr className="border-border" />
-
-        {/* === Costo === */}
-        <div className="flex items-end gap-4">
-          <div className="flex flex-col gap-2">
-            <Label className="text-xs font-medium text-muted-foreground">
-              Costo estimado / Revisión (opcional)
-            </Label>
-            <Input
-              type="number"
-              min="0"
-              step="0.01"
-              value={estimatedCost}
-              onChange={(e) => setEstimatedCost(e.target.value)}
-              placeholder="0.00"
-              className="max-w-[200px]"
+        {/* 3. Falla */}
+        <Section number={3} title="Falla" done={!!defect.trim()}>
+          <div className="flex flex-col gap-2.5">
+            <Label htmlFor="defect-input">¿Qué falla tiene? *</Label>
+            {defectChips.length > 0 && (
+              <ChoiceChips
+                label="Fallas más comunes"
+                options={defectChips.map((d) => ({ value: d, label: d }))}
+                value={defect}
+                onChange={(v) => {
+                  setDefect(v)
+                  setTimeout(() => saveButtonRef.current?.focus(), 0)
+                }}
+              />
+            )}
+            <Autocomplete
+              id="defect-input"
+              inputRef={defectInputRef}
+              value={defect}
+              onChange={setDefect}
+              suggestions={suggestions?.defects ?? []}
+              placeholder={defectChips.length > 0 ? '…o describe la falla' : 'Describe la falla'}
+              onEnter={() => saveButtonRef.current?.focus()}
+              newHint={(v) => `“${v}” se agregará como falla nueva`}
             />
           </div>
-          <div className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground">
-            <Checkbox
-              id="send-whatsapp"
-              checked={sendWhatsApp}
-              onCheckedChange={(v) => setSendWhatsApp(v === true)}
-            />
-            <label htmlFor="send-whatsapp" className="cursor-pointer text-xs">
-              Avisar por WhatsApp al recibir
-            </label>
-          </div>
-          <div className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground">
-            <Checkbox
-              id="phone-country-mx"
-              checked={phoneCountry === 'mx'}
-              onCheckedChange={(v) => v && setPhoneCountry('mx')}
-            />
-            <label htmlFor="phone-country-mx" className="cursor-pointer text-xs">
-              México +52
-            </label>
-          </div>
-          <div className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground">
-            <Checkbox
-              id="phone-country-us"
-              checked={phoneCountry === 'us'}
-              onCheckedChange={(v) => v && setPhoneCountry('us')}
-            />
-            <label htmlFor="phone-country-us" className="cursor-pointer text-xs">
-              EE. UU. +1
-            </label>
-          </div>
-        </div>
+        </Section>
 
-        <div className="flex gap-3 pt-2">
-          <Button
-            type="submit"
-            disabled={
-              submitting ||
-              clientPhone.trim() === "" ||
-              !deviceType ||
-              !brand ||
-              !defect ||
-              (!selectedClient && !clientSearch.trim())
-            }
-            className="text-sm"
-          >
-            {submitting ? 'Creando...' : 'Crear Nota'}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              navigate('/notes')
-            }}
-            className="text-sm"
-          >
-            Cancelar
-          </Button>
-        </div>
-      </form>
-
-      {contextMenu && (
-        <div
-          ref={contextMenuRef}
-          className="fixed z-50 min-w-[180px] rounded-lg border border-border bg-card p-1 shadow-lg"
-          style={{ left: contextMenu.x, top: contextMenu.y }}
-        >
+        {/* 4. Más datos (opcional) */}
+        <section className="rounded-2xl border border-border bg-card">
           <button
             type="button"
-            className="flex w-full items-center rounded px-3 py-2 text-left text-sm text-red-600 transition-colors hover:bg-accent"
-            onClick={() => removeFromList(contextMenu)}
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((o) => !o)}
+            className="flex w-full cursor-pointer items-center gap-3 px-6 py-4 text-left"
           >
-            Quitar de la lista
+            <span className="text-lg font-bold text-foreground">Más datos</span>
+            <span className="text-base text-muted-foreground">
+              Modelo, serie, costo de revisión y notas (opcional)
+            </span>
+            <ChevronDown
+              className={cn(
+                'ml-auto size-6 text-muted-foreground transition-transform',
+                moreOpen && 'rotate-180'
+              )}
+              aria-hidden
+            />
           </button>
+          {moreOpen && (
+            <div className="flex flex-col gap-5 border-t border-border px-6 py-5">
+              <div className="grid grid-cols-3 gap-5">
+                <Field label="Modelo" htmlFor="model">
+                  <Input
+                    id="model"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder="Ej. UN50TU7000"
+                  />
+                </Field>
+                <Field label="Número de serie" htmlFor="serial">
+                  <Input
+                    id="serial"
+                    value={serialNumber}
+                    onChange={(e) => setSerialNumber(e.target.value)}
+                  />
+                </Field>
+                <Field label="Costo de revisión" htmlFor="cost">
+                  <div className="relative">
+                    <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-base text-muted-foreground">
+                      $
+                    </span>
+                    <Input
+                      id="cost"
+                      type="number"
+                      min="0"
+                      step="1"
+                      className="pl-7"
+                      value={estimatedCost}
+                      onChange={(e) => setEstimatedCost(e.target.value)}
+                      placeholder="0"
+                    />
+                  </div>
+                </Field>
+              </div>
+              <div className="flex flex-col gap-2.5">
+                <Label htmlFor="notes">Notas</Label>
+                <div className="flex flex-wrap gap-2">
+                  {noteChips.map((chip) => {
+                    const active = noteParts.some((p) => normalizeText(p) === normalizeText(chip))
+                    return (
+                      <button
+                        key={chip}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleNoteChip(chip)}
+                        className={cn(
+                          'inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border-2 px-4 text-base font-semibold transition-colors',
+                          active
+                            ? 'border-primary bg-primary-soft text-primary'
+                            : 'border-border bg-card text-foreground hover:bg-accent'
+                        )}
+                      >
+                        {active ? '✓' : '+'} {chip}
+                      </button>
+                    )
+                  })}
+                </div>
+                <Input
+                  id="notes"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Lo que dejó con el equipo, golpes, lo que dijo el cliente…"
+                />
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 5. Quién recibió */}
+        <Section number={4} title="¿Quién recibió?" done={!needsTechnician || !!receivedById}>
+          {technicians.length > 0 ? (
+            <ChoiceChips
+              label="Técnico que recibió"
+              options={technicians.map((t) => ({ value: t.id, label: t.name }))}
+              value={receivedById}
+              onChange={setReceivedById}
+            />
+          ) : (
+            <p className="text-base text-muted-foreground">
+              No hay técnicos registrados.{' '}
+              <Link
+                to="/settings"
+                className="font-semibold text-primary underline-offset-4 hover:underline"
+              >
+                Agrégalos en Configuración
+              </Link>{' '}
+              para saber quién recibió cada equipo.
+            </p>
+          )}
+        </Section>
+      </div>
+
+      {/* Barra fija para guardar */}
+      <div className="sticky bottom-0 z-20 mt-auto border-t border-border bg-card/95 backdrop-blur">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 px-8 py-4">
+          {error && (
+            <p
+              className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
+              role="alert"
+            >
+              {error}
+            </p>
+          )}
+          <div className="flex items-center gap-5">
+            <label className="flex cursor-pointer items-center gap-3 text-base font-semibold whitespace-nowrap text-foreground">
+              <Switch checked={sendWhatsApp} onCheckedChange={setSendWhatsApp} />
+              <MessageCircle className="size-5 text-success" aria-hidden />
+              Avisar al cliente por WhatsApp
+            </label>
+            <div className="ml-auto flex items-center gap-3">
+              <Button
+                variant="outline"
+                size="lg"
+                onClick={() => navigate('/notes')}
+                disabled={submitting}
+              >
+                Cancelar
+              </Button>
+              <Button
+                ref={saveButtonRef}
+                size="lg"
+                disabled={!canSubmit}
+                onClick={() => void handleSubmit()}
+              >
+                {submitting ? 'Guardando…' : 'Guardar nota'}
+              </Button>
+            </div>
+          </div>
+          <div className="flex min-h-7 items-center gap-4">
+            <MissingFields missing={missing} />
+            <p className="ml-auto text-sm text-muted-foreground">
+              Atajos: <kbd className="font-semibold">Enter</kbd> pasa al siguiente campo ·{' '}
+              <kbd className="font-semibold">Ctrl + Enter</kbd> guarda la nota
+            </p>
+          </div>
         </div>
-      )}
+      </div>
+
+      <ConfirmDialog
+        open={blocker.state === 'blocked'}
+        title="¿Salir sin guardar?"
+        description="La nota que estás llenando se va a perder."
+        confirmLabel="Sí, salir sin guardar"
+        cancelLabel="Seguir llenando"
+        destructive
+        onConfirm={() => blocker.proceed?.()}
+        onCancel={() => blocker.reset?.()}
+      />
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+
+function Section({
+  number,
+  title,
+  done,
+  children
+}: Readonly<{ number: number; title: string; done: boolean; children: ReactNode }>): ReactElement {
+  return (
+    <section className="rounded-2xl border border-border bg-card px-6 py-5">
+      <h2 className="mb-4 flex items-center gap-3 text-lg font-bold text-foreground">
+        <span
+          className={cn(
+            'flex size-8 items-center justify-center rounded-full text-base font-bold',
+            done ? 'bg-success text-white' : 'bg-secondary text-foreground'
+          )}
+          aria-hidden
+        >
+          {done ? '✓' : number}
+        </span>
+        {title}
+      </h2>
+      {children}
+    </section>
+  )
+}
+
+function Field({
+  label,
+  htmlFor,
+  children
+}: Readonly<{ label: string; htmlFor: string; children: ReactNode }>): ReactElement {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={htmlFor}>{label}</Label>
+      {children}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+
+function NoteCreated({
+  created,
+  onNew,
+  onView
+}: Readonly<{ created: CreatedNote; onNew: () => void; onView: () => void }>): ReactElement {
+  const { note, clientName, clientPhone, sendWhatsApp } = created
+  const device = [note.deviceType, note.brand, note.model].filter(Boolean).join(' ')
+  return (
+    <div className="flex flex-1 items-center justify-center p-8">
+      <div className="flex w-full max-w-xl flex-col items-center gap-6 rounded-2xl border border-border bg-card px-10 py-10 text-center shadow-sm">
+        <CircleCheck className="size-16 text-success" aria-hidden />
+        <div>
+          <p className="text-xl font-semibold text-foreground">Nota guardada</p>
+          <p className="mt-1 text-base text-muted-foreground">Número de ticket</p>
+          <p className="font-mono text-6xl font-extrabold tracking-tight text-foreground">
+            {note.ticketNumber}
+          </p>
+        </div>
+        <div className="w-full rounded-xl bg-secondary px-5 py-4 text-left text-lg">
+          <p className="font-semibold text-foreground">{clientName}</p>
+          <p className="text-foreground">{device}</p>
+          <p className="text-muted-foreground">Falla: {note.defect}</p>
+        </div>
+        <p className="flex items-center gap-2 text-base text-muted-foreground">
+          <MessageCircle className="size-5" aria-hidden />
+          {sendWhatsApp && clientPhone
+            ? `Enviando aviso de recibido por WhatsApp a ${formatPhone(clientPhone)}…`
+            : 'No se mandó aviso por WhatsApp.'}
+        </p>
+        <div className="flex w-full flex-col gap-3">
+          <Button size="lg" onClick={onNew} autoFocus>
+            Hacer otra nota
+          </Button>
+          <div className="grid grid-cols-2 gap-3">
+            <Button variant="outline" size="lg" onClick={onView}>
+              Ver la nota
+            </Button>
+            <Button variant="outline" size="lg" asChild>
+              <Link to="/notes">Ir a la lista</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

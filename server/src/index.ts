@@ -9,6 +9,7 @@ import noteSuggestionsRouter from './routes/note-suggestions'
 import productsRouter from './routes/products'
 import partsRouter from './routes/parts'
 import whatsappRouter from './routes/whatsapp'
+import techniciansRouter from './routes/technicians'
 import { whatsappService } from './services/whatsapp.service'
 import { errorHandler } from './middleware/error-handler'
 
@@ -37,6 +38,7 @@ app.use('/api/note-suggestions', noteSuggestionsRouter)
 app.use('/api/products', productsRouter)
 app.use('/api/parts', partsRouter)
 app.use('/api/whatsapp', whatsappRouter)
+app.use('/api/technicians', techniciansRouter)
 
 app.use(errorHandler)
 

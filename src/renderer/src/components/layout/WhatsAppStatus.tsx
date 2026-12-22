@@ -49,7 +49,7 @@ export function WhatsAppStatus(): ReactElement {
       ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
       : status?.status === 'connecting'
         ? 'border-amber-200 bg-amber-50 text-amber-700'
-        : 'border-border bg-muted text-muted-foreground'
+        : 'border-red-300 bg-red-50 text-red-800'
 
   const label =
     status?.status === 'connected'
@@ -74,10 +74,10 @@ export function WhatsAppStatus(): ReactElement {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs font-medium transition-colors hover:bg-accent"
+        className="inline-flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-base font-semibold transition-colors hover:bg-accent"
       >
-        <MessageCircle className="h-3.5 w-3.5" />
-        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 ${color}`}>
+        <MessageCircle className="size-5" aria-hidden />
+        <span className={`inline-flex items-center rounded-full border px-3 py-1 ${color}`}>
           {label}
         </span>
       </button>

@@ -1,4 +1,5 @@
-import { createBrowserRouter, RouterProvider, Navigate, Outlet } from 'react-router-dom'
+import { useEffect, type ReactElement } from 'react'
+import { createHashRouter, RouterProvider, Navigate, Outlet, useNavigate } from 'react-router-dom'
 import { Sidebar } from './components/layout/Sidebar'
 import { Header } from './components/layout/Header'
 import Clients from './pages/Clients'
@@ -7,9 +8,24 @@ import NoteForm from './pages/NoteForm'
 import NoteDetail from './pages/NoteDetail'
 import Products from './pages/Products'
 import Partes from './pages/Partes'
+import Settings from './pages/Settings'
 import { Toaster } from './components/ui/toaster'
 
-function Layout() {
+function Layout(): ReactElement {
+  const navigate = useNavigate()
+
+  // F2 abre "Nueva nota" desde cualquier pantalla
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'F2') {
+        e.preventDefault()
+        navigate('/notes/new')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [navigate])
+
   return (
     <div className="flex h-screen overflow-hidden">
       <Sidebar />
@@ -24,7 +40,8 @@ function Layout() {
   )
 }
 
-const router = createBrowserRouter([
+// Hash router: funciona igual en desarrollo y en la app instalada (file://)
+const router = createHashRouter([
   {
     element: <Layout />,
     children: [
@@ -34,11 +51,12 @@ const router = createBrowserRouter([
       { path: 'notes/new', element: <NoteForm /> },
       { path: 'notes/:id', element: <NoteDetail /> },
       { path: 'products', element: <Products /> },
-      { path: 'partes', element: <Partes /> }
+      { path: 'partes', element: <Partes /> },
+      { path: 'settings', element: <Settings /> }
     ]
   }
 ])
 
-export default function App() {
+export default function App(): ReactElement {
   return <RouterProvider router={router} />
 }

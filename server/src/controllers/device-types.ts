@@ -1,5 +1,11 @@
 import { Request, Response } from 'express'
 import prisma from '../lib/prisma'
+import { getSuggestions } from '../services/catalog'
+
+export async function getDeviceTypeSuggestions(req: Request, res: Response) {
+  const name = req.params.name as string
+  res.json(await getSuggestions(name))
+}
 
 export async function getDeviceTypes(_req: Request, res: Response) {
   const types = await prisma.deviceType.findMany({
