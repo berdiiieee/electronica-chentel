@@ -53,7 +53,7 @@ renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto) 
 | Comando | Uso |
 |---|---|
 | `npm run dev` | App en desarrollo (datos en `.dev-data/`) |
-| `npm test` | vitest (96 pruebas en `server/test/`; nunca tocan `.dev-data`, ver trampa 11) |
+| `npm test` | vitest (97 pruebas en `server/test/`; nunca tocan `.dev-data`, ver trampa 11) |
 | `npm run typecheck` | tipos de main y renderer |
 | `npm run lint` | lint. Los errores que quedan en `components/ui/*` (shadcn) ya existían |
 | `npm run db:migrate` / `npm run db:seed` | migración nueva / datos de prueba (el seed solo corre sobre `.dev-data`) |
@@ -134,13 +134,14 @@ Lo de la sección 7 está hecho, con estas diferencias y detalles:
 - **Seed:** ahora trae 4 productos (uno por pestaña) y 4 partes.
 - **Decisión del usuario (22 dic):** a una nota ya hecha **no se le agregan aparatos**; si llega otro equipo después, se hace otra nota. Varios aparatos solo cuando los dejan juntos al recibir. Se quitó el botón del detalle y la ruta `POST /service-notes/:id/items` (quitar un aparato no entregado sí se puede).
 - **WhatsApp de "listo":** un bloque por aparato (APARATO / FALLA / TRABAJO / COSTO) con la variable `{listos}`, y `TOTAL: {total}` si son varios (decisión del usuario). Si en la base quedó guardada la plantilla de fábrica vieja (de recibido o de listo) se usa la nueva; las editadas a mano se respetan.
+- **WhatsApp de "entregado"** (decisión del usuario): `{entregados}` da un renglón por aparato entregado ("Se entregó: APARATO ID-1024-A: …"); si se llevan todos juntos, una sola línea ("Se entregaron tus 2 equipos."); con un solo aparato en la nota, "Tu … fue entregado.".
+- **"Entregar todo (N)"** arriba en el detalle cuando la nota tiene varios aparatos y todos esperan al cliente; si solo algunos están listos, el botón dice "Entregar los N listos". En el diálogo de entregar hay "Se lleva todo" para marcar todos.
 
-**Pruebas:** `npm test` (96: además de las de B, varios aparatos, estado calculado, migración de datos viejos, búsqueda `1012-B`, Cargar más, productos y partes con errores en español). e2e nuevas: `c-dos-aparatos.mjs`, `c-lista-clientes.mjs`, `c-productos-partes.mjs`; `dos-pcs.mjs` ahora prueba "versiones distintas". Las viejas siguen pasando (`a1-papelera`, `dos-pcs`, `respaldo-restaurar`, `a2-asistente-principal`).
+**Pruebas:** `npm test` (97: además de las de B, varios aparatos, estado calculado, migración de datos viejos, búsqueda `1012-B`, Cargar más, productos y partes con errores en español). e2e nuevas: `c-dos-aparatos.mjs`, `c-lista-clientes.mjs`, `c-productos-partes.mjs`; `dos-pcs.mjs` ahora prueba "versiones distintas". Las viejas siguen pasando (`a1-papelera`, `dos-pcs`, `respaldo-restaurar`, `a2-asistente-principal`).
 
 **Pendiente con el usuario (Revisión 4):**
 - Imprimir en la **DYMO real** (Revisión 2 también lo esperaba) y elegirla en Configuración → Impresora de etiquetas.
 - Una nota con 2 aparatos de punta a punta en la Mac (recibir, etiquetas, listo, entregar uno y luego el otro).
-- Revisar el mensaje "Al entregar" con varios aparatos (hoy: "Tu TV LG y Control Sony fue entregado"): preguntar si también lo quiere un renglón por aparato.
 
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 

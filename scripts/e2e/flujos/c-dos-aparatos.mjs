@@ -141,4 +141,46 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
     'aparece en "Entregados"'
   )
   await shot('c9-lista-entregados')
+
+  // 7. "Entregar todo": otra nota con dos aparatos ya listos → un solo botón
+  const client = (await api('GET', '/clients?q=fernanda')).data[0]
+  const tech = (await api('GET', '/technicians')).data[0]
+  const other = (
+    await api('POST', '/service-notes', {
+      clientId: client.id,
+      items: [
+        { deviceType: 'tele', brand: 'LG', defect: 'No enciende' },
+        { deviceType: 'control', brand: 'Sony', defect: 'Drift' }
+      ],
+      sendWhatsApp: false
+    })
+  ).data
+  for (const it of other.items) {
+    await api('POST', `/service-notes/${other.id}/items/${it.id}/ready`, {
+      repairedById: tech?.id ?? null,
+      sendWhatsApp: false
+    })
+  }
+  await js(`location.hash = '#/notes/${other.id}'`)
+  await waitFor(`document.body.innerText.includes('Entregar todo (2)')`, 'botón Entregar todo')
+  check(true, 'con dos listos aparece "Entregar todo (2)"')
+  await click('Entregar todo')
+  await waitFor(`!!document.querySelector('${dialog}')`, 'diálogo de entregar')
+  check(
+    await js(
+      `[...document.querySelectorAll('${dialog} button[role="checkbox"]')].filter(b => b.getAttribute('aria-checked') === 'true').length >= 2`
+    ),
+    'los dos aparatos vienen marcados'
+  )
+  await shot('c10-entregar-todo')
+  await click('Entregar', `${dialog} [data-slot="dialog-footer"]`)
+  await waitFor(`!document.querySelector('${dialog}')`, 'se cerró el diálogo')
+  await sleep(800)
+  const done = (await api('GET', `/service-notes/${other.id}`)).data
+  check(done.status === 'delivered', 'con "Entregar todo" la nota pasa a Entregados')
+  const msg = done.whatsappMessages.at(-1)?.message ?? ''
+  check(
+    msg.includes('Se entregaron tus 2 equipos.'),
+    'el WhatsApp dice "Se entregaron tus 2 equipos."'
+  )
 }

@@ -218,7 +218,20 @@ export function DeliverDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
-          {candidates.length > 1 && <p className="text-base font-semibold">¿Qué se lleva?</p>}
+          {candidates.length > 1 && (
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-base font-semibold">¿Qué se lleva?</p>
+              {selected.length < candidates.length && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSelected(candidates.map((c) => c.id))}
+                >
+                  Se lleva todo
+                </Button>
+              )}
+            </div>
+          )}
           <ul className="flex flex-col gap-2">
             {candidates.map((c) => (
               <li key={c.id}>

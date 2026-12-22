@@ -34,6 +34,8 @@ const EXAMPLE: Record<string, string> = {
   trabajo: 'TV LG: Cambio de fuente de poder; Control Sony: Cambio de joystick',
   costo: '$1,100.00',
   total: '$1,100.00',
+  // Ejemplo de entregar solo uno de los dos (si se llevan todo: "Se entregaron tus 2 equipos.")
+  entregados: 'Se entregó:\nAPARATO ID-1024-A: TV LG',
   taller: 'Electrónica Chentel'
 }
 

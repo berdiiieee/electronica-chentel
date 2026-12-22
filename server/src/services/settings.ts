@@ -51,7 +51,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
     'Te esperamos!',
     'Horario: {horario}.'
   ].join('\n'),
-  templateDelivered: 'Tu {aparato} fue entregado. Gracias por confiar en nosotros!'
+  templateDelivered: [
+    '[ELECTRONICA CHENTEL]',
+    'ID: {folio}',
+    '{entregados}',
+    'Gracias por confiar en nosotros!'
+  ].join('\n')
 }
 
 const KEYS = Object.keys(DEFAULT_SETTINGS) as Array<keyof AppSettings>
@@ -82,7 +87,8 @@ const OLD_DEFAULTS: Partial<Record<keyof AppSettings, string[]>> = {
       'Te esperamos!',
       'Horario: {horario}.'
     ].join('\n')
-  ]
+  ],
+  templateDelivered: ['Tu {aparato} fue entregado. Gracias por confiar en nosotros!']
 }
 
 export async function getSettings(): Promise<AppSettings> {
@@ -140,10 +146,11 @@ export async function setInternal(key: string, value: unknown): Promise<void> {
 
 /**
  * Variables de las plantillas: {folio} {nombre} {aparato} {falla} {aparatos}
- * {listos} {notas} {trabajo} {costo} {total} {horario} {taller}. {aparatos} es la
+ * {listos} {entregados} {notas} {trabajo} {costo} {total} {horario} {taller}. {aparatos} es la
  * lista "APARATO: … / FALLA: …" de los aparatos (al recibir); {listos} lo mismo con
  * TRABAJO y COSTO, un bloque por aparato (al avisar que está listo). {total} solo
- * sale con varios aparatos.
+ * sale con varios aparatos. {entregados}: "Tu … fue entregado." con un aparato,
+ * "Se entregaron tus N equipos." si se llevan todos, o un renglón por aparato.
  *
  * Llena una plantilla de mensaje. Las líneas cuyos datos quedan vacíos se quitan
  * (por ejemplo "Costo: {costo}" si todavía no hay costo).

@@ -194,7 +194,7 @@ async function checkTechnician(id: string | null | undefined): Promise<void> {
  * lista con la falla de cada uno.
  */
 function itemVars(
-  note: { ticketNumber: string; items: unknown[] },
+  note: { ticketNumber: string; items: { id: string; status: string; letter: string }[] },
   items: Item[]
 ): Record<string, string | null> {
   const total = note.items.length
@@ -227,7 +227,21 @@ function itemVars(
     )
     .join('\n\n')
   const sum = known.length ? money(known.reduce((acc, c) => acc + Number(c), 0)) : null
+  // Al entregar: con un solo aparato en la nota, "Tu … fue entregado."; si se llevan
+  // todos juntos, una sola línea; si solo algunos, un renglón por aparato entregado.
+  const ids = new Set(items.map((i) => i.id))
+  const active = note.items.filter((i) => i.status !== 'cancelled')
+  const all = active.length > 1 && active.every((i) => ids.has(i.id))
+  let entregados: string
+  if (total === 1) entregados = `Tu ${labels[0]} fue entregado.`
+  else if (all) entregados = `Se entregaron tus ${active.length} equipos.`
+  else
+    entregados = [
+      single ? 'Se entregó:' : 'Se entregaron:',
+      ...items.map((it, idx) => `APARATO ${codeOf(note, it)}: ${labels[idx]}`)
+    ].join('\n')
   return {
+    entregados,
     folio: single ? itemCode(note.ticketNumber, items[0].letter, total) : note.ticketNumber,
     listos,
     // El total solo tiene sentido con varios aparatos (con uno ya va en su COSTO)

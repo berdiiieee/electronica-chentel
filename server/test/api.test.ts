@@ -414,6 +414,49 @@ describe('varios aparatos en una nota', () => {
     expect(msg).toContain('TOTAL: $2,050.00')
   })
 
+  it('al entregar: renglón por aparato si se lleva algunos, una línea si se lleva todo', async () => {
+    type Full = { whatsappMessages: { message: string }[] }
+    const messages = async (id: string): Promise<string[]> => {
+      await new Promise((r) => setTimeout(r, 300))
+      const full = await t.req<Full>('GET', `/api/service-notes/${id}`)
+      return full.data.whatsappMessages.map((m) => m.message)
+    }
+    // Uno y luego el otro: cada aviso nombra el aparato entregado
+    const n = await newNote({ items: two })
+    await t.req('POST', `/api/service-notes/${n.id}/deliver`, {
+      itemIds: [n.items[0].id],
+      sendWhatsApp: true
+    })
+    await t.req('POST', `/api/service-notes/${n.id}/deliver`, {
+      itemIds: [n.items[1].id],
+      sendWhatsApp: true
+    })
+    const each = await messages(n.id)
+    expect(
+      each.some((m) => m.includes(`Se entregó:\nAPARATO ${n.ticketNumber}-A: Smartphone Apple`))
+    ).toBe(true)
+    expect(
+      each.some((m) => m.includes(`Se entregó:\nAPARATO ${n.ticketNumber}-B: Laptop HP`))
+    ).toBe(true)
+
+    // Todo junto ("Entregar todo"): una sola línea
+    const both = await newNote({ items: two })
+    await t.req('POST', `/api/service-notes/${both.id}/deliver`, {
+      itemIds: both.items.map((i) => i.id),
+      sendWhatsApp: true
+    })
+    const all = await messages(both.id)
+    expect(all).toHaveLength(1)
+    expect(all[0]).toContain('Se entregaron tus 2 equipos.')
+    expect(all[0]).not.toContain('APARATO')
+
+    // Nota de un solo aparato
+    const one = await newNote()
+    await t.req('POST', `/api/service-notes/${one.id}/deliver`, { sendWhatsApp: true })
+    const single = await messages(one.id)
+    expect(single[0]).toContain('Tu TV / Television LG fue entregado.')
+  })
+
   it('una plantilla de fábrica vieja guardada se cambia por la nueva', async () => {
     const old = [
       'Tu {aparato} con falla: "{falla}" ya está listo para su recolección.',

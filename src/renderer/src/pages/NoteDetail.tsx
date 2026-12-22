@@ -131,6 +131,9 @@ export default function NoteDetail(): ReactElement {
   const toNotify = current.items.filter((i) => i.status === 'completed' && !i.notifiedAt)
   const hasPhone = !!current.client?.phone
   const anyOpen = current.items.some((i) => !isItemClosed(i))
+  const open = current.items.filter((i) => !isItemClosed(i))
+  // "Entregar todo": varios aparatos y todos ya esperan al cliente
+  const allWaiting = open.length > 1 && open.every(isItemWaitingPickup)
 
   /* ---------------- acciones ---------------- */
 
@@ -418,7 +421,10 @@ export default function NoteDetail(): ReactElement {
                 disabled={busy}
                 onClick={() => setDialog({ kind: 'deliver', preselect: waiting.map((w) => w.id) })}
               >
-                <PackageCheck className="size-6" aria-hidden /> Entregar {waiting.length} aparatos
+                <PackageCheck className="size-6" aria-hidden />
+                {allWaiting
+                  ? `Entregar todo (${open.length})`
+                  : `Entregar los ${waiting.length} listos`}
               </Button>
             )}
             {hasPhone && toNotify.length > 0 && (
