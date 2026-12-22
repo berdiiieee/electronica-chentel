@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback, type ReactElement } from 'react'
+import { useConfirm } from '@/hooks/use-confirm'
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronUp, ChevronDown, BadgeAlert, BadgeCheck } from 'lucide-react'
 import { Input } from '@/components/ui/input'
@@ -26,6 +27,7 @@ const statusStyles: Record<string, string> = {
 type SortField = 'ticketNumber' | 'clientName' | 'deviceType' | 'brand' | 'status' | 'date'
 
 export default function Notes(): ReactElement {
+  const [confirmDialog, confirm] = useConfirm()
   const navigate = useNavigate()
   const [notes, setNotes] = useState<ServiceNote[]>([])
   const [deviceTypes, setDeviceTypes] = useState<DeviceTypeResponse[]>([])
@@ -53,13 +55,19 @@ export default function Notes(): ReactElement {
   }, [contextMenu])
 
   async function handleDelete(note: ServiceNote): Promise<void> {
-    if (!confirm(`¿Eliminar nota ${note.ticketNumber}? Esta acción no se puede deshacer.`)) return
+    const ok = await confirm({
+      title: `¿Mandar la nota ${note.ticketNumber} a la Papelera?`,
+      description: 'Se puede recuperar desde Configuración → Papelera.',
+      confirmLabel: 'Mandar a la Papelera',
+      destructive: true
+    })
+    if (!ok) return
     setDeleting(true)
     try {
       await api(`/service-notes/${note.id}`, { method: 'DELETE' })
       setNotes((prev) => prev.filter((n) => n.id !== note.id))
       setContextMenu(null)
-      toast({ title: 'Nota eliminada' })
+      toast({ title: 'Nota enviada a la Papelera' })
     } catch {
       setError('Error al eliminar la nota')
     }
@@ -132,6 +140,7 @@ export default function Notes(): ReactElement {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-5 px-6 pt-6 pb-16">
+      {confirmDialog}
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
@@ -139,57 +148,57 @@ export default function Notes(): ReactElement {
       )}
 
       <div className="flex flex-wrap items-center gap-3">
-          <div className="relative">
-            <Input
-              placeholder="Buscar nota (cliente, equipo)..."
-              className="w-72 pl-8"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+        <div className="relative">
+          <Input
+            placeholder="Buscar nota (cliente, equipo)..."
+            className="w-72 pl-8"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <svg
+            className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
             />
-            <svg
-              className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-              />
-            </svg>
-          </div>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-56">
-              <SelectValue placeholder="Todos los estados" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos los estados</SelectItem>
-              {NOTE_STATUSES.map((s) => (
-                <SelectItem key={s.value} value={s.value}>
-                  {s.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={deviceFilter} onValueChange={setDeviceFilter}>
-            <SelectTrigger className="w-44">
-              <SelectValue placeholder="Todos los tipos" />
-            </SelectTrigger>
-            <SelectContent position="popper" className="max-h-[180px]">
-              <SelectItem value="all">Todos los tipos</SelectItem>
-              {deviceTypes.map((t) => (
-                <SelectItem key={t.name} value={t.name}>
-                  {t.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button className="text-sm" asChild>
-            <Link to="/notes/new">Nueva Nota</Link>
-          </Button>
+          </svg>
         </div>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-56">
+            <SelectValue placeholder="Todos los estados" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los estados</SelectItem>
+            {NOTE_STATUSES.map((s) => (
+              <SelectItem key={s.value} value={s.value}>
+                {s.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={deviceFilter} onValueChange={setDeviceFilter}>
+          <SelectTrigger className="w-44">
+            <SelectValue placeholder="Todos los tipos" />
+          </SelectTrigger>
+          <SelectContent position="popper" className="max-h-[180px]">
+            <SelectItem value="all">Todos los tipos</SelectItem>
+            {deviceTypes.map((t) => (
+              <SelectItem key={t.name} value={t.name}>
+                {t.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button className="text-sm" asChild>
+          <Link to="/notes/new">Nueva Nota</Link>
+        </Button>
+      </div>
 
       <div className="min-w-0 overflow-auto rounded-xl border border-border bg-card">
         <table className="min-w-[1450px]" style={{ tableLayout: 'fixed' }}>
@@ -374,7 +383,10 @@ export default function Notes(): ReactElement {
                   {n.brand}
                   {n.model ? <span className="text-muted-foreground"> {n.model}</span> : ''}
                 </td>
-                <td className="px-4 py-1.5 text-sm text-muted-foreground truncate max-w-0" title={n.defect}>
+                <td
+                  className="px-4 py-1.5 text-sm text-muted-foreground truncate max-w-0"
+                  title={n.defect}
+                >
                   {n.defect ?? '—'}
                 </td>
                 <td className="px-4 py-1.5">
@@ -385,7 +397,10 @@ export default function Notes(): ReactElement {
                     {NOTE_STATUSES.find((s) => s.value === n.status)?.label ?? n.status}
                   </Badge>
                 </td>
-                <td className="px-4 py-1.5 text-sm text-muted-foreground max-w-0 truncate" title={n.notes ?? ''}>
+                <td
+                  className="px-4 py-1.5 text-sm text-muted-foreground max-w-0 truncate"
+                  title={n.notes ?? ''}
+                >
                   {n.notes ?? '—'}
                 </td>
                 <td className="px-4 py-1.5">

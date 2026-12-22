@@ -1,38 +1,64 @@
 import prisma from '../lib/prisma'
-import { Prisma } from '@prisma/client'
+import { Prisma, type Product, type ProductSale } from '@prisma/client'
+import { buildSearchText, normalizeText } from '../lib/text'
 
-export function listProducts(filters: { status?: string; q?: string } = {}) {
+const LIVE = { deletedAt: null }
+const productInclude = {
+  parts: { where: LIVE },
+  sales: { orderBy: { soldAt: 'asc' as const } }
+} satisfies Prisma.ProductInclude
+
+export type ProductWithRelations = Prisma.ProductGetPayload<{ include: typeof productInclude }>
+
+export function listProducts(
+  filters: { status?: string; q?: string } = {}
+): Promise<ProductWithRelations[]> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const where: any = {}
+  const where: any = { ...LIVE }
   if (filters.status) where.status = filters.status
-  if (filters.q) where.description = { contains: filters.q, mode: 'insensitive' }
+  if (filters.q) where.searchText = { contains: normalizeText(filters.q) }
   return prisma.product.findMany({
     where,
     orderBy: { createdAt: 'desc' },
-    include: { parts: true, sales: { orderBy: { soldAt: 'asc' } } }
+    include: productInclude
   })
 }
 
-export function getProduct(id: string) {
-  return prisma.product.findUnique({
+export function getProduct(id: string): Promise<ProductWithRelations | null> {
+  return prisma.product.findFirst({
+    where: { id, ...LIVE },
+    include: productInclude
+  })
+}
+
+export function createProduct(data: Prisma.ProductUncheckedCreateInput): Promise<Product> {
+  return prisma.product.create({
+    data: { ...data, searchText: buildSearchText(data.description, data.notes) }
+  })
+}
+
+export function updateProduct(
+  id: string,
+  data: Prisma.ProductUncheckedUpdateInput
+): Promise<Product> {
+  const searchText =
+    typeof data.description === 'string' ? buildSearchText(data.description) : undefined
+  return prisma.product.update({ where: { id }, data: { ...data, searchText } })
+}
+
+/** Manda el producto a la Papelera (sus partes se quedan en el inventario). */
+export function deleteProduct(id: string, device: string): Promise<Product> {
+  return prisma.product.update({
     where: { id },
-    include: { parts: true, sales: { orderBy: { soldAt: 'asc' } } }
+    data: { deletedAt: new Date(), deletedBy: device }
   })
 }
 
-export function createProduct(data: Prisma.ProductUncheckedCreateInput) {
-  return prisma.product.create({ data })
-}
-
-export function updateProduct(id: string, data: Prisma.ProductUncheckedUpdateInput) {
-  return prisma.product.update({ where: { id }, data })
-}
-
-export function deleteProduct(id: string) {
-  return prisma.product.delete({ where: { id } })
-}
-
-export function createSale(productId: string, quantity: number, unitPrice: number) {
+export function createSale(
+  productId: string,
+  quantity: number,
+  unitPrice: number
+): Promise<{ sale: ProductSale; product: ProductWithRelations }> {
   return prisma.$transaction(async (tx) => {
     const product = await tx.product.findUnique({ where: { id: productId } })
     if (!product) {
@@ -53,7 +79,7 @@ export function createSale(productId: string, quantity: number, unitPrice: numbe
         soldAt: nextQuantity === 0 ? new Date() : product.soldAt,
         status: nextQuantity === 0 ? 'sold' : product.status
       },
-      include: { parts: true, sales: { orderBy: { soldAt: 'asc' } } }
+      include: productInclude
     })
     return { sale, product: updated }
   })
@@ -64,7 +90,7 @@ export function sendToParts(
   units: number,
   reason?: string,
   takenNote?: string
-) {
+): Promise<ProductWithRelations> {
   return prisma.$transaction(async (tx) => {
     const product = await tx.product.findUnique({ where: { id: productId } })
     if (!product) {
@@ -109,15 +135,15 @@ export function sendToParts(
         status: nextQuantity === 0 ? 'scrapped' : product.status,
         notes
       },
-      include: { parts: true, sales: { orderBy: { soldAt: 'asc' } } }
+      include: productInclude
     })
   })
 }
 
-export async function returnPartsToStock(productId: string, units: number) {
+export async function returnPartsToStock(productId: string, units: number): Promise<void> {
   if (units <= 0) return
   const toReturn = await prisma.part.findMany({
-    where: { sourceProductId: productId, origin: 'from_product' },
+    where: { sourceProductId: productId, origin: 'from_product', ...LIVE },
     orderBy: { createdAt: 'asc' },
     take: units,
     select: { id: true }

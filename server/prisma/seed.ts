@@ -1,637 +1,23 @@
+/**
+ * Datos de PRUEBA para desarrollo (npm run db:seed). Borra todo y crea clientes,
+ * técnicos y notas de ejemplo. Los teléfonos son imposibles (000...) para que
+ * nunca le llegue un WhatsApp a una persona real.
+ *
+ * Solo corre sobre la base de desarrollo (.dev-data); se niega con cualquier otra.
+ */
 import { PrismaClient } from '@prisma/client'
+import { normalizeText, buildSearchText } from '../src/lib/text'
+import { formatTicket } from '../src/services/ticket'
+
+const url = process.env.DATABASE_URL ?? ''
+if (!url.includes('.dev-data')) {
+  console.error(
+    `Seed cancelado: solo se usa con la base de desarrollo (.dev-data). DATABASE_URL=${url}`
+  )
+  process.exit(1)
+}
 
 const prisma = new PrismaClient()
-
-const deviceData = [
-  {
-    name: 'Smartphone',
-    synonyms: [
-      'celular',
-      'teléfono',
-      'telefono',
-      'móvil',
-      'movil',
-      'cel',
-      'iphone',
-      'android',
-      'gsm',
-      'terminal',
-      'smartphone'
-    ],
-    brands: [
-      'Samsung',
-      'Apple',
-      'Xiaomi',
-      'Motorola',
-      'Huawei',
-      'Oppo',
-      'LG',
-      'Nokia',
-      'Sony',
-      'Google',
-      'Honor',
-      'OnePlus',
-      'Realme',
-      'ZTE',
-      'Alcatel'
-    ],
-    defects: [
-      'Pantalla rota',
-      'No enciende',
-      'Batería no dura',
-      'Pin de carga no funciona',
-      'Se mojó',
-      'Botones no responden',
-      'Micrófono no sirve',
-      'Altavoz distorsionado',
-      'Cámara no enfoca',
-      'No carga',
-      'Se apaga sola',
-      'Lento',
-      'No reconoce SIM',
-      'Huella no funciona',
-      'Sistema no arranca',
-      'No suena el altavoz',
-      'Fallas tras actualización',
-      'IMEI / no hay red'
-    ]
-  },
-  {
-    name: 'PC',
-    synonyms: [
-      'computadora',
-      'computador',
-      'compu',
-      'desktop',
-      'escritorio',
-      'torre',
-      'cpu',
-      'pc de escritorio',
-      'mac',
-      'mac mini'
-    ],
-    brands: [
-      'Dell',
-      'HP',
-      'Lenovo',
-      'Armada',
-      'Genérica',
-      'Compaq',
-      'Acer',
-      'Asus',
-      'MSI',
-      'Gigabyte',
-      'Apple'
-    ],
-    defects: [
-      'No enciende',
-      'Se apaga sola',
-      'Lenta',
-      'Pantalla azul',
-      'Disco duro dañado',
-      'Fuera de video',
-      'Fuente de poder',
-      'Ventilador ruidoso',
-      'Sobrecalienta',
-      'No da video',
-      'Se reinicia sola',
-      'USB no funciona'
-    ]
-  },
-  {
-    name: 'Laptop',
-    synonyms: ['portátil', 'portatil', 'notebook', 'laptop', 'lap top', 'computadora portátil'],
-    brands: [
-      'Dell',
-      'HP',
-      'Lenovo',
-      'Apple',
-      'Acer',
-      'Asus',
-      'Samsung',
-      'MSI',
-      'Huawei',
-      'Toshiba',
-      'Razer',
-      'Gigabyte'
-    ],
-    defects: [
-      'No enciende',
-      'Pantalla rota',
-      'Batería no dura',
-      'Teclado no funciona',
-      'Cargador no sirve',
-      'Sobrecalienta',
-      'Se apaga sola',
-      'Touchpad no sirve',
-      'Bisagra rota',
-      'Disco duro',
-      'RAM',
-      'Ventilador ruidoso',
-      'Se reinicia',
-      'Puertos USB dañados',
-      'Se traba',
-      'Pantalla con rayas',
-      'No carga'
-    ]
-  },
-  {
-    name: 'All-in-One (AIO)',
-    synonyms: ['aio', 'todo en uno', 'imac', 'mac all in one'],
-    brands: ['Dell', 'HP', 'Lenovo', 'Apple', 'Asus', 'Acer', 'MSI'],
-    defects: [
-      'No enciende',
-      'Pantalla rayada',
-      'Lento',
-      'No da video',
-      'Se apaga sola',
-      'Disco duro',
-      'Ventilador',
-      'Fuente de poder'
-    ]
-  },
-  {
-    name: 'Tablet',
-    synonyms: ['tablet', 'tableta', 'iPad', 'tab'],
-    brands: ['Apple', 'Samsung', 'Lenovo', 'Huawei', 'Xiaomi', 'Amazon', 'LG', 'Microsoft'],
-    defects: [
-      'Pantalla rota',
-      'No enciende',
-      'Batería',
-      'Pin de carga',
-      'Se traba',
-      'Táctil no responde',
-      'Botón power',
-      'Cámara'
-    ]
-  },
-  {
-    name: 'TV / Television',
-    synonyms: [
-      'tele',
-      'tv',
-      'television',
-      'pantalla',
-      'smart tv',
-      'televisor',
-      'led',
-      'lcd',
-      'tv smart'
-    ],
-    brands: [
-      'Samsung',
-      'LG',
-      'Sony',
-      'Hisense',
-      'TCL',
-      'Panasonic',
-      'Philips',
-      'Sharp',
-      'Toshiba',
-      'Vizio',
-      'Haier',
-      'Insignia',
-      'RCA',
-      'Sylvania',
-      'Element'
-    ],
-    defects: [
-      'No enciende',
-      'No da video',
-      'Píxeles muertos',
-      'No tiene sonido',
-      'HDMI no funciona',
-      'Control remoto no sirve',
-      'Se apaga sola',
-      'Mancha en pantalla',
-      'Smart TV lento',
-      'LED dañado',
-      'Main board',
-      'Fuente dañada',
-      'Pantalla dañada'
-    ]
-  },
-  {
-    name: 'Monitor',
-    synonyms: ['pantalla de computadora', 'monitor pc', 'display'],
-    brands: ['Samsung', 'LG', 'Dell', 'HP', 'Asus', 'Acer', 'BenQ', 'ViewSonic', 'Lenovo', 'MSI'],
-    defects: [
-      'No enciende',
-      'No da video',
-      'Píxeles muertos',
-      'Líneas en pantalla',
-      'Parpadea',
-      'Botones no funcionan',
-      'Entrada HDMI',
-      'Fuente de poder'
-    ]
-  },
-  {
-    name: 'Microondas',
-    synonyms: ['horno de microondas'],
-    brands: [
-      'Samsung',
-      'LG',
-      'Panasonic',
-      'Sharp',
-      'Daewoo',
-      'Whirlpool',
-      'Mabe',
-      'General Electric',
-      'Hamilton Beach',
-      'Oster',
-      'Taurus'
-    ],
-    defects: [
-      'No calienta',
-      'Se apaga',
-      'Gira pero no calienta',
-      'Fusible',
-      'Display no funciona',
-      'Botones',
-      'Puerta no cierra',
-      'Ruido extraño'
-    ]
-  },
-  {
-    name: 'Bocina / Altavoz',
-    synonyms: ['bocina', 'altavoz', 'parlante', 'speaker', 'bafle', 'corneta', 'bluetooth speaker'],
-    brands: [
-      'JBL',
-      'Sony',
-      'Bose',
-      'Logitech',
-      'Samsung',
-      'LG',
-      'Harman Kardon',
-      'Marshall',
-      'Anker'
-    ],
-    defects: [
-      'No enciende',
-      'Bluetooth no conecta',
-      'Sonido distorsionado',
-      'Batería no dura',
-      'No carga',
-      'Se apaga sola',
-      'Volumen bajo',
-      'Botones'
-    ]
-  },
-  {
-    name: 'Patineta eléctrica',
-    synonyms: ['patineta', 'scooter', 'monopatín', 'hoverboard', 'escuriter', 'patín eléctrico'],
-    brands: ['Xiaomi', 'Segway', 'Razor', 'Swagtron', 'Gotrax', 'Halot', 'HiBoy'],
-    defects: [
-      'No enciende',
-      'Batería no dura',
-      'Llanta ponchada',
-      'Motor no responde',
-      'Acelerador no funciona',
-      'Freno',
-      'No carga',
-      'Pantalla'
-    ]
-  },
-  {
-    name: 'Consola',
-    synonyms: [
-      'consola',
-      'videojuegos',
-      'play',
-      'xbox',
-      'nintendo',
-      'playstation',
-      'switch',
-      'ps4',
-      'ps5'
-    ],
-    brands: ['Sony', 'Microsoft', 'Nintendo'],
-    defects: [
-      'No enciende',
-      'No lee discos',
-      'Sobrecalienta',
-      'Ventilador ruidoso',
-      'No da video',
-      'Control no sincroniza',
-      'Puerto HDMI',
-      'Fuente de poder',
-      'Se apaga'
-    ]
-  },
-  {
-    name: 'Impresora',
-    synonyms: ['printer', 'impresora', 'multifuncional', 'impresora láser', 'impresora tinta'],
-    brands: ['HP', 'Epson', 'Canon', 'Brother', 'Samsung', 'Kyocera', 'Lexmark', 'Xerox'],
-    defects: [
-      'No imprime',
-      'Atascada',
-      'No reconoce cartucho',
-      'Baja calidad',
-      'No enciende',
-      'Wifi no conecta',
-      'Sensor de papel',
-      'Cabezal tapado',
-      'Tinta no corre',
-      'Ojo de gato (no detecta tinta)',
-      'Wifi se pierde'
-    ]
-  },
-  {
-    name: 'Router / Módem',
-    synonyms: ['router', 'módem', 'modem', 'wifi', 'enrutador', 'access point', 'repetidor'],
-    brands: [
-      'TP-Link',
-      'Linksys',
-      'Netgear',
-      'Huawei',
-      'Ubiquiti',
-      'D-Link',
-      'Asus',
-      'Arris',
-      'Motorola'
-    ],
-    defects: [
-      'No enciende',
-      'No da internet',
-      'Wifi no funciona',
-      'Se desconecta',
-      'Configuración se pierde',
-      'Puerto Ethernet',
-      'Cable de poder',
-      'Sobrecalienta'
-    ]
-  },
-  {
-    name: 'Licuadora',
-    synonyms: ['blender', 'licuadora', 'extractor'],
-    brands: ['Oster', 'Philips', 'KitchenAid', 'Ninja', 'Nutribullet', 'Black+Decker', 'Braun'],
-    defects: [
-      'No enciende',
-      'Motor no gira',
-      'Base no funciona',
-      'Fugas',
-      'Cuchillas no cortan',
-      'Velocidades no cambian',
-      'Cable partido'
-    ]
-  },
-  {
-    name: 'Aspiradora',
-    synonyms: ['aspiradora', 'vacuum', 'aspirador', 'robot aspirador', 'roomba'],
-    brands: ['Roomba', 'iRobot', 'Samsung', 'Dyson', 'Kirby', 'Hoover', 'Bissell', 'Kärcher'],
-    defects: [
-      'No enciende',
-      'No aspira',
-      'Cable',
-      'Cepillo no gira',
-      'Batería no dura',
-      'Filtro tapado',
-      'Ruido extraño'
-    ]
-  },
-  {
-    name: 'Secadora',
-    synonyms: ['secadora', 'secadora de ropa', 'secadora eléctrica'],
-    brands: ['Whirlpool', 'LG', 'Samsung', 'Mabe', 'General Electric', 'Maytag', 'Kenmore'],
-    defects: [
-      'No enciende',
-      'No calienta',
-      'No gira',
-      'Ruido extraño',
-      'Tarda mucho',
-      'Se apaga',
-      'Puerta no cierra',
-      'Cable de poder',
-      'Display no funciona'
-    ]
-  },
-  {
-    name: 'Cargador / Fuente',
-    synonyms: [
-      'cargador',
-      'fuente',
-      'fuente de poder',
-      'adaptador',
-      'cargador de laptop',
-      'fuente laptop'
-    ],
-    brands: ['Dell', 'HP', 'Lenovo', 'Apple', 'Samsung', 'Anker', 'Belkin', 'Ugreen', 'Baseus'],
-    defects: [
-      'No carga',
-      'Cable roto',
-      'Conector dañado',
-      'Sobrecalienta',
-      'Voltaje inestable',
-      'Fusible',
-      'Dejó de funcionar'
-    ]
-  },
-  {
-    name: 'Batería',
-    synonyms: [
-      'batería',
-      'pila',
-      'batería laptop',
-      'batería celular',
-      'batería externa',
-      'power bank'
-    ],
-    brands: ['Samsung', 'Apple', 'Dell', 'HP', 'Lenovo', 'Anker', 'Xiaomi', 'Sony', 'Panasonic'],
-    defects: [
-      'No retiene carga',
-      'Se descarga rápido',
-      'No carga',
-      'Hinchada',
-      'No la reconoce',
-      'Sobrecalienta',
-      'Vida útil agotada'
-    ]
-  },
-  {
-    name: 'Plancha de pelo',
-    synonyms: ['plancha', 'alisadora', 'rizadora', 'tenaza', 'pelo'],
-    brands: ['Remington', 'Conair', 'Babyliss', 'Revlon', 'GHD', 'Beauty Pro', 'Alemany', 'Hot Tools', 'Ionic'],
-    defects: [
-      'No enciende',
-      'No calienta',
-      'Cable partido',
-      'Placas no calientan',
-      'No regula temperatura',
-      'Luces no funcionan',
-      'Se apaga sola',
-      'Termostato dañado',
-      'No cierra bien'
-    ]
-  },
-  {
-    name: 'Aire acondicionado',
-    synonyms: [
-      'aire',
-      'ac',
-      'a/a',
-      'split',
-      'minisplit',
-      'clima',
-      'aire acondicionado',
-      'air conditioner',
-      'pinguino',
-      'pingüino',
-      'enfriador evaporativo'
-    ],
-    brands: [
-      'LG',
-      'Samsung',
-      'Carrier',
-      'Midea',
-      'Whirlpool',
-      'York',
-      'Daikin',
-      'Trane',
-      'Mirage',
-      'GREE',
-      'Emerson',
-      'Honeywell',
-      'New Air',
-      'Ventus'
-    ],
-    defects: [
-      'No enfría',
-      'No enciende',
-      'Fuga de gas',
-      'No drena agua',
-      'Gotea',
-      'Ventilador ruidoso',
-      'Compresor no arranca',
-      'Tarjeta electrónica',
-      'Sensor de temperatura',
-      'Filtro sucio',
-      'Se apaga sola',
-      'Control remoto no funciona',
-      'Se congela la unidad',
-      'No enfría suficiente'
-    ]
-  },
-  {
-    name: 'Freidora de aire',
-    synonyms: ['freidora de aire', 'air fryer', 'freidora eléctrica', 'freidora'],
-    brands: [
-      'Philips',
-      'Ninja',
-      'Cosori',
-      'T-Fal',
-      'Hamilton Beach',
-      'Instant Pot',
-      'Oster',
-      'Midea',
-      'Alemany',
-      'Black+Decker'
-    ],
-    defects: [
-      'No enciende',
-      'No calienta',
-      'Pantalla no funciona',
-      'Botones no responden',
-      'Ventilador ruidoso',
-      'Se apaga sola',
-      'Cable dañado',
-      'Timbre no suena',
-      'Cesta no cierra',
-      'Sensor de temperatura'
-    ]
-  },
-  {
-    name: 'Calentador / Calefactor',
-    synonyms: ['calentador', 'calefactor', 'calentador eléctrico', 'radiador', 'calentador de aceite', 'torre de calor'],
-    brands: [
-      'Lasko',
-      'DeLonghi',
-      'Hamilton Beach',
-      'Oster',
-      'Honeywell',
-      'Solex',
-      'Calor',
-      'Holmes',
-      'Midea',
-      'Taurus'
-    ],
-    defects: [
-      'No enciende',
-      'No calienta',
-      'Se apaga sola',
-      'Ruido extraño',
-      'Cable dañado',
-      'Termostato no funciona',
-      'Ventilador no gira',
-      'Control remoto no funciona',
-      'Fuga de aceite',
-      'Olores raros'
-    ]
-  },
-  {
-    name: 'Proyector',
-    synonyms: ['proyector', 'video proyector', 'cañón', 'proyector multimedia'],
-    brands: [
-      'Epson',
-      'BenQ',
-      'Optoma',
-      'ViewSonic',
-      'Acer',
-      'Xiaomi',
-      'Samsung',
-      'LG',
-      'Anker',
-      'RCA',
-      'Vankyo'
-    ],
-    defects: [
-      'No enciende',
-      'No da imagen',
-      'Imagen borrosa',
-      'Lámpara fundida',
-      'Colores raros',
-      'Se apaga sola',
-      'Sobrecalienta',
-      'Ventilador ruidoso',
-      'HDMI no funciona',
-      'Enfoque no funciona'
-    ]
-  },
-  {
-    name: 'Abanico / Ventilador',
-    synonyms: ['abanico', 'ventilador', 'ventilador de torre', 'ventilador de pedestal', 'ventilador de piso', 'ventilador de mesa', 'cooler'],
-    brands: [
-      'Lasko',
-      'Honeywell',
-      'Oster',
-      'Solex',
-      'Taurus',
-      'Midea',
-      'Black+Decker',
-      'Rincon',
-      'Holmes',
-      'Hunter'
-    ],
-    defects: [
-      'No enciende',
-      'No gira',
-      'Ruido extraño',
-      'Botones no funcionan',
-      'Control remoto no funciona',
-      'Motor caliente',
-      'Se apaga sola',
-      'Velocidades no cambian',
-      'Oscilación no funciona',
-      'Cable dañado'
-    ]
-  },
-  {
-    name: 'Otro...',
-    synonyms: [],
-    brands: [],
-    defects: []
-  }
-]
 
 const clientData = [
   { name: 'Fernanda Ríos', phone: '0000001001' },
@@ -725,7 +111,8 @@ const noteData: NoteSeed[] = [
     serialNumber: 'ARM-PG-004',
     defect: 'Se apaga sola',
     notes: 'La PC se apaga aleatoriamente después de 20-30 minutos de uso.',
-    workDone: 'Se reemplazó pasta térmica del procesador y se limpió el disipador. Pruebas de estabilidad superadas.',
+    workDone:
+      'Se reemplazó pasta térmica del procesador y se limpió el disipador. Pruebas de estabilidad superadas.',
     estimatedCost: 500,
     finalCost: 450,
     status: 'completed',
@@ -756,7 +143,8 @@ const noteData: NoteSeed[] = [
     model: '50A7N',
     serialNumber: 'HIS-50A7-006',
     defect: 'No enciende',
-    notes: 'El foco rojo de stand-by prende pero la TV no responde al control ni al botón de encendido.',
+    notes:
+      'El foco rojo de stand-by prende pero la TV no responde al control ni al botón de encendido.',
     estimatedCost: 900,
     status: 'pending',
     daysAgo: 30,
@@ -845,7 +233,8 @@ const noteData: NoteSeed[] = [
     model: 'iPhone 15 Pro',
     serialNumber: 'APL-IP15P-003',
     defect: 'Batería sigue fallando',
-    notes: 'El cliente reporta que la batería nueva también se descarga rápido. Posible problema de placa.',
+    notes:
+      'El cliente reporta que la batería nueva también se descarga rápido. Posible problema de placa.',
     estimatedCost: 0,
     status: 'pending',
     daysAgo: 2,
@@ -861,56 +250,45 @@ function daysAgo(days: number): Date {
   return d
 }
 
-async function main() {
-  console.log('Cleaning existing data...')
+async function main(): Promise<void> {
+  console.log('Borrando datos de prueba…')
+  await prisma.whatsAppMessage.deleteMany()
+  await prisma.warranty.deleteMany()
+  await prisma.serviceNote.updateMany({ data: { originalNoteId: null } })
   await prisma.serviceNote.deleteMany()
   await prisma.client.deleteMany()
-  await prisma.deviceType.deleteMany()
   await prisma.technician.deleteMany()
-  console.log('  ✓ Done')
+  await prisma.auditLog.deleteMany()
+  await prisma.counter.deleteMany()
 
-  console.log('\nSeeding technicians...')
+  // El catálogo de aparatos lo carga la app al arrancar (server/src/db/bootstrap.ts)
+  const { bootstrapDatabase } = await import('../src/db/bootstrap')
+  await bootstrapDatabase()
+
   const technicians = await Promise.all(
-    technicianData.map((name) => prisma.technician.create({ data: { name } }))
-  )
-  for (const t of technicians) console.log(`  ✓ ${t.name}`)
-
-  console.log('\nSeeding device types...')
-  for (const data of deviceData) {
-    const type = await prisma.deviceType.create({
-      data: {
-        name: data.name,
-        synonyms: {
-          create: data.synonyms.map((s) => ({ name: s }))
-        },
-        brands: {
-          create: data.brands.map((b) => ({ name: b }))
-        },
-        defects: {
-          create: data.defects.map((d) => ({ name: d }))
-        }
-      }
-    })
-    console.log(
-      `  ✓ ${type.name} (${data.synonyms.length} synonyms, ${data.brands.length} brands, ${data.defects.length} defects)`
+    technicianData.map((name) =>
+      prisma.technician.create({ data: { name, nameKey: normalizeText(name) } })
     )
-  }
+  )
+  console.log(`  ✓ ${technicians.length} técnicos`)
 
-  console.log('\nSeeding clients...')
-  const clients = await Promise.all(clientData.map((c) => prisma.client.create({ data: c })))
-  for (const c of clients) {
-    console.log(`  ✓ ${c.name} (${c.phone})`)
-  }
+  const clients = await Promise.all(
+    clientData.map((c) =>
+      prisma.client.create({ data: { ...c, searchText: buildSearchText(c.name) } })
+    )
+  )
+  console.log(`  ✓ ${clients.length} clientes`)
 
-  console.log('\nSeeding service notes...')
-  const noteMap = new Map<string, string>() // ticketNumber -> note.id
-
-  for (const n of noteData) {
+  const noteMap = new Map<string, string>() // folio -> id
+  let lastSeq = 0
+  for (const [i, n] of noteData.entries()) {
     const noteDate = daysAgo(n.daysAgo)
-
+    const ticketSeq = Number(n.ticketNumber.replace('ID-', ''))
+    lastSeq = Math.max(lastSeq, ticketSeq)
     const note = await prisma.serviceNote.create({
       data: {
-        ticketNumber: n.ticketNumber,
+        ticketSeq,
+        ticketNumber: formatTicket(ticketSeq),
         clientId: clients[n.clientIdx].id,
         deviceType: n.deviceType,
         brand: n.brand,
@@ -925,45 +303,37 @@ async function main() {
         rework: n.rework,
         date: noteDate,
         createdAt: noteDate,
+        deliveredAt: n.status === 'delivered' ? noteDate : null,
         originalNoteId: n.originalTicketRef ? noteMap.get(n.originalTicketRef) : undefined,
-        receivedById: technicians[noteData.indexOf(n) % technicians.length].id
+        receivedById: technicians[i % technicians.length].id,
+        searchText: buildSearchText(
+          n.ticketNumber,
+          n.deviceType,
+          n.brand,
+          n.model,
+          n.serialNumber,
+          n.defect
+        )
       }
     })
-
     noteMap.set(n.ticketNumber, note.id)
 
-    const warrantyLabel: string[] = []
-    if (n.rework) warrantyLabel.push('rework')
-
-    // Create warranty for delivered notes
     if (n.status === 'delivered' && n.warrantyDays) {
-      const startDate = noteDate
-      const endDate = new Date(startDate)
+      const endDate = new Date(noteDate)
       endDate.setDate(endDate.getDate() + n.warrantyDays)
-      const isActive = endDate > new Date()
-
       await prisma.warranty.create({
         data: {
           serviceNoteId: note.id,
-          startDate,
+          startDate: noteDate,
           endDate,
-          isActive
+          isActive: endDate > new Date()
         }
       })
-      warrantyLabel.push(`${n.warrantyDays}d ${isActive ? 'activa' : 'expirada'}`)
     }
-
-    console.log(
-      `  ✓ ${n.ticketNumber} - ${n.brand} ${n.model ?? ''} (${n.status})${warrantyLabel.length ? ` [${warrantyLabel.join(', ')}]` : ''}`
-    )
   }
-
-  console.log('\n✓ Seed complete!')
-  console.log(`  ${clients.length} clients`)
-  console.log(
-    `  ${noteData.length} service notes (${noteData.filter((n) => n.status === 'delivered').length} delivered, ${noteData.filter((n) => n.status === 'pending').length} pending, ${noteData.filter((n) => n.status === 'completed').length} completed, ${noteData.filter((n) => n.status === 'cancelled').length} cancelled)`
-  )
-  console.log(`  ${noteData.filter((n) => n.rework).length} warranty reworks`)
+  await prisma.counter.update({ where: { name: 'ticket' }, data: { value: lastSeq } })
+  console.log(`  ✓ ${noteData.length} notas (siguiente folio: ${formatTicket(lastSeq + 1)})`)
+  console.log('\n✓ Datos de prueba listos')
 }
 
 main()

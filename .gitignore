@@ -25,3 +25,6 @@ release/
 auth_info*/
 chentel_data/
 Postgres.app/
+
+# --- base local de desarrollo (SQLite)
+.dev-data/

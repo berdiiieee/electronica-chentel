@@ -4,10 +4,11 @@ export interface Client {
   id: string
   name: string
   phone: string | null
+  /** 'mx' | 'us' (número de Estados Unidos, +1) */
+  phoneCountry: 'mx' | 'us'
   email: string | null
   address: string | null
   notes: string | null
-  isGuest: boolean
   createdAt: string
   updatedAt: string
   serviceNotes?: ServiceNote[]
@@ -22,7 +23,6 @@ export interface ClientSearchResult extends Omit<Client, 'serviceNotes'> {
     brand: string
     model: string | null
     date: string
-    phoneCountry: string
   }[]
 }
 
@@ -66,7 +66,6 @@ export interface ServiceNote {
   rework: boolean
   deliveredAt: string | null
   notifiedAt: string | null
-  phoneCountry: string
   createdAt: string
   updatedAt: string
   clientId: string
@@ -75,7 +74,7 @@ export interface ServiceNote {
   repairedById: string | null
   receivedBy?: { id: string; name: string } | null
   repairedBy?: { id: string; name: string } | null
-  client?: { id: string; name: string; phone: string | null }
+  client?: { id: string; name: string; phone: string | null; phoneCountry?: 'mx' | 'us' }
   originalNote?: ServiceNoteSummary | null
   warrantyNotes?: ServiceNoteSummary[]
   warranty: Warranty | null
@@ -94,10 +93,40 @@ export interface WhatsAppMessage {
   id: string
   to: string
   message: string
-  status: string
+  /** pending (en cola o reintentando) | sent | failed (se dejó de intentar) */
+  status: 'pending' | 'sent' | 'failed'
+  attempts: number
+  errorMessage: string | null
   sentAt: string | null
   createdAt: string
   serviceNoteId: string
+}
+
+/** Configuración compartida por todas las PCs */
+export interface AppSettings {
+  businessName: string
+  businessHours: string
+  warrantyDays: number
+  templateReceived: string
+  templateReady: string
+  templateDelivered: string
+}
+
+export interface TrashContents {
+  notes: {
+    id: string
+    ticketNumber: string
+    deviceType: string | null
+    brand: string
+    model: string | null
+    defect: string
+    deletedAt: string
+    deletedBy: string | null
+    client: { name: string }
+  }[]
+  clients: { id: string; name: string; phone: string; deletedAt: string; deletedBy: string | null }[]
+  products: { id: string; description: string; deletedAt: string; deletedBy: string | null }[]
+  parts: { id: string; name: string; quantity: number; deletedAt: string; deletedBy: string | null }[]
 }
 
 export interface DeviceTypeResponse {

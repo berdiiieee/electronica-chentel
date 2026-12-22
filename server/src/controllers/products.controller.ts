@@ -1,4 +1,6 @@
 import { Request, Response } from 'express'
+import { deviceOf } from '../middleware/auth'
+import { audit } from '../services/audit'
 import {
   listProducts,
   getProduct,
@@ -20,14 +22,14 @@ function toInt(value: unknown, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback
 }
 
-export async function listProductsHandler(req: Request, res: Response) {
+export async function listProductsHandler(req: Request, res: Response): Promise<void> {
   const status = req.query.status as string | undefined
   const q = req.query.q as string | undefined
   const products = await listProducts({ status, q })
   res.json(products)
 }
 
-export async function getProductHandler(req: Request, res: Response) {
+export async function getProductHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
 
   const product = await getProduct(id)
@@ -39,7 +41,7 @@ export async function getProductHandler(req: Request, res: Response) {
   res.json(product)
 }
 
-export async function createProductHandler(req: Request, res: Response) {
+export async function createProductHandler(req: Request, res: Response): Promise<void> {
   const {
     description,
     detailsOnPurchase,
@@ -69,8 +71,16 @@ export async function createProductHandler(req: Request, res: Response) {
     purchasePriceNum = qty > 1 ? Math.round((totalNum / qty) * 100) / 100 : totalNum
   } else {
     const pp = Number(purchasePrice)
-    if (purchasePrice === undefined || purchasePrice === null || purchasePrice === '' || isNaN(pp) || pp < 0) {
-      res.status(400).json({ error: 'El precio de compra es obligatorio y debe ser un número válido' })
+    if (
+      purchasePrice === undefined ||
+      purchasePrice === null ||
+      purchasePrice === '' ||
+      isNaN(pp) ||
+      pp < 0
+    ) {
+      res
+        .status(400)
+        .json({ error: 'El precio de compra es obligatorio y debe ser un número válido' })
       return
     }
     purchasePriceNum = pp
@@ -98,10 +108,22 @@ export async function createProductHandler(req: Request, res: Response) {
   res.status(201).json(product)
 }
 
-export async function updateProductHandler(req: Request, res: Response) {
+export async function updateProductHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
-  const { description, detailsOnPurchase, workDone, purchasePrice, expectedPrice, minPrice, salePrice, status, soldAt, quantity, partsCost, notes } =
-    req.body
+  const {
+    description,
+    detailsOnPurchase,
+    workDone,
+    purchasePrice,
+    expectedPrice,
+    minPrice,
+    salePrice,
+    status,
+    soldAt,
+    quantity,
+    partsCost,
+    notes
+  } = req.body
 
   const existing = await getProduct(id)
   if (!existing) {
@@ -178,14 +200,17 @@ export async function updateProductHandler(req: Request, res: Response) {
     soldAt: soldAt === undefined ? existing.soldAt : soldAt ? new Date(soldAt) : null,
     quantity: effectiveQuantity,
     partsQuantity: nextPartsQuantity,
-    partsCost: partsCost === undefined || partsCost === null || partsCost === '' ? undefined : Number(partsCost),
+    partsCost:
+      partsCost === undefined || partsCost === null || partsCost === ''
+        ? undefined
+        : Number(partsCost),
     notes: notes === undefined ? existing.notes : notes
   })
 
   res.json(product)
 }
 
-export async function deleteProductHandler(req: Request, res: Response) {
+export async function deleteProductHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
 
   const existing = await getProduct(id)
@@ -194,11 +219,19 @@ export async function deleteProductHandler(req: Request, res: Response) {
     return
   }
 
-  await deleteProduct(id)
+  const device = deviceOf(req)
+  await deleteProduct(id, device)
+  await audit({
+    action: 'delete',
+    entity: 'product',
+    entityId: id,
+    summary: existing.description,
+    device
+  })
   res.json({ deleted: true })
 }
 
-export async function sellProductHandler(req: Request, res: Response) {
+export async function sellProductHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
   const quantity = Number(req.body.quantity ?? 1)
   const unitPrice = Number(req.body.unitPrice)
@@ -230,7 +263,7 @@ export async function sellProductHandler(req: Request, res: Response) {
   }
 }
 
-export async function sendToPartsHandler(req: Request, res: Response) {
+export async function sendToPartsHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
   const units = Number(req.body.units ?? 1)
   const reason = typeof req.body.reason === 'string' ? req.body.reason : undefined

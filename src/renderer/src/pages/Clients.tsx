@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, type ReactElement } from 'react'
+import { useConfirm } from '@/hooks/use-confirm'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
@@ -6,6 +7,7 @@ import { toast } from '@/hooks/use-toast'
 import type { Client } from '@/types'
 
 export default function Clients(): ReactElement {
+  const [confirmDialog, confirm] = useConfirm()
   const [clients, setClients] = useState<Client[]>([])
   const [search, setSearch] = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -36,7 +38,7 @@ export default function Clients(): ReactElement {
     searchTimer.current = window.setTimeout(() => {
       setError('')
       setLoading(true)
-      api<Client[]>(`/clients${search ? `?q=${search}` : ''}`, { retry: 2 })
+      api<Client[]>(`/clients${search ? `?q=${encodeURIComponent(search)}` : ''}`, { retry: 2 })
         .then(setClients)
         .catch((err) => {
           console.error('Clients load error:', err)
@@ -76,13 +78,19 @@ export default function Clients(): ReactElement {
   }
 
   async function handleDelete(client: Client): Promise<void> {
-    if (!confirm(`¿Eliminar cliente "${client.name}"? Esta acción no se puede deshacer.`)) return
+    const ok = await confirm({
+      title: `¿Mandar a ${client.name} a la Papelera?`,
+      description: 'Se puede recuperar desde Configuración → Papelera.',
+      confirmLabel: 'Mandar a la Papelera',
+      destructive: true
+    })
+    if (!ok) return
     setDeleting(true)
     try {
       await api(`/clients/${client.id}`, { method: 'DELETE' })
       setClients((prev) => prev.filter((c) => c.id !== client.id))
       setContextMenu(null)
-      toast({ title: 'Cliente eliminado correctamente' })
+      toast({ title: 'Cliente enviado a la Papelera' })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al eliminar el cliente'
       toast({ title: 'Error', description: msg, variant: 'destructive' })
@@ -92,6 +100,7 @@ export default function Clients(): ReactElement {
 
   return (
     <div className="flex flex-1 flex-col gap-5 px-6 pt-6 pb-16">
+      {confirmDialog}
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}

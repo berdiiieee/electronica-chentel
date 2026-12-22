@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, type ReactElement } from 'react'
+import { useConfirm } from '@/hooks/use-confirm'
 import { useNavigate } from 'react-router-dom'
 import { PackagePlus, Trash2 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
@@ -41,6 +42,7 @@ interface PartFormState {
 const emptyForm: PartFormState = { name: '', quantity: '1', purchasePrice: '' }
 
 export default function Partes(): ReactElement {
+  const [confirmDialog, confirm] = useConfirm()
   const navigate = useNavigate()
   const [parts, setParts] = useState<Part[]>([])
   const [originFilter, setOriginFilter] = useState('all')
@@ -147,11 +149,17 @@ export default function Partes(): ReactElement {
   }
 
   async function handleDelete(part: Part): Promise<void> {
-    if (!confirm(`¿Eliminar "${part.name}"? Esta acción no se puede deshacer.`)) return
+    const ok = await confirm({
+      title: `¿Mandar "${part.name}" a la Papelera?`,
+      description: 'Se puede recuperar desde Configuración → Papelera.',
+      confirmLabel: 'Mandar a la Papelera',
+      destructive: true
+    })
+    if (!ok) return
     try {
       await api(`/parts/${part.id}`, { method: 'DELETE' })
       setParts((prev) => prev.filter((p) => p.id !== part.id))
-      toast({ title: 'Parte eliminada correctamente' })
+      toast({ title: 'Parte enviada a la Papelera' })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al eliminar la parte'
       toast({ title: 'Error', description: msg, variant: 'destructive' })
@@ -160,6 +168,7 @@ export default function Partes(): ReactElement {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-5 px-6 pt-6 pb-16">
+      {confirmDialog}
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
@@ -353,7 +362,9 @@ export default function Partes(): ReactElement {
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium text-muted-foreground">Precio compra (opcional)</label>
+                <label className="text-xs font-medium text-muted-foreground">
+                  Precio compra (opcional)
+                </label>
                 <Input
                   type="number"
                   step="0.01"

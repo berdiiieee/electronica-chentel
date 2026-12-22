@@ -4,7 +4,18 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
-  main: {},
+  main: {
+    build: {
+      rollupOptions: {
+        input: {
+          // Proceso principal de Electron
+          index: resolve(__dirname, 'src/main/index.ts'),
+          // Servidor interno (Express + SQLite), corre en un utilityProcess
+          server: resolve(__dirname, 'server/src/index.ts')
+        }
+      }
+    }
+  },
   preload: {},
   renderer: {
     resolve: {

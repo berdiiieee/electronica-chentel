@@ -1,0 +1,125 @@
+import { z } from 'zod'
+import prisma from '../lib/prisma'
+
+/**
+ * Configuración compartida por todas las PCs. Se guarda en la tabla `settings`
+ * (una fila por clave, valor en JSON). Las claves internas (PIN, llaves) NO
+ * pasan por aquí y nunca se devuelven a la pantalla.
+ */
+export const settingsSchema = z.object({
+  businessName: z.string().trim().min(1, 'Escribe el nombre del taller').max(80),
+  businessHours: z.string().trim().max(120),
+  warrantyDays: z.coerce
+    .number({ invalid_type_error: 'Los días de garantía deben ser un número' })
+    .int('Los días de garantía deben ser un número entero')
+    .min(0, 'Los días de garantía no pueden ser negativos')
+    .max(730, 'Máximo 730 días de garantía'),
+  templateReceived: z
+    .string()
+    .trim()
+    .min(1, 'El mensaje de recibido no puede quedar vacío')
+    .max(1000),
+  templateReady: z.string().trim().min(1, 'El mensaje de listo no puede quedar vacío').max(1000),
+  templateDelivered: z
+    .string()
+    .trim()
+    .min(1, 'El mensaje de entregado no puede quedar vacío')
+    .max(1000)
+})
+
+export type AppSettings = z.infer<typeof settingsSchema>
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  businessName: 'Electrónica Chentel',
+  businessHours: 'Lunes a domingo, 11 AM a 8 PM',
+  warrantyDays: 30,
+  templateReceived: [
+    '[ELECTRONICA CHENTEL]',
+    'ID: {folio}',
+    'NOMBRE: {nombre}',
+    'APARATO: {aparato}',
+    'FALLA: {falla}',
+    'NOTAS: {notas}',
+    'Gracias por dejar tu equipo con nosotros!',
+    'Trabajaremos para notificarte lo antes posible :)'
+  ].join('\n'),
+  templateReady: [
+    'Tu {aparato} con falla: "{falla}" ya está listo para su recolección.',
+    'Trabajo realizado: {trabajo}',
+    'Costo: {costo}',
+    'Te esperamos!',
+    'Horario: {horario}.'
+  ].join('\n'),
+  templateDelivered: 'Tu {aparato} fue entregado. Gracias por confiar en nosotros!'
+}
+
+const KEYS = Object.keys(DEFAULT_SETTINGS) as Array<keyof AppSettings>
+
+export async function getSettings(): Promise<AppSettings> {
+  const rows = await prisma.setting.findMany({ where: { key: { in: KEYS } } })
+  const stored: Record<string, unknown> = {}
+  for (const r of rows) {
+    try {
+      stored[r.key] = JSON.parse(r.value)
+    } catch {
+      // valor dañado: se usa el de fábrica
+    }
+  }
+  const merged = { ...DEFAULT_SETTINGS, ...stored }
+  const parsed = settingsSchema.safeParse(merged)
+  return parsed.success ? parsed.data : DEFAULT_SETTINGS
+}
+
+export async function updateSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+  const current = await getSettings()
+  const next = settingsSchema.parse({ ...current, ...patch })
+  await prisma.$transaction(
+    KEYS.filter((k) => patch[k] !== undefined).map((key) =>
+      prisma.setting.upsert({
+        where: { key },
+        create: { key, value: JSON.stringify(next[key]) },
+        update: { value: JSON.stringify(next[key]) }
+      })
+    )
+  )
+  return next
+}
+
+/** Valor interno (no visible en pantalla), por ejemplo el PIN cifrado. */
+export async function getInternal<T>(key: string): Promise<T | null> {
+  const row = await prisma.setting.findUnique({ where: { key: `internal.${key}` } })
+  if (!row) return null
+  try {
+    return JSON.parse(row.value) as T
+  } catch {
+    return null
+  }
+}
+
+export async function setInternal(key: string, value: unknown): Promise<void> {
+  const k = `internal.${key}`
+  await prisma.setting.upsert({
+    where: { key: k },
+    create: { key: k, value: JSON.stringify(value) },
+    update: { value: JSON.stringify(value) }
+  })
+}
+
+/**
+ * Llena una plantilla de mensaje. Las líneas cuyos datos quedan vacíos se quitan
+ * (por ejemplo "Costo: {costo}" si todavía no hay costo).
+ */
+export function renderTemplate(
+  template: string,
+  vars: Record<string, string | null | undefined>
+): string {
+  const lines = template.split('\n')
+  const out: string[] = []
+  for (const line of lines) {
+    const names = [...line.matchAll(/\{(\w+)\}/g)].map((m) => m[1])
+    const values = names.map((n) => (vars[n] ?? '').toString().trim())
+    if (names.length > 0 && values.every((v) => !v)) continue
+    out.push(line.replace(/\{(\w+)\}/g, (_, n: string) => (vars[n] ?? '').toString().trim()))
+  }
+  return out.join('\n').trim()
+}

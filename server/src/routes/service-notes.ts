@@ -4,6 +4,7 @@ import * as notes from '../controllers/service-notes'
 const router = Router()
 
 router.get('/', notes.listNotes)
+router.get('/counts', notes.countNotes)
 router.get('/:id', notes.getNote)
 router.post('/', notes.createNote)
 router.put('/:id', notes.updateNote)

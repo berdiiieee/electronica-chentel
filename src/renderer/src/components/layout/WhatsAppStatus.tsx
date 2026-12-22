@@ -26,12 +26,9 @@ export function WhatsAppStatus(): ReactElement {
     const poll = async (): Promise<void> => {
       try {
         const data = await api<WhatsAppStatusResponse>('/whatsapp/status')
-        if (!cancelled) {
-          setStatus(data)
-          if (data.status === 'connecting' && data.qr) {
-            setOpen(true)
-          }
-        }
+        // No se abre solo: interrumpiría a quien está atendiendo en el mostrador.
+        // El aviso del encabezado dice "Escanea el QR" y se abre al darle clic.
+        if (!cancelled) setStatus(data)
       } catch {
         if (!cancelled) setStatus({ status: 'disconnected', qr: null })
       }

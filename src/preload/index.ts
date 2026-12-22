@@ -1,22 +1,31 @@
-import { contextBridge } from 'electron'
-import { electronAPI } from '@electron-toolkit/preload'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 
-// Custom APIs for renderer
-const api = {}
-
-// Use `contextBridge` APIs to expose Electron APIs to
-// renderer only if context isolation is enabled, otherwise
-// just add to the DOM global.
-if (process.contextIsolated) {
-  try {
-    contextBridge.exposeInMainWorld('electron', electronAPI)
-    contextBridge.exposeInMainWorld('api', api)
-  } catch (error) {
-    console.error(error)
-  }
-} else {
-  // @ts-ignore (define in dts)
-  window.electron = electronAPI
-  // @ts-ignore (define in dts)
-  window.api = api
+export interface ServerState {
+  status: 'starting' | 'ready' | 'failed' | 'stopped'
+  port?: number
+  error?: string
 }
+export interface BridgeResponse {
+  ok: boolean
+  status: number
+  data: unknown
+}
+
+/**
+ * Lo único que la pantalla puede pedirle al sistema. No hay acceso a Node ni a la red.
+ */
+const chentel = {
+  request: (method: string, path: string, body?: string): Promise<BridgeResponse> =>
+    ipcRenderer.invoke('chentel:request', { method, path, body }),
+  getServerState: (): Promise<ServerState> => ipcRenderer.invoke('chentel:server-state'),
+  retryServer: (): Promise<void> => ipcRenderer.invoke('chentel:server-retry'),
+  onServerState: (callback: (state: ServerState) => void): (() => void) => {
+    const handler = (_e: IpcRendererEvent, state: ServerState): void => callback(state)
+    ipcRenderer.on('chentel:server-state', handler)
+    return () => ipcRenderer.removeListener('chentel:server-state', handler)
+  }
+}
+
+export type ChentelBridge = typeof chentel
+
+contextBridge.exposeInMainWorld('chentel', chentel)

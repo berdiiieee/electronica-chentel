@@ -1,43 +1,58 @@
-appId: com.electron.app
-productName: chentel
+appId: com.chentel.reparaciones
+# Sin acento en el nombre de carpeta/ejecutable para evitar problemas de rutas en Windows;
+# el acceso directo sí lleva el nombre completo.
+productName: Electronica Chentel
+copyright: Electrónica Chentel
 directories:
   buildResources: build
 files:
+  # Al haber un patrón positivo abajo, electron-builder ya no agrega '**/*' solo
+  - '**/*'
   - '!**/.vscode/*'
   - '!src/*'
+  - '!server/*'
+  - '!.dev-data/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!vitest.config.*'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  # Prisma trae motores WASM para todas las bases (Postgres, MySQL...); se usa el nativo de SQLite
+  - '!node_modules/@prisma/client/runtime/{query_engine_bg,query_compiler_bg}.*'
+  - '!node_modules/@prisma/client/runtime/*.{wasm,map}'
+  # Cliente de Prisma generado: no es un paquete de npm y electron-builder no lo
+  # recoge solo; se copia a mano.
+  - from: node_modules/.prisma/client
+    to: node_modules/.prisma/client
+    filter:
+      - '**/*'
+      - '!*.wasm'
 asarUnpack:
   - resources/**
+  # El motor de Prisma es binario: debe quedar fuera del .asar
+  - node_modules/.prisma/**/*
+extraResources:
+  # Migraciones: la app crea y actualiza su base sola al abrir
+  - from: server/prisma/migrations
+    to: migrations
+  - from: resources/logo.jpeg
+    to: logo.jpeg
 win:
   executableName: chentel
+  target:
+    - nsis
 nsis:
-  artifactName: ${name}-${version}-setup.${ext}
-  shortcutName: ${productName}
-  uninstallDisplayName: ${productName}
+  artifactName: chentel-${version}-setup.${ext}
+  shortcutName: Electrónica Chentel
+  uninstallDisplayName: Electrónica Chentel
   createDesktopShortcut: always
+  oneClick: false
+  allowToChangeInstallationDirectory: false
 mac:
   entitlementsInherit: build/entitlements.mac.plist
-  extendInfo:
-    - NSCameraUsageDescription: Application requests access to the device's camera.
-    - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
-    - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
-    - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
   notarize: false
 dmg:
-  artifactName: ${name}-${version}.${ext}
-linux:
-  target:
-    - AppImage
-    - snap
-    - deb
-  maintainer: electronjs.org
-  category: Utility
-appImage:
-  artifactName: ${name}-${version}.${ext}
+  artifactName: chentel-${version}.${ext}
 npmRebuild: false
-publish:
-  provider: generic
-  url: https://example.com/auto-updates
+# Actualizaciones automáticas: se configuran en la Fase D
+publish: null

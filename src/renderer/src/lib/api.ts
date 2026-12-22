@@ -1,4 +1,8 @@
-const API = import.meta.env.VITE_API_URL ?? 'http://localhost:3001/api'
+/**
+ * Peticiones al sistema. La pantalla no habla con la red: todo pasa por el
+ * proceso principal de Electron (window.chentel, ver src/preload/index.ts),
+ * que agrega la llave de acceso.
+ */
 
 export class ApiError extends Error {
   status: number
@@ -11,89 +15,38 @@ export class ApiError extends Error {
   }
 }
 
-type ApiOptions = RequestInit & {
+type ApiOptions = {
+  method?: string
+  /** Cuerpo ya convertido a JSON (JSON.stringify) */
+  body?: string
   retry?: number
   retryDelayMs?: number
 }
 
-const isRetryableStatus = (status: number): boolean => [429, 502, 503, 504].includes(status)
+const isRetryableStatus = (status: number): boolean => [0, 502, 503, 504].includes(status)
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
-  const method = (options.method ?? 'GET').toString().toUpperCase()
-  const defaultRetry = method === 'GET' ? 2 : 0
-  const { retry = defaultRetry, retryDelayMs = 300, ...fetchOptions } = options
-  const headers = {
-    Accept: 'application/json',
-    ...(fetchOptions.headers as Record<string, string> | undefined)
-  }
-
-  if (fetchOptions.body !== undefined && !headers['Content-Type']) {
-    headers['Content-Type'] = 'application/json'
-  }
-
-  const request = async (): Promise<T> => {
-    const controller = new AbortController()
-    const timeout = window.setTimeout(() => controller.abort(), 15000)
-    try {
-      const response = await fetch(`${API}${path}`, {
-        ...fetchOptions,
-        headers,
-        signal: controller.signal
-      })
-
-      const text = await response.text()
-      const contentType = response.headers.get('content-type') ?? ''
-      const isJson = contentType.includes('application/json')
-      const data = isJson && text ? JSON.parse(text) : text || null
-
-      if (!response.ok) {
-        const message =
-          isJson && data && typeof data === 'object' && 'error' in data
-            ? (data as { error: string }).error
-            : text || response.statusText || 'Error en la solicitud'
-        throw new ApiError(message, response.status, data)
-      }
-
-      return data as T
-    } catch (error) {
-      if (error instanceof SyntaxError) {
-        throw new ApiError('El sistema respondió algo inesperado. Intenta de nuevo.', 500)
-      }
-      if (error instanceof ApiError) {
-        throw error
-      }
-      if (controller.signal.aborted) {
-        throw new ApiError('El sistema tardó demasiado en responder. Intenta de nuevo.', 408)
-      }
-      // fetch falla con "Failed to fetch" (en inglés) cuando el servidor no está encendido
-      throw new ApiError(
-        'No hay conexión con el sistema. Cierra y vuelve a abrir el programa; si sigue igual, avisa al encargado.',
-        0
-      )
-    } finally {
-      clearTimeout(timeout)
-    }
-  }
+  const method = (options.method ?? 'GET').toUpperCase()
+  // Solo se reintentan lecturas; guardar dos veces podría duplicar datos
+  const retry = options.retry ?? (method === 'GET' ? 2 : 0)
+  const retryDelayMs = options.retryDelayMs ?? 400
 
   let attempt = 0
-  while (true) {
-    try {
-      return await request()
-    } catch (error) {
-      attempt += 1
-      const shouldRetry =
-        attempt <= retry &&
-        !(method === 'POST' || method === 'PATCH') &&
-        error instanceof ApiError &&
-        (error.status === 0 || isRetryableStatus(error.status))
+  for (;;) {
+    const res = await window.chentel.request(method, path, options.body)
+    if (res.ok) return res.data as T
 
-      if (!shouldRetry) {
-        throw error
-      }
+    const data = res.data
+    const message =
+      data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+        ? data.error
+        : 'Error en la solicitud'
+    const error = new ApiError(message, res.status, data)
 
-      await sleep(retryDelayMs)
-    }
+    attempt += 1
+    if (method !== 'GET' || attempt > retry || !isRetryableStatus(res.status)) throw error
+    await sleep(retryDelayMs)
   }
 }

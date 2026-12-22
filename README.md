@@ -6,11 +6,12 @@ App de escritorio para **Electrónica Chentel**, un taller de reparación de ele
 
 - **Notas de servicio.** Cada equipo recibe un folio con el tipo de equipo, la marca, el modelo, el número de serie, la falla, el costo estimado y el final, el trabajo realizado y su estado.
 - **Garantías y reingresos.** Una nota puede abrir una garantía con fechas de inicio y fin. Un reingreso queda ligado a su nota original.
-- **Clientes.** Directorio con historial de servicios. Se puede recibir a un cliente sin registrarlo.
-- **Avisos por WhatsApp.** La app se vincula una vez con un código QR y después envía mensajes al cliente, por ejemplo cuando su equipo está listo. Cada mensaje queda registrado en la nota.
+- **Clientes.** Directorio con historial de servicios. El teléfono no se repite: si ya existe, se usa el cliente que ya está.
+- **Avisos por WhatsApp.** La app se vincula una vez con un código QR y después envía mensajes al cliente, por ejemplo cuando su equipo está listo. Los textos se editan en Configuración. Si no hay conexión, el mensaje queda pendiente y se reintenta solo. Cada mensaje queda registrado en la nota.
 - **Mis productos.** Equipos que el taller compra para reparar y revender: precio de compra, precio esperado y mínimo, precio de venta y costo de las piezas usadas.
 - **Partes.** Inventario de refacciones.
 - **Catálogo inteligente.** Tipos de equipo con sinónimos, marcas y fallas frecuentes para capturar más rápido.
+- **Papelera.** Lo que se borra (notas, clientes, productos, partes) se puede recuperar desde Configuración, y queda anotado quién lo borró.
 
 ## Stack
 
@@ -18,33 +19,47 @@ App de escritorio para **Electrónica Chentel**, un taller de reparación de ele
 |---|---|
 | Escritorio | Electron, electron-vite, electron-builder |
 | Interfaz | React, TypeScript, React Router, Tailwind CSS, componentes Radix (estilo shadcn/ui), lucide-react |
-| Servidor local | Node.js, Express, TypeScript |
-| Datos | PostgreSQL con Prisma (migraciones y datos iniciales) |
+| Servidor interno | Node.js, Express, zod. Corre en un proceso aparte que abre la propia app |
+| Datos | SQLite con Prisma. La base es un archivo local; no hay que instalar nada aparte |
 | WhatsApp | Baileys, con vinculación por código QR |
 
 ```
-src/main        Proceso principal de Electron
-src/preload     Puente seguro entre Electron y la interfaz
-src/renderer    Interfaz en React (páginas: Notas, Clientes, Mis productos, Partes)
-server/         API local en Express + Prisma + Baileys
-server/prisma   Esquema, migraciones y datos iniciales
+src/main          Proceso principal de Electron: arranca el servidor interno y le pasa las peticiones
+src/preload       Puente seguro entre Electron y la interfaz (window.chentel)
+src/renderer      Interfaz en React (Notas, Clientes, Mis productos, Partes, Configuración)
+server/src        Servidor interno: rutas, servicios, migrador y cola de WhatsApp
+server/prisma     Esquema, migraciones y datos de prueba
+server/test       Pruebas automáticas (vitest)
 ```
+
+La interfaz no se conecta a la red: cada petición pasa por el proceso principal, que la manda al servidor interno con una llave que cambia en cada arranque. El servidor solo escucha en `127.0.0.1`.
 
 ## Cómo correrlo
 
-Requisitos: Node.js LTS y PostgreSQL.
+Requisitos: Node.js 24 (la misma versión que trae Electron; las pruebas usan `node:sqlite`).
 
 ```bash
 npm install
-cp server/.env.example server/.env      # escribe aquí tu DATABASE_URL
-createdb chentel
-cd server && npx prisma migrate deploy && npx prisma db seed && cd ..
-npm run dev                              # abre Electron y el servidor local; escanea el QR de WhatsApp una vez
+cp .env.example .env     # solo para los comandos de Prisma en desarrollo
+npm run db:migrate       # crea .dev-data/chentel.db
+npm run db:seed          # datos de prueba (borra lo que haya en .dev-data)
+npm run dev              # abre la app; escanea el QR de WhatsApp una vez
 ```
 
-- `start-pg.sh` (macOS) y `start-pg.bat` (Windows) arrancan PostgreSQL si no está corriendo. Ajusta las rutas a tu instalación.
-- `npm run build:win`, `npm run build:mac` y `npm run build:linux` generan el instalador.
-- La sesión de WhatsApp se guarda en `server/.wa-auth`. No se sube al repositorio y se vincula a cada computadora.
+| Comando | Qué hace |
+|---|---|
+| `npm run dev` | Abre la app en modo desarrollo |
+| `npm test` | Corre las pruebas automáticas |
+| `npm run typecheck` | Revisa los tipos |
+| `npm run db:migrate` | Crea una migración nueva después de cambiar `schema.prisma` |
+| `npm run db:seed` | Llena `.dev-data` con datos de prueba |
+| `npm run build:win` / `build:mac` | Genera el instalador |
+| `npm run build:unpack` | Genera la app sin instalador, para probarla |
+
+### Dónde quedan los datos
+
+- **En desarrollo:** `.dev-data/` dentro del proyecto. Ahí están la base (`chentel.db`), la sesión de WhatsApp (`wa-auth/`) y los registros (`logs/`). No se sube al repositorio.
+- **En la app instalada:** en la carpeta de datos del usuario. En Windows es `%APPDATA%\Electronica Chentel\`, en macOS `~/Library/Application Support/Electronica Chentel/`. La base se crea y se actualiza sola al abrir. Antes de aplicar una actualización de la base se guarda una copia en `data/antes-de-actualizar/`.
 
 ## Contexto
 

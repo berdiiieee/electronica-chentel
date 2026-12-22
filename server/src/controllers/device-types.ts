@@ -1,143 +1,89 @@
 import { Request, Response } from 'express'
 import prisma from '../lib/prisma'
-import { getSuggestions } from '../services/catalog'
+import { notFound } from '../lib/errors'
+import { normalizeText } from '../lib/text'
+import { parse, requiredText } from '../lib/validate'
+import { z } from 'zod'
+import { findDeviceType, getSuggestions } from '../services/catalog'
 
-export async function getDeviceTypeSuggestions(req: Request, res: Response) {
-  const name = req.params.name as string
-  res.json(await getSuggestions(name))
+const catalogInclude = {
+  synonyms: { orderBy: { name: 'asc' as const } },
+  brands: { orderBy: { name: 'asc' as const } },
+  defects: { orderBy: { name: 'asc' as const } }
 }
 
-export async function getDeviceTypes(_req: Request, res: Response) {
-  const types = await prisma.deviceType.findMany({
-    include: {
-      synonyms: { orderBy: { name: 'asc' } },
-      brands: { orderBy: { name: 'asc' } },
-      defects: { orderBy: { name: 'asc' } }
-    },
-    orderBy: { name: 'asc' }
-  })
-  res.json(types)
+async function requireType(name: string): Promise<{ id: string; name: string }> {
+  const type = await findDeviceType(name)
+  if (!type) throw notFound('Tipo de aparato no encontrado')
+  return type
 }
 
-export async function getDeviceTypeByName(req: Request, res: Response) {
-  const name = req.params.name as string
-  const type = await prisma.deviceType.findFirst({
-    where: {
-      OR: [
-        { name: { equals: name, mode: 'insensitive' } },
-        { synonyms: { some: { name: { equals: name, mode: 'insensitive' } } } }
-      ]
-    },
-    include: {
-      synonyms: { orderBy: { name: 'asc' } },
-      brands: { orderBy: { name: 'asc' } },
-      defects: { orderBy: { name: 'asc' } }
-    }
-  })
+export async function getDeviceTypeSuggestions(req: Request, res: Response): Promise<void> {
+  res.json(await getSuggestions(String(req.params.name)))
+}
 
-  if (!type) {
-    res.status(404).json({ error: 'Tipo de dispositivo no encontrado' })
+export async function getDeviceTypes(_req: Request, res: Response): Promise<void> {
+  res.json(await prisma.deviceType.findMany({ include: catalogInclude, orderBy: { name: 'asc' } }))
+}
+
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- el tipo lo infiere zod
+const nameBody = (message: string) => z.object({ name: requiredText(message, 120) })
+
+export async function createDeviceType(req: Request, res: Response): Promise<void> {
+  const { name } = parse(nameBody('Escribe el nombre del aparato'), req.body)
+  const existing = await findDeviceType(name)
+  if (existing) {
+    res.json(
+      await prisma.deviceType.findUnique({ where: { id: existing.id }, include: catalogInclude })
+    )
     return
   }
-
-  res.json(type)
-}
-
-export async function createDeviceType(req: Request, res: Response) {
-  const name = (req.body?.name as string | undefined)?.trim()
-  if (!name) return res.status(400).json({ error: 'Nombre requerido' })
-
-  // check existing (case-insensitive)
-  const existing = await prisma.deviceType.findFirst({
-    where: { name: { equals: name, mode: 'insensitive' } },
-    include: { brands: true, defects: true, synonyms: true }
-  })
-  if (existing) return res.status(200).json(existing)
-
-  const created = await prisma.deviceType.create({ data: { name } })
+  const created = await prisma.deviceType.create({ data: { name, nameKey: normalizeText(name) } })
   res.status(201).json(created)
 }
 
-export async function addBrand(req: Request, res: Response) {
-  const typeName = req.params.name as string
-  const brandName = (req.body?.name as string | undefined)?.trim()
-  if (!brandName) return res.status(400).json({ error: 'La marca es obligatoria' })
-
-  const type = await prisma.deviceType.findFirst({
-    where: { name: { equals: typeName, mode: 'insensitive' } }
+export async function addBrand(req: Request, res: Response): Promise<void> {
+  const type = await requireType(String(req.params.name))
+  const { name } = parse(nameBody('La marca es obligatoria'), req.body)
+  const nameKey = normalizeText(name)
+  const brand = await prisma.deviceBrand.upsert({
+    where: { deviceTypeId_nameKey: { deviceTypeId: type.id, nameKey } },
+    create: { name, nameKey, deviceTypeId: type.id },
+    update: {}
   })
-  if (!type) return res.status(404).json({ error: 'Tipo de dispositivo no encontrado' })
-
-  const exists = await prisma.deviceBrand.findFirst({
-    where: { deviceTypeId: type.id, name: { equals: brandName, mode: 'insensitive' } }
-  })
-  if (exists) return res.status(200).json(exists)
-
-  const created = await prisma.deviceBrand.create({
-    data: { name: brandName, deviceTypeId: type.id }
-  })
-  res.status(201).json(created)
+  res.status(201).json(brand)
 }
 
-export async function addDefect(req: Request, res: Response) {
-  const typeName = req.params.name as string
-  const defectName = (req.body?.name as string | undefined)?.trim()
-  if (!defectName) return res.status(400).json({ error: 'El defecto es obligatorio' })
-
-  const type = await prisma.deviceType.findFirst({
-    where: { name: { equals: typeName, mode: 'insensitive' } }
+export async function addDefect(req: Request, res: Response): Promise<void> {
+  const type = await requireType(String(req.params.name))
+  const { name } = parse(nameBody('La falla es obligatoria'), req.body)
+  const nameKey = normalizeText(name)
+  const defect = await prisma.deviceDefect.upsert({
+    where: { deviceTypeId_nameKey: { deviceTypeId: type.id, nameKey } },
+    create: { name, nameKey, deviceTypeId: type.id },
+    update: {}
   })
-  if (!type) return res.status(404).json({ error: 'Tipo de dispositivo no encontrado' })
-
-  const exists = await prisma.deviceDefect.findFirst({
-    where: { deviceTypeId: type.id, name: { equals: defectName, mode: 'insensitive' } }
-  })
-  if (exists) return res.status(200).json(exists)
-
-  const created = await prisma.deviceDefect.create({
-    data: { name: defectName, deviceTypeId: type.id }
-  })
-  res.status(201).json(created)
+  res.status(201).json(defect)
 }
 
-export async function deleteDeviceType(req: Request, res: Response) {
-  const name = req.params.name as string
-
-  const type = await prisma.deviceType.findFirst({
-    where: { name: { equals: name, mode: 'insensitive' } }
-  })
-  if (!type) return res.status(404).json({ error: 'Tipo de dispositivo no encontrado' })
-
+export async function deleteDeviceType(req: Request, res: Response): Promise<void> {
+  const type = await requireType(String(req.params.name))
   await prisma.deviceType.delete({ where: { id: type.id } })
   res.json({ deleted: true })
 }
 
-export async function deleteBrand(req: Request, res: Response) {
-  const typeName = req.params.name as string
-  const brandName = req.params.brand as string
-
-  const type = await prisma.deviceType.findFirst({
-    where: { name: { equals: typeName, mode: 'insensitive' } }
-  })
-  if (!type) return res.status(404).json({ error: 'Tipo de dispositivo no encontrado' })
-
+export async function deleteBrand(req: Request, res: Response): Promise<void> {
+  const type = await requireType(String(req.params.name))
   await prisma.deviceBrand.deleteMany({
-    where: { deviceTypeId: type.id, name: { equals: brandName, mode: 'insensitive' } }
+    where: { deviceTypeId: type.id, nameKey: normalizeText(String(req.params.brand)) }
   })
   res.json({ deleted: true })
 }
 
-export async function deleteDefect(req: Request, res: Response) {
-  const typeName = req.params.name as string
-  const defectName = req.params.defect as string
-
-  const type = await prisma.deviceType.findFirst({
-    where: { name: { equals: typeName, mode: 'insensitive' } }
-  })
-  if (!type) return res.status(404).json({ error: 'Tipo de dispositivo no encontrado' })
-
+export async function deleteDefect(req: Request, res: Response): Promise<void> {
+  const type = await requireType(String(req.params.name))
   await prisma.deviceDefect.deleteMany({
-    where: { deviceTypeId: type.id, name: { equals: defectName, mode: 'insensitive' } }
+    where: { deviceTypeId: type.id, nameKey: normalizeText(String(req.params.defect)) }
   })
   res.json({ deleted: true })
 }

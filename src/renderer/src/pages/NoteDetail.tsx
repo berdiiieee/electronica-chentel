@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react'
+import { useConfirm } from '@/hooks/use-confirm'
 import { useParams, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -36,6 +37,7 @@ const statusStyles: Record<string, string> = {
 const editableStatuses = NOTE_STATUSES.filter((s) => s.value !== 'delivered')
 
 export default function NoteDetail(): ReactElement {
+  const [confirmDialog, confirm] = useConfirm()
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [note, setNote] = useState<ServiceNote | null>(null)
@@ -129,7 +131,12 @@ export default function NoteDetail(): ReactElement {
 
   async function handleDeliver(): Promise<void> {
     if (!id) return
-    if (!confirm('¿Confirmar entrega del equipo?')) return
+    const ok = await confirm({
+      title: '¿Entregar el equipo?',
+      description: 'Se marcará como entregado y empezará la garantía.',
+      confirmLabel: 'Sí, entregar'
+    })
+    if (!ok) return
     setSaving(true)
     setError('')
     try {
@@ -204,8 +211,25 @@ export default function NoteDetail(): ReactElement {
     setResendingReceived(true)
     setError('')
     try {
-      await api(`/service-notes/${id}/send-received`, { method: 'POST' })
-      toast({ title: 'WhatsApp de recibido reenviado', description: 'Se notificará al cliente' })
+      const result = await api<{ sent: boolean; status: string; error: string | null }>(
+        `/service-notes/${id}/send-received`,
+        { method: 'POST' }
+      )
+      if (result.sent) {
+        toast({ title: 'Aviso de recibido enviado por WhatsApp' })
+      } else if (result.status === 'pending') {
+        toast({
+          title: 'El aviso quedó pendiente',
+          description: result.error ?? 'Se enviará en cuanto WhatsApp esté conectado.'
+        })
+      } else {
+        toast({
+          title: 'No se pudo enviar el aviso',
+          description: result.error ?? 'Revisa el número del cliente.',
+          variant: 'destructive'
+        })
+      }
+      setNote(await api<ServiceNote>(`/service-notes/${id}`))
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al reenviar el aviso'
       toast({ title: 'Error', description: msg, variant: 'destructive' })
@@ -220,7 +244,7 @@ export default function NoteDetail(): ReactElement {
     try {
       await api(`/service-notes/${id}`, { method: 'DELETE' })
       setShowDeleteDialog(false)
-      toast({ title: 'Nota eliminada correctamente' })
+      toast({ title: 'Nota enviada a la Papelera' })
       navigate('/notes')
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al eliminar'
@@ -347,6 +371,7 @@ export default function NoteDetail(): ReactElement {
 
   return (
     <div className="mx-auto w-full max-w-4xl px-8 pt-10 pb-32">
+      {confirmDialog}
       <div className="mb-4 flex items-center justify-between">
         <Button variant="ghost" className="text-sm" onClick={() => navigate('/notes')}>
           ← Volver
@@ -476,8 +501,8 @@ export default function NoteDetail(): ReactElement {
           </div>
           <div className="mt-3 flex flex-col gap-1">
             <label className="text-xs font-medium text-muted-foreground">
-                Trabajo realizado (opcional)
-              </label>
+              Trabajo realizado (opcional)
+            </label>
             <textarea
               value={deliverWorkNotes}
               onChange={(e) => setDeliverWorkNotes(e.target.value)}
@@ -584,10 +609,9 @@ export default function NoteDetail(): ReactElement {
       <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Eliminar nota</DialogTitle>
+            <DialogTitle>¿Mandar la nota {note?.ticketNumber} a la Papelera?</DialogTitle>
             <DialogDescription>
-              ¿Estás seguro de eliminar la nota {note?.ticketNumber}? Esta acción no se puede
-              deshacer.
+              Se puede recuperar desde Configuración → Papelera.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -599,7 +623,7 @@ export default function NoteDetail(): ReactElement {
               Cancelar
             </Button>
             <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
-              {deleting ? 'Eliminando...' : 'Eliminar'}
+              {deleting ? 'Enviando…' : 'Mandar a la Papelera'}
             </Button>
           </DialogFooter>
         </DialogContent>

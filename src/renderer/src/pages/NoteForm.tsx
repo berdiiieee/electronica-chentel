@@ -254,23 +254,24 @@ export default function NoteForm(): ReactElement {
       let clientId: string
       let clientName: string
       let clientPhone: string | null
-      let phoneCountry: 'mx' | 'us' = 'mx'
 
       if (client.kind === 'existing') {
         clientId = client.client.id
         clientName = client.client.name
         clientPhone = client.client.phone
-        phoneCountry = client.client.serviceNotes?.[0]?.phoneCountry === 'us' ? 'us' : 'mx'
       } else {
         try {
           const newClient = await api<Client>('/clients', {
             method: 'POST',
-            body: JSON.stringify({ name: client.name.trim(), phone: onlyDigits(client.phone) })
+            body: JSON.stringify({
+              name: client.name.trim(),
+              phone: onlyDigits(client.phone),
+              phoneCountry: client.isUS ? 'us' : 'mx'
+            })
           })
           clientId = newClient.id
           clientName = newClient.name
           clientPhone = newClient.phone
-          phoneCountry = client.isUS ? 'us' : 'mx'
         } catch (err) {
           // El teléfono ya era de otro cliente: lo seleccionamos y pedimos revisar
           if (err instanceof ApiError && err.status === 409) {
@@ -303,8 +304,7 @@ export default function NoteForm(): ReactElement {
           notes: notes.trim() || undefined,
           estimatedCost: estimatedCost.trim() !== '' ? Number(estimatedCost) : undefined,
           receivedById: receivedById ?? undefined,
-          sendWhatsApp,
-          phoneCountry
+          sendWhatsApp
         })
       })
 

@@ -1,50 +1,66 @@
+// Base de datos local de Electrónica Chentel (SQLite, un solo archivo).
+// Las columnas *Key / searchText guardan el texto sin acentos ni mayúsculas
+// (ver server/src/lib/text.ts) para buscar y evitar duplicados.
+
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "windows"]
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
 }
 
 model Client {
-  id        String   @id @default(cuid())
-  name      String
-  phone     String?
-  email     String?
-  address   String?
-  notes     String?
-  isGuest   Boolean  @default(false) @map("is_guest")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String    @id @default(cuid())
+  name         String
+  /// 10 dígitos; identifica al cliente (dos personas pueden llamarse igual)
+  phone        String    @unique
+  /// 'mx' | 'us'
+  phoneCountry String    @default("mx") @map("phone_country")
+  email        String?
+  address      String?
+  notes        String?
+  searchText   String    @default("") @map("search_text")
+  deletedAt    DateTime? @map("deleted_at")
+  deletedBy    String?   @map("deleted_by")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
 
   serviceNotes ServiceNote[]
 
+  @@index([deletedAt])
   @@map("clients")
 }
 
 model ServiceNote {
-  id            String   @id @default(cuid())
-  ticketNumber  String   @unique
-  date          DateTime @default(now())
-  deviceType    String?
+  id            String    @id @default(cuid())
+  /// Número consecutivo del folio; nunca se repite (ver tabla counters)
+  ticketSeq     Int       @unique @map("ticket_seq")
+  ticketNumber  String    @unique @map("ticket_number")
+  date          DateTime  @default(now())
+  deviceType    String?   @map("device_type")
   brand         String
   model         String?
-  serialNumber  String?
+  serialNumber  String?   @map("serial_number")
   defect        String
   notes         String?
   estimatedCost Decimal?  @map("estimated_cost")
   finalCost     Decimal?  @map("final_cost")
-  status        String   @default("pending")
-  rework        Boolean  @default(false)
-  workDone      String?  @map("work_done")
-  deliveredAt   DateTime?
-  notifiedAt    DateTime?  @map("notified_at")
-  phoneCountry  String     @default("mx") @map("phone_country")
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  /// pending | completed | delivered | unrepairable | cancelled
+  status        String    @default("pending")
+  rework        Boolean   @default(false)
+  workDone      String?   @map("work_done")
+  deliveredAt   DateTime? @map("delivered_at")
+  notifiedAt    DateTime? @map("notified_at")
+  searchText    String    @default("") @map("search_text")
+  deletedAt     DateTime? @map("deleted_at")
+  deletedBy     String?   @map("deleted_by")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  clientId String
+  clientId String @map("client_id")
   client   Client @relation(fields: [clientId], references: [id])
 
   receivedById String?     @map("received_by_id")
@@ -52,22 +68,26 @@ model ServiceNote {
   repairedById String?     @map("repaired_by_id")
   repairedBy   Technician? @relation("RepairedBy", fields: [repairedById], references: [id])
 
-  originalNoteId String?      @map("original_note_id")
-  originalNote   ServiceNote? @relation("WarrantyChain", fields: [originalNoteId], references: [id])
+  originalNoteId String?       @map("original_note_id")
+  originalNote   ServiceNote?  @relation("WarrantyChain", fields: [originalNoteId], references: [id])
   warrantyNotes  ServiceNote[] @relation("WarrantyChain")
 
   warranty         Warranty?
   whatsappMessages WhatsAppMessage[]
 
+  @@index([status, date])
+  @@index([clientId])
+  @@index([deletedAt])
   @@map("service_notes")
 }
 
 model Technician {
   id        String   @id @default(cuid())
   name      String
+  nameKey   String   @unique @map("name_key")
   active    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   receivedNotes ServiceNote[] @relation("ReceivedBy")
   repairedNotes ServiceNote[] @relation("RepairedBy")
@@ -77,86 +97,101 @@ model Technician {
 
 model Warranty {
   id        String   @id @default(cuid())
-  startDate DateTime @default(now())
-  endDate   DateTime
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  startDate DateTime @default(now()) @map("start_date")
+  endDate   DateTime @map("end_date")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
-  serviceNoteId String @unique
+  serviceNoteId String      @unique @map("service_note_id")
   serviceNote   ServiceNote @relation(fields: [serviceNoteId], references: [id], onDelete: Cascade)
 
   @@map("warranties")
 }
 
 model Product {
-  id                String   @id @default(cuid())
+  id                String    @id @default(cuid())
   description       String
-  detailsOnPurchase String?  @map("details_on_purchase")
-  workDone          String?  @map("work_done")
-  purchasePrice     Decimal  @map("purchase_price")
-  expectedPrice     Decimal? @map("expected_price")
-  minPrice          Decimal? @map("min_price")
-  salePrice         Decimal? @map("sale_price")
-  quantity          Int      @default(1)
-  originalQuantity  Int      @default(1) @map("original_quantity")
-  partsQuantity     Int      @default(0) @map("parts_quantity")
-  partsCost         Decimal  @default(0) @map("parts_cost")
+  detailsOnPurchase String?   @map("details_on_purchase")
+  workDone          String?   @map("work_done")
+  purchasePrice     Decimal   @map("purchase_price")
+  expectedPrice     Decimal?  @map("expected_price")
+  minPrice          Decimal?  @map("min_price")
+  salePrice         Decimal?  @map("sale_price")
+  quantity          Int       @default(1)
+  originalQuantity  Int       @default(1) @map("original_quantity")
+  partsQuantity     Int       @default(0) @map("parts_quantity")
+  partsCost         Decimal   @default(0) @map("parts_cost")
   notes             String?
-  status            String   @default("in_progress")
+  /// in_progress | for_sale | sold | scrapped
+  status            String    @default("in_progress")
   soldAt            DateTime? @map("sold_at")
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  searchText        String    @default("") @map("search_text")
+  deletedAt         DateTime? @map("deleted_at")
+  deletedBy         String?   @map("deleted_by")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
 
   parts Part[]
   sales ProductSale[]
 
+  @@index([deletedAt])
   @@map("products")
 }
 
 model ProductSale {
   id        String   @id @default(cuid())
   quantity  Int      @default(1)
-  unitPrice Decimal
-  soldAt    DateTime @default(now())
-  createdAt DateTime @default(now())
+  unitPrice Decimal  @map("unit_price")
+  soldAt    DateTime @default(now()) @map("sold_at")
+  createdAt DateTime @default(now()) @map("created_at")
 
-  productId String
+  productId String  @map("product_id")
   product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@map("product_sales")
 }
 
 model Part {
-  id               String   @id @default(cuid())
-  name             String
-  quantity         Int      @default(1)
-  origin           String   @default("purchased")
-  sourceProductId  String?  @map("source_product_id")
-  purchasePrice    Decimal? @map("purchase_price")
-  reason           String?  @map("reason")
-  takenNote        String?  @map("taken_note")
-  status           String   @default("available")
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id              String    @id @default(cuid())
+  name            String
+  quantity        Int       @default(1)
+  /// purchased | from_product
+  origin          String    @default("purchased")
+  sourceProductId String?   @map("source_product_id")
+  purchasePrice   Decimal?  @map("purchase_price")
+  reason          String?
+  takenNote       String?   @map("taken_note")
+  /// available | out_of_stock
+  status          String    @default("available")
+  deletedAt       DateTime? @map("deleted_at")
+  deletedBy       String?   @map("deleted_by")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
-  sourceProduct Product? @relation(fields: [sourceProductId], references: [id], onDelete: Cascade)
+  // Si el producto se borra, la parte se queda en el inventario
+  sourceProduct Product? @relation(fields: [sourceProductId], references: [id], onDelete: SetNull)
 
+  @@index([deletedAt])
   @@map("parts")
 }
 
 model DeviceType {
   id       String          @id @default(cuid())
   name     String          @unique
+  nameKey  String          @unique @map("name_key")
   synonyms DeviceSynonym[]
   brands   DeviceBrand[]
   defects  DeviceDefect[]
+
+  @@map("device_types")
 }
 
 model DeviceSynonym {
   id           String     @id @default(cuid())
-  name         String     @unique
-  deviceTypeId String
+  name         String
+  nameKey      String     @unique @map("name_key")
+  deviceTypeId String     @map("device_type_id")
   deviceType   DeviceType @relation(fields: [deviceTypeId], references: [id], onDelete: Cascade)
 
   @@map("device_synonyms")
@@ -165,41 +200,84 @@ model DeviceSynonym {
 model DeviceBrand {
   id           String     @id @default(cuid())
   name         String
-  deviceTypeId String
+  nameKey      String     @map("name_key")
+  deviceTypeId String     @map("device_type_id")
   deviceType   DeviceType @relation(fields: [deviceTypeId], references: [id], onDelete: Cascade)
 
-  @@unique([deviceTypeId, name])
+  @@unique([deviceTypeId, nameKey])
   @@map("device_brands")
 }
 
 model DeviceDefect {
   id           String     @id @default(cuid())
   name         String
-  deviceTypeId String
+  nameKey      String     @map("name_key")
+  deviceTypeId String     @map("device_type_id")
   deviceType   DeviceType @relation(fields: [deviceTypeId], references: [id], onDelete: Cascade)
 
-  @@unique([deviceTypeId, name])
+  @@unique([deviceTypeId, nameKey])
   @@map("device_defects")
 }
 
 model NoteSuggestion {
   id        String   @id @default(cuid())
-  text      String   @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  text      String
+  textKey   String   @unique @map("text_key")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("note_suggestions")
 }
 
 model WhatsAppMessage {
   id           String    @id @default(cuid())
   to           String
+  /// 'mx' | 'us'
+  phoneCountry String    @default("mx") @map("phone_country")
   message      String
+  withLogo     Boolean   @default(false) @map("with_logo")
+  /// pending | sent | failed
   status       String    @default("pending")
-  sentAt       DateTime?
+  attempts     Int       @default(0)
+  sentAt       DateTime? @map("sent_at")
   errorMessage String?   @map("error_message")
-  createdAt    DateTime  @default(now())
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  serviceNoteId String
+  serviceNoteId String      @map("service_note_id")
   serviceNote   ServiceNote @relation(fields: [serviceNoteId], references: [id], onDelete: Cascade)
 
+  @@index([status])
   @@map("whatsapp_messages")
+}
+
+/// Contadores que nunca retroceden (por ejemplo el folio de las notas)
+model Counter {
+  name  String @id
+  value Int
+
+  @@map("counters")
+}
+
+/// Configuración compartida por todas las PCs (valor en JSON)
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
+
+/// Registro de acciones importantes: quién (PC), qué y cuándo
+model AuditLog {
+  id        String   @id @default(cuid())
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  summary   String
+  device    String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("audit_log")
 }

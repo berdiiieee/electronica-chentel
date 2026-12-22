@@ -1,124 +1,167 @@
 import { Request, Response } from 'express'
+import { z } from 'zod'
+import { Prisma } from '@prisma/client'
 import prisma from '../lib/prisma'
+import { badRequest, conflict, notFound } from '../lib/errors'
+import { buildSearchText, normalizeText, onlyDigits } from '../lib/text'
+import { parse, optionalText, requiredText, phone10, phoneCountry } from '../lib/validate'
+import { deviceOf } from '../middleware/auth'
+import { audit } from '../services/audit'
 
-export async function listClients(req: Request, res: Response) {
-  const q = (req.query.q as string | undefined)?.trim()
-  const withLastNote = req.query.withLastNote === 'true'
+const LIVE = { deletedAt: null }
 
-  const where: Record<string, unknown> = {}
+const listQuery = z.object({
+  q: z.string().trim().optional(),
+  withLastNote: z.enum(['true', 'false']).optional(),
+  limit: z.coerce.number().int().min(1).max(1000).optional()
+})
 
-  if (q) {
-    const digits = q.replace(/\D/g, '')
-    const or: Record<string, unknown>[] = [{ name: { contains: q, mode: 'insensitive' as const } }]
-    // Si escribieron números (con o sin guiones/espacios), buscar también por teléfono
+export async function listClients(req: Request, res: Response): Promise<void> {
+  const query = parse(listQuery, req.query)
+  const where: Prisma.ClientWhereInput = { ...LIVE }
+
+  if (query.q) {
+    const or: Prisma.ClientWhereInput[] = [{ searchText: { contains: normalizeText(query.q) } }]
+    // Si escribieron números (con o sin espacios/guiones), buscar también por teléfono
+    const digits = onlyDigits(query.q)
     if (digits.length >= 3) or.push({ phone: { contains: digits } })
     where.OR = or
   }
 
   const clients = await prisma.client.findMany({
     where,
-    orderBy: q ? { name: 'asc' } : { createdAt: 'desc' },
-    take: q ? 20 : undefined,
-    include: withLastNote
-      ? {
-          serviceNotes: {
-            take: 1,
-            orderBy: { date: 'desc' },
-            select: {
-              id: true,
-              ticketNumber: true,
-              deviceType: true,
-              brand: true,
-              model: true,
-              date: true,
-              phoneCountry: true
+    orderBy: query.q ? { name: 'asc' } : { createdAt: 'desc' },
+    take: query.limit ?? (query.q ? 20 : 500),
+    include:
+      query.withLastNote === 'true'
+        ? {
+            serviceNotes: {
+              where: LIVE,
+              take: 1,
+              orderBy: { date: 'desc' },
+              select: {
+                id: true,
+                ticketNumber: true,
+                deviceType: true,
+                brand: true,
+                model: true,
+                date: true
+              }
             }
           }
-        }
-      : undefined
+        : undefined
   })
-
   res.json(clients)
 }
 
-export async function createClient(req: Request, res: Response) {
-  const { name, phone, email, address, notes } = req.body
+const createSchema = z.object({
+  name: requiredText('El nombre es obligatorio', 120),
+  phone: phone10,
+  phoneCountry,
+  email: optionalText(120),
+  address: optionalText(300),
+  notes: optionalText(2000)
+})
 
-  if (!name) {
-    res.status(400).json({ error: 'El nombre es obligatorio' })
-    return
-  }
-
-  const phoneDigits = phone ? String(phone).replace(/\D/g, '') : ''
-  if (!phone || phoneDigits.length !== 10) {
-    res.status(400).json({ error: 'El teléfono es obligatorio y debe tener 10 dígitos' })
-    return
-  }
+export async function createClient(req: Request, res: Response): Promise<void> {
+  const data = parse(createSchema, req.body)
 
   // El teléfono identifica al cliente: dos personas pueden llamarse igual
-  const existing = await prisma.client.findFirst({ where: { phone: phoneDigits } })
-
+  const existing = await prisma.client.findUnique({ where: { phone: data.phone } })
   if (existing) {
-    res.status(409).json({
-      error: `Ese teléfono ya está registrado a nombre de ${existing.name}`,
+    if (existing.deletedAt) {
+      // Estaba en la Papelera: se recupera para no perder su historial
+      const restored = await prisma.client.update({
+        where: { id: existing.id },
+        data: { deletedAt: null, deletedBy: null }
+      })
+      await audit({
+        action: 'restore',
+        entity: 'client',
+        entityId: existing.id,
+        summary: `${existing.name} (se recuperó al registrar su teléfono de nuevo)`,
+        device: deviceOf(req)
+      })
+      throw conflict(
+        `Ese teléfono ya era de ${existing.name} (estaba en la Papelera y se recuperó)`,
+        {
+          client: restored
+        }
+      )
+    }
+    throw conflict(`Ese teléfono ya está registrado a nombre de ${existing.name}`, {
       client: existing
     })
-    return
   }
 
   const client = await prisma.client.create({
-    data: { name: String(name).trim(), phone: phoneDigits, email, address, notes }
+    data: { ...data, searchText: buildSearchText(data.name) }
   })
-
   res.status(201).json(client)
 }
 
-export async function updateClient(req: Request, res: Response) {
-  const id = req.params.id as string
-  const { name, phone, email, address, notes } = req.body
+const updateSchema = z.object({
+  name: requiredText('El nombre es obligatorio', 120).optional(),
+  phone: phone10.optional(),
+  phoneCountry: z.enum(['mx', 'us']).optional(),
+  email: optionalText(120).optional(),
+  address: optionalText(300).optional(),
+  notes: optionalText(2000).optional()
+})
 
-  const existing = await prisma.client.findUnique({ where: { id } })
-  if (!existing) {
-    res.status(404).json({ error: 'Cliente no encontrado' })
-    return
-  }
+export async function updateClient(req: Request, res: Response): Promise<void> {
+  const id = String(req.params.id)
+  const data = parse(updateSchema, req.body)
 
-  const phoneDigits = phone !== undefined ? String(phone).replace(/\D/g, '') : ''
-  if (phone !== undefined && (!phone || phoneDigits.length !== 10)) {
-    res.status(400).json({ error: 'El teléfono es obligatorio y debe tener 10 dígitos' })
-    return
+  const current = await prisma.client.findFirst({ where: { id, ...LIVE } })
+  if (!current) throw notFound('Cliente no encontrado')
+
+  if (data.phone && data.phone !== current.phone) {
+    const owner = await prisma.client.findUnique({ where: { phone: data.phone } })
+    if (owner) {
+      throw conflict(
+        owner.deletedAt
+          ? `Ese teléfono es de ${owner.name}, que está en la Papelera`
+          : `Ese teléfono ya es de ${owner.name}`
+      )
+    }
   }
 
   const client = await prisma.client.update({
     where: { id },
-    data: { name, phone: phone !== undefined ? phoneDigits : undefined, email, address, notes }
+    data: { ...data, searchText: buildSearchText(data.name ?? current.name) }
   })
-
   res.json(client)
 }
 
-export async function deleteClient(req: Request, res: Response) {
-  const id = req.params.id as string
-
-  const client = await prisma.client.findUnique({
-    where: { id },
-    include: {
-      serviceNotes: { select: { id: true } }
-    }
+export async function deleteClient(req: Request, res: Response): Promise<void> {
+  const id = String(req.params.id)
+  const client = await prisma.client.findFirst({
+    where: { id, ...LIVE },
+    include: { _count: { select: { serviceNotes: { where: LIVE } } } }
   })
+  if (!client) throw notFound('Cliente no encontrado')
 
-  if (!client) {
-    res.status(404).json({ error: 'Cliente no encontrado' })
-    return
+  const notes = client._count.serviceNotes
+  if (notes > 0) {
+    throw badRequest(
+      `No se puede borrar a ${client.name} porque tiene ${notes} nota${notes === 1 ? '' : 's'}. Borra primero sus notas.`
+    )
   }
 
-  if (client.serviceNotes.length > 0) {
-    res.status(400).json({
-      error: `No se puede eliminar el cliente porque tiene ${client.serviceNotes.length} nota(s) de servicio asociadas.`
-    })
-    return
-  }
-
-  await prisma.client.delete({ where: { id } })
+  const device = deviceOf(req)
+  await prisma.$transaction(async (tx) => {
+    await tx.client.update({ where: { id }, data: { deletedAt: new Date(), deletedBy: device } })
+    await audit(
+      {
+        action: 'delete',
+        entity: 'client',
+        entityId: id,
+        summary: `${client.name} (${client.phone})`,
+        device
+      },
+      tx
+    )
+  })
   res.json({ deleted: true })
 }

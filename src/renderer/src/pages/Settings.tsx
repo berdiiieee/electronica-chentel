@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { Check, Pencil, Plus, UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -9,27 +9,18 @@ import { cn } from '@/lib/utils'
 import { FONT_SIZE_OPTIONS, getFontSize, setFontSize, type FontSize } from '@/lib/preferences'
 import { toast } from '@/hooks/use-toast'
 import type { Technician } from '@/types'
+import { SettingsCard as Card } from '@/components/settings/SettingsCard'
+import { MessagesCard } from '@/components/settings/MessagesCard'
+import { TrashCard } from '@/components/settings/TrashCard'
 
 export default function Settings(): ReactElement {
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-8 py-6">
       <TechniciansCard />
+      <MessagesCard />
       <FontSizeCard />
+      <TrashCard />
     </div>
-  )
-}
-
-function Card({
-  title,
-  description,
-  children
-}: Readonly<{ title: string; description: string; children: ReactNode }>): ReactElement {
-  return (
-    <section className="rounded-2xl border border-border bg-card px-6 py-5">
-      <h2 className="text-xl font-bold text-foreground">{title}</h2>
-      <p className="mt-1 mb-5 text-base text-muted-foreground">{description}</p>
-      {children}
-    </section>
   )
 }
 

@@ -1,37 +1,36 @@
 import { Request, Response } from 'express'
+import { z } from 'zod'
 import { whatsappService } from '../services/whatsapp.service'
+import { parse, phone10, phoneCountry } from '../lib/validate'
+import { audit } from '../services/audit'
+import { deviceOf } from '../middleware/auth'
 
-export function getStatusHandler(_req: Request, res: Response) {
+export function getStatusHandler(_req: Request, res: Response): void {
   res.json(whatsappService.getStatus())
 }
 
-export async function startHandler(_req: Request, res: Response) {
+export async function startHandler(_req: Request, res: Response): Promise<void> {
   await whatsappService.start()
   res.json({ message: 'WhatsApp iniciando' })
 }
 
-export async function disconnectHandler(_req: Request, res: Response) {
-  whatsappService.reset()
-  res.json({ message: 'WhatsApp reiniciado. Escanea el QR de nuevo.' })
+export async function disconnectHandler(req: Request, res: Response): Promise<void> {
+  await whatsappService.unlink()
+  await audit({
+    action: 'whatsapp-unlink',
+    entity: 'whatsapp',
+    summary: 'Se desvinculó WhatsApp',
+    device: deviceOf(req)
+  })
+  res.json({ message: 'WhatsApp desvinculado. Escanea el código QR de nuevo.' })
 }
 
-export async function testHandler(req: Request, res: Response) {
-  const phone = req.body.phone as string | undefined
-  if (!phone) {
-    res.status(400).json({ error: 'Falta el teléfono' })
-    return
-  }
-  const country = req.body.country === 'us' ? 'us' : 'mx'
-  const info = await whatsappService.checkNumber(phone, country)
-  const result = await whatsappService.sendMessage(
-    phone,
+export async function testHandler(req: Request, res: Response): Promise<void> {
+  const data = parse(z.object({ phone: phone10, country: phoneCountry }), req.body)
+  const error = await whatsappService.send(
+    data.phone,
     'Mensaje de prueba de Electrónica Chentel. Si recibes esto, WhatsApp está funcionando.',
-    country
+    data.country
   )
-  res.json({
-    phone,
-    country,
-    hasWhatsApp: info,
-    sent: result
-  })
+  res.json({ phone: data.phone, country: data.country, sent: !error, error })
 }

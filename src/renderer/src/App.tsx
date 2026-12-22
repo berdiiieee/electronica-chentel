@@ -10,6 +10,7 @@ import Products from './pages/Products'
 import Partes from './pages/Partes'
 import Settings from './pages/Settings'
 import { Toaster } from './components/ui/toaster'
+import { SystemGate } from './components/layout/SystemGate'
 
 function Layout(): ReactElement {
   const navigate = useNavigate()
@@ -58,5 +59,9 @@ const router = createHashRouter([
 ])
 
 export default function App(): ReactElement {
-  return <RouterProvider router={router} />
+  return (
+    <SystemGate>
+      <RouterProvider router={router} />
+    </SystemGate>
+  )
 }

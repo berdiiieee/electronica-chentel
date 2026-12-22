@@ -1,13 +1,15 @@
 import { Request, Response } from 'express'
+import { deviceOf } from '../middleware/auth'
+import { audit } from '../services/audit'
 import { listParts, getPart, createPart, updatePart, deletePart } from '../services/parts.service'
 
-export async function listPartsHandler(req: Request, res: Response) {
+export async function listPartsHandler(req: Request, res: Response): Promise<void> {
   const origin = req.query.origin as string | undefined
   const parts = await listParts({ origin })
   res.json(parts)
 }
 
-export async function getPartHandler(req: Request, res: Response) {
+export async function getPartHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
 
   const part = await getPart(id)
@@ -19,7 +21,7 @@ export async function getPartHandler(req: Request, res: Response) {
   res.json(part)
 }
 
-export async function createPartHandler(req: Request, res: Response) {
+export async function createPartHandler(req: Request, res: Response): Promise<void> {
   const { name, quantity, origin, sourceProductId, purchasePrice, status } = req.body
 
   if (!name || !String(name).trim()) {
@@ -64,7 +66,7 @@ export async function createPartHandler(req: Request, res: Response) {
   res.status(201).json(part)
 }
 
-export async function updatePartHandler(req: Request, res: Response) {
+export async function updatePartHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
   const { name, quantity, origin, sourceProductId, purchasePrice, status } = req.body
 
@@ -104,14 +106,18 @@ export async function updatePartHandler(req: Request, res: Response) {
     sourceProductId:
       sourceProductId === undefined ? existing.sourceProductId : sourceProductId || null,
     purchasePrice:
-      purchasePrice === undefined ? existing.purchasePrice : purchasePrice === '' ? null : Number(purchasePrice),
+      purchasePrice === undefined
+        ? existing.purchasePrice
+        : purchasePrice === ''
+          ? null
+          : Number(purchasePrice),
     status: status || undefined
   })
 
   res.json(part)
 }
 
-export async function deletePartHandler(req: Request, res: Response) {
+export async function deletePartHandler(req: Request, res: Response): Promise<void> {
   const id = req.params.id as string
 
   const existing = await getPart(id)
@@ -120,6 +126,8 @@ export async function deletePartHandler(req: Request, res: Response) {
     return
   }
 
-  await deletePart(id)
+  const device = deviceOf(req)
+  await deletePart(id, device)
+  await audit({ action: 'delete', entity: 'part', entityId: id, summary: existing.name, device })
   res.json({ deleted: true })
 }

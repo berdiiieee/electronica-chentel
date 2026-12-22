@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, type ReactElement } from 'react'
+import { useConfirm } from '@/hooks/use-confirm'
 import { PackagePlus, Trash2, Check, Wrench } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -57,6 +58,7 @@ const emptyForm: ProductFormState = {
 }
 
 export default function Products(): ReactElement {
+  const [confirmDialog, confirm] = useConfirm()
   const [products, setProducts] = useState<Product[]>([])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -181,8 +183,7 @@ export default function Products(): ReactElement {
     setError('')
     try {
       const baseQty = Math.max(1, Number(form.quantity) || 1)
-      const qty =
-        editing && repairMode && (editing.partsQuantity ?? 0) > 0 ? baseQty + 1 : baseQty
+      const qty = editing && repairMode && (editing.partsQuantity ?? 0) > 0 ? baseQty + 1 : baseQty
       if (editing) {
         const payload = {
           description: form.description,
@@ -280,7 +281,12 @@ export default function Products(): ReactElement {
       return
     }
     if (sellTarget.minPrice != null && price < sellTarget.minPrice) {
-      if (!confirm('¿Estás vendiendo a menos del mínimo, estás seguro?')) return
+      const ok = await confirm({
+        title: '¿Vender a menos del precio mínimo?',
+        description: `El mínimo es ${formatMoney(sellTarget.minPrice)}.`,
+        confirmLabel: 'Sí, vender'
+      })
+      if (!ok) return
     }
     setSelling(true)
     try {
@@ -302,11 +308,18 @@ export default function Products(): ReactElement {
   }
 
   async function handleDelete(product: Product): Promise<void> {
-    if (!confirm(`¿Eliminar "${product.description}"? Esta acción no se puede deshacer.`)) return
+    const ok = await confirm({
+      title: `¿Mandar "${product.description}" a la Papelera?`,
+      description:
+        'Sus partes se quedan en el inventario. Se puede recuperar desde Configuración → Papelera.',
+      confirmLabel: 'Mandar a la Papelera',
+      destructive: true
+    })
+    if (!ok) return
     try {
       await api(`/products/${product.id}`, { method: 'DELETE' })
       setProducts((prev) => prev.filter((p) => p.id !== product.id))
-      toast({ title: 'Producto eliminado correctamente' })
+      toast({ title: 'Producto enviado a la Papelera' })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al eliminar el producto'
       toast({ title: 'Error', description: msg, variant: 'destructive' })
@@ -362,6 +375,7 @@ export default function Products(): ReactElement {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-5 px-6 pt-6 pb-16">
+      {confirmDialog}
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
@@ -504,9 +518,7 @@ export default function Products(): ReactElement {
                       </span>
                     ) : null}
                     {soldUnits > 0 ? (
-                      <span className="block text-xs text-emerald-600">
-                        {soldUnits} vendidos
-                      </span>
+                      <span className="block text-xs text-emerald-600">{soldUnits} vendidos</span>
                     ) : null}
                   </td>
                   <td className="px-5 py-3.5 text-sm text-foreground">
@@ -626,18 +638,18 @@ export default function Products(): ReactElement {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {repairMode
-                ? 'Reparar producto'
-                : editing
-                  ? 'Editar producto'
-                  : 'Nuevo producto'}
+              {repairMode ? 'Reparar producto' : editing ? 'Editar producto' : 'Nuevo producto'}
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSave} className="flex flex-col gap-4">
             {repairMode && (
               <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
                 Modo reparación: solo trabajo realizado, costo en refacciones, notas y estado. Al
-                guardar, {editing?.partsQuantity && editing.partsQuantity > 0 ? '1 unidad regresa' : 'se mantiene'} el stock desde partes.
+                guardar,{' '}
+                {editing?.partsQuantity && editing.partsQuantity > 0
+                  ? '1 unidad regresa'
+                  : 'se mantiene'}{' '}
+                el stock desde partes.
               </div>
             )}
             <div className="flex flex-col gap-1.5">
@@ -701,7 +713,9 @@ export default function Products(): ReactElement {
               </div>
             ) : (
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium text-muted-foreground">Cantidad en stock</label>
+                <label className="text-xs font-medium text-muted-foreground">
+                  Cantidad en stock
+                </label>
                 <Input
                   disabled={repairMode}
                   type="number"
@@ -722,7 +736,8 @@ export default function Products(): ReactElement {
             <div className="grid grid-cols-3 gap-3">
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium text-muted-foreground">
-                  Precio compra{!(Number(form.quantity) > 1 && form.totalPrice !== '') ? ' *' : ' (opcional)'}
+                  Precio compra
+                  {!(Number(form.quantity) > 1 && form.totalPrice !== '') ? ' *' : ' (opcional)'}
                 </label>
                 <Input
                   disabled={repairMode}
@@ -852,9 +867,7 @@ export default function Products(): ReactElement {
                     onChange={(e) => setSellQuantity(e.target.value)}
                     placeholder="1"
                   />
-                  <p className="text-xs text-muted-foreground">
-                    En stock: {sellTarget.quantity}
-                  </p>
+                  <p className="text-xs text-muted-foreground">En stock: {sellTarget.quantity}</p>
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-medium text-muted-foreground">
