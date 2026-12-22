@@ -8,6 +8,7 @@ import { formatDateTime, formatPhone } from '@/lib/format'
 import { toast } from '@/hooks/use-toast'
 import type { TrashContents } from '@/types'
 import { SettingsCard } from './SettingsCard'
+import { deviceLabel, joinEs } from '@/lib/notes'
 
 type TrashType = 'note' | 'client' | 'product' | 'part'
 interface TrashRow {
@@ -25,7 +26,7 @@ function toRows(t: TrashContents): TrashRow[] {
       type: 'note' as const,
       id: n.id,
       kind: 'Nota',
-      label: `${n.ticketNumber} · ${n.client.name} · ${[n.deviceType, n.brand, n.model].filter(Boolean).join(' ')}`,
+      label: `${n.ticketNumber} · ${n.client.name} · ${joinEs(n.items.map((i) => deviceLabel(i)).filter(Boolean))}`,
       deletedAt: n.deletedAt,
       deletedBy: n.deletedBy
     })),

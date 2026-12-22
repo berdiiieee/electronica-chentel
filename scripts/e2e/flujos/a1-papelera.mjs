@@ -31,13 +31,19 @@ export default async ({ js, sleep, shot, type, key, clickText }) => {
   // 2. Ver la nota y mandarla a la Papelera
   await clickText('Ver la nota')
   await sleep(1200)
-  await clickText('Eliminar')
+  // "Más" (menú de Radix: se abre con teclado) → Mandar la nota a la Papelera
+  await js(`[...document.querySelectorAll('section button')].find(b => b.textContent.includes('Más')).focus()`)
+  await key('Enter')
+  await sleep(400)
+  await clickText('Mandar la nota a la Papelera', '[role="menuitem"]')
   await sleep(500)
   await shot('a1-confirmar-papelera')
   await clickText('Mandar a la Papelera')
   await sleep(1200)
   check(
-    !(await js(`document.body.innerText.includes(${JSON.stringify(folio)})`)),
+    !(await js(
+      `(document.querySelector('ul[aria-label="Notas"]')?.innerText ?? '').includes(${JSON.stringify(folio)})`
+    )),
     'la nota ya no está en la lista'
   )
 
@@ -53,8 +59,12 @@ export default async ({ js, sleep, shot, type, key, clickText }) => {
   )
   await js(`location.hash = '#/notes'`)
   await sleep(1200)
+  await clickText('Todas', '[role="tab"]')
+  await sleep(800)
   check(
-    await js(`document.body.innerText.includes(${JSON.stringify(folio)})`),
+    await js(
+      `(document.querySelector('ul[aria-label="Notas"]')?.innerText ?? '').includes(${JSON.stringify(folio)})`
+    ),
     'la nota regresó a la lista'
   )
 }

@@ -97,6 +97,15 @@ export class AppController extends EventEmitter {
     }
   }
 
+  labelPrinter(): string | null {
+    return this.config.labelPrinter ?? null
+  }
+
+  setLabelPrinter(name: string | null): void {
+    this.config = { ...this.config, labelPrinter: name }
+    writeConfig(this.paths.configPath, this.config)
+  }
+
   state(): ConnectionState {
     return this.target?.getState() ?? { status: 'setup' }
   }

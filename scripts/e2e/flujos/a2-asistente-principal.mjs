@@ -79,9 +79,7 @@ export default async ({ js, sleep, shot, type, key, clickText, waitFor, api }) =
   const client = await api('POST', '/clients', { name: 'Cliente Prueba', phone: '0000009001' })
   const note = await api('POST', '/service-notes', {
     clientId: client.data.id,
-    deviceType: 'tele',
-    brand: 'LG',
-    defect: 'No enciende',
+    items: [{ deviceType: 'tele', brand: 'LG', defect: 'No enciende' }],
     sendWhatsApp: false
   })
   check(

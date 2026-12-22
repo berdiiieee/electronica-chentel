@@ -1,66 +1,37 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactElement,
-  type ReactNode
-} from 'react'
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Link, useBlocker, useNavigate } from 'react-router-dom'
-import {
-  ChevronDown,
-  CircleCheck,
-  CirclePlus,
-  Gamepad2,
-  Laptop,
-  MessageCircle,
-  Microwave,
-  PcCase,
-  PlugZap,
-  Smartphone,
-  Speaker,
-  Tablet,
-  Tv
-} from 'lucide-react'
+import { CircleCheck, MessageCircle, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { Autocomplete } from '@/components/common/Autocomplete'
-import { ChoiceChips, type ChoiceOption } from '@/components/common/ChoiceChips'
+import { ChoiceChips } from '@/components/common/ChoiceChips'
 import { ClientPicker, type ClientChoice } from '@/components/common/ClientPicker'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { MissingFields } from '@/components/common/MissingFields'
+import { DeviceCard } from '@/components/notes/DeviceCard'
+import {
+  emptyItem,
+  itemHasData,
+  itemMissing,
+  useDeviceResolver,
+  type DraftItem
+} from '@/components/notes/draft-item'
+import { PrintLabels } from '@/components/notes/PrintLabels'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { formatPhone, normalizeText, onlyDigits } from '@/lib/format'
+import { formatPhone, onlyDigits } from '@/lib/format'
+import { codeOf, deviceLabel } from '@/lib/notes'
 import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
 import { toast } from '@/hooks/use-toast'
 import type {
   Client,
   ClientSearchResult,
-  DeviceSuggestions,
   DeviceTypeResponse,
   ServiceNote,
   Technician
 } from '@/types'
 
-/** Botones grandes: los aparatos que más llegan al taller (valor = nombre en el catálogo). */
-const DEVICE_TILES: ChoiceOption[] = [
-  { value: 'TV / Television', label: 'TV', icon: Tv },
-  { value: 'Smartphone', label: 'Celular', icon: Smartphone },
-  { value: 'Laptop', label: 'Laptop', icon: Laptop },
-  { value: 'PC', label: 'PC', icon: PcCase },
-  { value: 'Tablet', label: 'Tablet', icon: Tablet },
-  { value: 'Consola', label: 'Consola', icon: Gamepad2 },
-  { value: 'Bocina / Altavoz', label: 'Bocina', icon: Speaker },
-  { value: 'Microondas', label: 'Microondas', icon: Microwave },
-  { value: 'Cargador / Fuente', label: 'Cargador / Fuente', icon: PlugZap }
-]
-const OTHER_TILE = '__otro__'
-
-const QUICK_CHIPS = 8
+const MAX_ITEMS = 10
+const LETTERS = 'ABCDEFGHIJ'
 
 const DEFAULT_NOTE_CHIPS = ['Con cargador', 'Sin cargador', 'Con control', 'Con cable de corriente']
 
@@ -78,22 +49,10 @@ export default function NoteForm(): ReactElement {
   const [deviceTypes, setDeviceTypes] = useState<DeviceTypeResponse[]>([])
   const [technicians, setTechnicians] = useState<Technician[]>([])
   const [noteChips, setNoteChips] = useState<string[]>(DEFAULT_NOTE_CHIPS)
-  // Sugerencias guardadas junto con el aparato al que pertenecen
-  const [suggestionsFor, setSuggestionsFor] = useState<{
-    key: string
-    data: DeviceSuggestions
-  } | null>(null)
 
   // Datos de la nota
   const [client, setClient] = useState<ClientChoice | null>(null)
-  const [deviceType, setDeviceType] = useState('')
-  const [brand, setBrand] = useState('')
-  const [defect, setDefect] = useState('')
-  const [moreOpen, setMoreOpen] = useState(false)
-  const [model, setModel] = useState('')
-  const [serialNumber, setSerialNumber] = useState('')
-  const [estimatedCost, setEstimatedCost] = useState('')
-  const [notes, setNotes] = useState('')
+  const [items, setItems] = useState<DraftItem[]>(() => [emptyItem()])
   const [receivedById, setReceivedById] = useState<string | null>(null)
   const [sendWhatsApp, setSendWhatsApp] = useState(true)
 
@@ -102,10 +61,11 @@ export default function NoteForm(): ReactElement {
   const [created, setCreated] = useState<CreatedNote | null>(null)
 
   const clientSearchRef = useRef<HTMLInputElement>(null)
-  const deviceInputRef = useRef<HTMLInputElement>(null)
-  const brandInputRef = useRef<HTMLInputElement>(null)
-  const defectInputRef = useRef<HTMLInputElement>(null)
+  const firstDeviceRef = useRef<HTMLInputElement>(null)
+  const newDeviceRef = useRef<HTMLInputElement>(null)
   const saveButtonRef = useRef<HTMLButtonElement>(null)
+  const resolveDevice = useDeviceResolver(deviceTypes)
+  const multi = items.length > 1
 
   /* ---------------- carga inicial ---------------- */
 
@@ -135,81 +95,31 @@ export default function NoteForm(): ReactElement {
     clientSearchRef.current?.focus()
   }, [])
 
-  /* ---------------- aparato (con sinónimos) ---------------- */
+  /* ---------------- aparatos ---------------- */
 
-  /** Nombre oficial si lo escrito coincide con un aparato o con uno de sus sinónimos. */
-  const resolveDevice = useCallback(
-    (text: string): string | null => {
-      const q = normalizeText(text)
-      if (!q) return null
-      const found = deviceTypes.find(
-        (d) => normalizeText(d.name) === q || d.synonyms.some((s) => normalizeText(s.name) === q)
-      )
-      return found?.name ?? null
-    },
-    [deviceTypes]
-  )
-
-  const officialDevice = resolveDevice(deviceType)
-  const deviceKey = officialDevice ?? deviceType.trim()
-  const tileValue = DEVICE_TILES.some((t) => t.value === officialDevice) ? officialDevice : null
-
-  const deviceNames = useMemo(() => deviceTypes.map((d) => d.name), [deviceTypes])
-  const deviceFilter = useCallback(
-    (item: string, q: string): boolean => {
-      if (normalizeText(item).includes(q)) return true
-      const type = deviceTypes.find((d) => d.name === item)
-      return !!type?.synonyms.some((s) => normalizeText(s.name).includes(q))
-    },
-    [deviceTypes]
-  )
-
-  // Marcas y fallas más usadas para el aparato elegido
-  useEffect(() => {
-    if (!deviceKey) return
-    const timer = setTimeout(() => {
-      api<DeviceSuggestions>(`/device-types/${encodeURIComponent(deviceKey)}/suggestions`)
-        .then((data) => setSuggestionsFor({ key: deviceKey, data }))
-        .catch(() => undefined)
-    }, 200)
-    return () => clearTimeout(timer)
-  }, [deviceKey])
-  const suggestions = deviceKey && suggestionsFor?.key === deviceKey ? suggestionsFor.data : null
-
-  function changeDevice(text: string): void {
-    const before = resolveDevice(deviceType) ?? deviceType.trim()
-    const after = resolveDevice(text) ?? text.trim()
-    if (normalizeText(before) !== normalizeText(after)) {
-      setBrand('')
-      setDefect('')
-    }
-    setDeviceType(text)
+  function updateItem(key: string, patch: Partial<DraftItem>): void {
+    setItems((list) => list.map((it) => (it.key === key ? { ...it, ...patch } : it)))
   }
 
-  function pickDeviceTile(value: string): void {
-    if (value === OTHER_TILE) {
-      changeDevice('')
-      deviceInputRef.current?.focus()
-      return
-    }
-    changeDevice(value)
-    // Siguiente paso: la marca
-    setTimeout(() => brandInputRef.current?.focus(), 0)
+  function addItem(): void {
+    if (items.length >= MAX_ITEMS) return
+    // Los que ya están completos se ven en una línea para que no estorben
+    setItems((list) => [
+      ...list.map((it) => (itemMissing(it).length === 0 ? { ...it, collapsed: true } : it)),
+      emptyItem()
+    ])
+    setTimeout(() => {
+      newDeviceRef.current?.focus()
+      newDeviceRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }, 50)
   }
 
-  /* ---------------- notas rápidas ---------------- */
-
-  const noteParts = notes
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean)
-
-  function toggleNoteChip(chip: string): void {
-    const has = noteParts.some((p) => normalizeText(p) === normalizeText(chip))
-    const next = has
-      ? noteParts.filter((p) => normalizeText(p) !== normalizeText(chip))
-      : [...noteParts, chip]
-    setNotes(next.join(', '))
+  function removeItem(key: string): void {
+    setItems((list) => {
+      const next = list.filter((it) => it.key !== key)
+      // Con uno solo vuelve a verse como siempre
+      return next.length === 1 ? [{ ...next[0], collapsed: false }] : next
+    })
   }
 
   /* ---------------- validación ---------------- */
@@ -227,21 +137,16 @@ export default function NoteForm(): ReactElement {
   if (phoneTaken) missing.push('un teléfono que no sea de otro cliente')
   else if (!clientReady)
     missing.push(client?.kind === 'new' ? 'nombre y teléfono del cliente' : 'cliente')
-  if (!deviceType.trim()) missing.push('aparato')
-  if (!brand.trim()) missing.push('marca')
-  if (!defect.trim()) missing.push('falla')
+  items.forEach((it, i) => {
+    const m = itemMissing(it)
+    if (m.length === 0) return
+    if (multi) missing.push(`aparato ${LETTERS[i]}: ${m.join(', ')}`)
+    else missing.push(...m)
+  })
   if (needsTechnician && !receivedById) missing.push('quién recibió')
   const canSubmit = missing.length === 0 && !submitting
 
-  const hasData =
-    !!client ||
-    !!deviceType.trim() ||
-    !!brand.trim() ||
-    !!defect.trim() ||
-    !!model.trim() ||
-    !!serialNumber.trim() ||
-    !!notes.trim() ||
-    !!estimatedCost.trim()
+  const hasData = !!client || items.some(itemHasData)
 
   /* ---------------- guardar ---------------- */
 
@@ -296,13 +201,15 @@ export default function NoteForm(): ReactElement {
         method: 'POST',
         body: JSON.stringify({
           clientId,
-          deviceType: deviceType.trim(),
-          brand: brand.trim(),
-          model: model.trim() || undefined,
-          serialNumber: serialNumber.trim() || undefined,
-          defect: defect.trim(),
-          notes: notes.trim() || undefined,
-          estimatedCost: estimatedCost.trim() !== '' ? Number(estimatedCost) : undefined,
+          items: items.map((it) => ({
+            deviceType: resolveDevice(it.deviceType) ?? it.deviceType.trim(),
+            brand: it.brand.trim(),
+            model: it.model.trim() || undefined,
+            serialNumber: it.serialNumber.trim() || undefined,
+            defect: it.defect.trim(),
+            notes: it.notes.trim() || undefined,
+            estimatedCost: it.estimatedCost.trim() !== '' ? Number(it.estimatedCost) : undefined
+          })),
           receivedById: receivedById ?? undefined,
           sendWhatsApp
         })
@@ -335,14 +242,7 @@ export default function NoteForm(): ReactElement {
 
   function resetForm(): void {
     setClient(null)
-    setDeviceType('')
-    setBrand('')
-    setDefect('')
-    setMoreOpen(false)
-    setModel('')
-    setSerialNumber('')
-    setEstimatedCost('')
-    setNotes('')
+    setItems([emptyItem()])
     setSendWhatsApp(true)
     setError('')
     setCreated(null)
@@ -368,8 +268,8 @@ export default function NoteForm(): ReactElement {
     )
   }
 
-  const brandChips = (suggestions?.brands ?? []).slice(0, QUICK_CHIPS)
-  const defectChips = (suggestions?.defects ?? []).slice(0, QUICK_CHIPS)
+  const firstNumber = 2
+  const receivedNumber = multi ? 3 : 4
 
   return (
     <div className="flex w-full flex-1 flex-col">
@@ -380,191 +280,64 @@ export default function NoteForm(): ReactElement {
             value={client}
             onChange={setClient}
             searchRef={clientSearchRef}
-            onDone={() => setTimeout(() => deviceInputRef.current?.focus(), 0)}
+            onDone={() => setTimeout(() => firstDeviceRef.current?.focus(), 0)}
           />
         </Section>
 
-        {/* 2. Equipo */}
-        <Section number={2} title="Equipo" done={!!deviceType.trim() && !!brand.trim()}>
-          <div className="flex flex-col gap-5">
-            <div className="flex flex-col gap-2.5">
-              <Label>¿Qué aparato es? *</Label>
-              <ChoiceChips
-                variant="tile"
-                label="Tipo de aparato"
-                options={[...DEVICE_TILES, { value: OTHER_TILE, label: 'Otro…', icon: CirclePlus }]}
-                value={tileValue}
-                onChange={pickDeviceTile}
-              />
-              <Autocomplete
-                aria-label="Tipo de aparato"
-                inputRef={deviceInputRef}
-                value={deviceType}
-                onChange={changeDevice}
-                suggestions={deviceNames}
-                filter={deviceFilter}
-                placeholder="…o escribe el aparato (ej. tele, cel, freidora)"
-                onEnter={(value) => {
-                  const official = resolveDevice(value)
-                  if (official) setDeviceType(official)
-                  brandInputRef.current?.focus()
-                }}
-                newHint={(v) => {
-                  const official = resolveDevice(v)
-                  return official
-                    ? `Se guardará como “${official}”`
-                    : `“${v}” se agregará como aparato nuevo`
-                }}
-              />
-            </div>
-
-            <div className="flex flex-col gap-2.5">
-              <Label htmlFor="brand-input">Marca *</Label>
-              {brandChips.length > 0 && (
-                <ChoiceChips
-                  label="Marcas más usadas"
-                  options={brandChips.map((b) => ({ value: b, label: b }))}
-                  value={brand}
-                  onChange={(v) => {
-                    setBrand(v)
-                    setTimeout(() => defectInputRef.current?.focus(), 0)
-                  }}
-                />
-              )}
-              <Autocomplete
-                id="brand-input"
-                inputRef={brandInputRef}
-                value={brand}
-                onChange={setBrand}
-                suggestions={suggestions?.brands ?? []}
-                placeholder={brandChips.length > 0 ? '…o escribe la marca' : 'Escribe la marca'}
-                onEnter={() => defectInputRef.current?.focus()}
-                newHint={(v) => `“${v}” se agregará como marca nueva`}
-              />
-            </div>
-          </div>
-        </Section>
-
-        {/* 3. Falla */}
-        <Section number={3} title="Falla" done={!!defect.trim()}>
-          <div className="flex flex-col gap-2.5">
-            <Label htmlFor="defect-input">¿Qué falla tiene? *</Label>
-            {defectChips.length > 0 && (
-              <ChoiceChips
-                label="Fallas más comunes"
-                options={defectChips.map((d) => ({ value: d, label: d }))}
-                value={defect}
-                onChange={(v) => {
-                  setDefect(v)
-                  setTimeout(() => saveButtonRef.current?.focus(), 0)
-                }}
-              />
-            )}
-            <Autocomplete
-              id="defect-input"
-              inputRef={defectInputRef}
-              value={defect}
-              onChange={setDefect}
-              suggestions={suggestions?.defects ?? []}
-              placeholder={defectChips.length > 0 ? '…o describe la falla' : 'Describe la falla'}
-              onEnter={() => saveButtonRef.current?.focus()}
-              newHint={(v) => `“${v}” se agregará como falla nueva`}
-            />
-          </div>
-        </Section>
-
-        {/* 4. Más datos (opcional) */}
-        <section className="rounded-2xl border border-border bg-card">
-          <button
-            type="button"
-            aria-expanded={moreOpen}
-            onClick={() => setMoreOpen((o) => !o)}
-            className="flex w-full cursor-pointer items-center gap-3 px-6 py-4 text-left"
-          >
-            <span className="text-lg font-bold text-foreground">Más datos</span>
-            <span className="text-base text-muted-foreground">
-              Modelo, serie, costo de revisión y notas (opcional)
-            </span>
-            <ChevronDown
+        {/* 2. Aparatos: con uno solo se ve como siempre (Equipo, Falla, Más datos) */}
+        {multi && (
+          <h2 className="-mb-2 flex items-center gap-3 px-1 text-lg font-bold text-foreground">
+            <span
               className={cn(
-                'ml-auto size-6 text-muted-foreground transition-transform',
-                moreOpen && 'rotate-180'
+                'flex size-8 items-center justify-center rounded-full text-base font-bold',
+                items.every((it) => itemMissing(it).length === 0)
+                  ? 'bg-success text-white'
+                  : 'bg-secondary text-foreground'
               )}
               aria-hidden
-            />
+            >
+              {items.every((it) => itemMissing(it).length === 0) ? '✓' : firstNumber}
+            </span>
+            {items.length} aparatos en esta nota
+          </h2>
+        )}
+        {items.map((it, i) => (
+          <DeviceCard
+            key={it.key}
+            item={it}
+            letter={multi ? LETTERS[i] : null}
+            deviceTypes={deviceTypes}
+            noteChips={noteChips}
+            firstNumber={firstNumber}
+            onChange={(patch) => updateItem(it.key, patch)}
+            onRemove={multi ? () => removeItem(it.key) : undefined}
+            onDefectDone={() => saveButtonRef.current?.focus()}
+            onDeviceInput={(el) => {
+              if (i === 0) firstDeviceRef.current = el
+              if (i === items.length - 1) newDeviceRef.current = el
+            }}
+          />
+        ))}
+        {items.length < MAX_ITEMS && (
+          <button
+            type="button"
+            onClick={addItem}
+            className="flex h-16 cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-input bg-card text-lg font-bold text-foreground transition-colors hover:border-primary hover:bg-primary-soft hover:text-primary"
+          >
+            <Plus className="size-6" aria-hidden />
+            Agregar otro aparato
+            <span className="text-base font-medium text-muted-foreground">
+              (si el cliente deja más de uno)
+            </span>
           </button>
-          {moreOpen && (
-            <div className="flex flex-col gap-5 border-t border-border px-6 py-5">
-              <div className="grid grid-cols-3 gap-5">
-                <Field label="Modelo" htmlFor="model">
-                  <Input
-                    id="model"
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    placeholder="Ej. UN50TU7000"
-                  />
-                </Field>
-                <Field label="Número de serie" htmlFor="serial">
-                  <Input
-                    id="serial"
-                    value={serialNumber}
-                    onChange={(e) => setSerialNumber(e.target.value)}
-                  />
-                </Field>
-                <Field label="Costo de revisión" htmlFor="cost">
-                  <div className="relative">
-                    <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-base text-muted-foreground">
-                      $
-                    </span>
-                    <Input
-                      id="cost"
-                      type="number"
-                      min="0"
-                      step="1"
-                      className="pl-7"
-                      value={estimatedCost}
-                      onChange={(e) => setEstimatedCost(e.target.value)}
-                      placeholder="0"
-                    />
-                  </div>
-                </Field>
-              </div>
-              <div className="flex flex-col gap-2.5">
-                <Label htmlFor="notes">Notas</Label>
-                <div className="flex flex-wrap gap-2">
-                  {noteChips.map((chip) => {
-                    const active = noteParts.some((p) => normalizeText(p) === normalizeText(chip))
-                    return (
-                      <button
-                        key={chip}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => toggleNoteChip(chip)}
-                        className={cn(
-                          'inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border-2 px-4 text-base font-semibold transition-colors',
-                          active
-                            ? 'border-primary bg-primary-soft text-primary'
-                            : 'border-border bg-card text-foreground hover:bg-accent'
-                        )}
-                      >
-                        {active ? '✓' : '+'} {chip}
-                      </button>
-                    )
-                  })}
-                </div>
-                <Input
-                  id="notes"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Lo que dejó con el equipo, golpes, lo que dijo el cliente…"
-                />
-              </div>
-            </div>
-          )}
-        </section>
+        )}
 
         {/* 5. Quién recibió */}
-        <Section number={4} title="¿Quién recibió?" done={!needsTechnician || !!receivedById}>
+        <Section
+          number={receivedNumber}
+          title="¿Quién recibió?"
+          done={!needsTechnician || !!receivedById}
+        >
           {technicians.length > 0 ? (
             <ChoiceChips
               label="Técnico que recibió"
@@ -674,19 +447,6 @@ function Section({
   )
 }
 
-function Field({
-  label,
-  htmlFor,
-  children
-}: Readonly<{ label: string; htmlFor: string; children: ReactNode }>): ReactElement {
-  return (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor={htmlFor}>{label}</Label>
-      {children}
-    </div>
-  )
-}
-
 /* ------------------------------------------------------------------ */
 
 function NoteCreated({
@@ -695,11 +455,11 @@ function NoteCreated({
   onView
 }: Readonly<{ created: CreatedNote; onNew: () => void; onView: () => void }>): ReactElement {
   const { note, clientName, clientPhone, sendWhatsApp } = created
-  const device = [note.deviceType, note.brand, note.model].filter(Boolean).join(' ')
+  const count = note.items.length
   return (
     <div className="flex flex-1 items-center justify-center p-8">
-      <div className="flex w-full max-w-xl flex-col items-center gap-6 rounded-2xl border border-border bg-card px-10 py-10 text-center shadow-sm">
-        <CircleCheck className="size-16 text-success" aria-hidden />
+      <div className="flex w-full max-w-xl flex-col items-center gap-6 rounded-2xl border border-border bg-card px-10 py-9 text-center shadow-sm">
+        <CircleCheck className="size-14 text-success" aria-hidden />
         <div>
           <p className="text-xl font-semibold text-foreground">Nota guardada</p>
           <p className="mt-1 text-base text-muted-foreground">Número de ticket</p>
@@ -709,27 +469,44 @@ function NoteCreated({
         </div>
         <div className="w-full rounded-xl bg-secondary px-5 py-4 text-left text-lg">
           <p className="font-semibold text-foreground">{clientName}</p>
-          <p className="text-foreground">{device}</p>
-          <p className="text-muted-foreground">Falla: {note.defect}</p>
+          {note.items.map((it) => (
+            <div key={it.id} className="mt-1 flex gap-3">
+              {count > 1 && (
+                <span className="shrink-0 font-mono font-bold text-foreground">
+                  {codeOf(note, it)}
+                </span>
+              )}
+              <span className="min-w-0">
+                <span className="text-foreground">{deviceLabel(it)}</span>
+                <span className="text-muted-foreground"> · Falla: {it.defect}</span>
+              </span>
+            </div>
+          ))}
         </div>
+        <PrintLabels
+          noteId={note.id}
+          itemIds={null}
+          count={count}
+          primary
+          autoFocus
+          className="w-full"
+        />
         <p className="flex items-center gap-2 text-base text-muted-foreground">
           <MessageCircle className="size-5" aria-hidden />
           {sendWhatsApp && clientPhone
-            ? `Enviando aviso de recibido por WhatsApp a ${formatPhone(clientPhone)}…`
+            ? `Aviso de recibido en camino por WhatsApp a ${formatPhone(clientPhone)}.`
             : 'No se mandó aviso por WhatsApp.'}
         </p>
-        <div className="flex w-full flex-col gap-3">
-          <Button size="lg" onClick={onNew} autoFocus>
-            Hacer otra nota
+        <div className="grid w-full grid-cols-3 gap-3">
+          <Button variant="outline" size="lg" onClick={onNew}>
+            Nueva nota
           </Button>
-          <div className="grid grid-cols-2 gap-3">
-            <Button variant="outline" size="lg" onClick={onView}>
-              Ver la nota
-            </Button>
-            <Button variant="outline" size="lg" asChild>
-              <Link to="/notes">Ir a la lista</Link>
-            </Button>
-          </div>
+          <Button variant="outline" size="lg" onClick={onView}>
+            Ver la nota
+          </Button>
+          <Button variant="outline" size="lg" asChild>
+            <Link to="/notes">Ir a la lista</Link>
+          </Button>
         </div>
       </div>
     </div>

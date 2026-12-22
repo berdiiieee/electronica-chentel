@@ -22,6 +22,8 @@ export interface AppConfig {
   principal?: PrincipalLink
   /** PC secundaria: su copia diaria del respaldo de la principal */
   secondaryCopy?: { lastAt: string; file: string }
+  /** Impresora de etiquetas de esta PC (la DYMO). Sin elegir, se abre el diálogo del sistema. */
+  labelPrinter?: string | null
 }
 
 export function readConfig(configPath: string): AppConfig {

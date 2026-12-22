@@ -224,7 +224,7 @@ describe('varios aparatos en una nota', () => {
 
   it('entregar uno de dos: la nota sigue en taller; al entregar el otro pasa a Entregados', async () => {
     const n = await newNote({ items: two })
-    const [a, b] = n.items
+    const [a] = n.items
     const ready = await t.req<Note>('POST', `/api/service-notes/${n.id}/items/${a.id}/ready`, {
       workNotes: 'Cambio de batería',
       finalCost: 900
@@ -325,11 +325,12 @@ describe('varios aparatos en una nota', () => {
     })
     expect(notDelivered.status).toBe(400)
 
-    const w = await t.req<Note & { originalNoteId: string; items: { notes: string; rework: boolean }[] }>(
-      'POST',
-      `/api/service-notes/${n.id}/warranty`,
-      { itemId: n.items[1].id, defect: 'Volvió a fallar' }
-    )
+    const w = await t.req<
+      Note & { originalNoteId: string; items: { notes: string; rework: boolean }[] }
+    >('POST', `/api/service-notes/${n.id}/warranty`, {
+      itemId: n.items[1].id,
+      defect: 'Volvió a fallar'
+    })
     expect(w.status).toBe(201)
     expect(w.data.originalNoteId).toBe(n.id)
     expect(w.data.items[0].rework).toBe(true)
@@ -388,7 +389,12 @@ describe('varios aparatos en una nota', () => {
 
 describe('versión', () => {
   it('/health dice la versión y el esquema', async () => {
-    const r = await t.req<{ version: string; schema: string }>('GET', '/api/health', undefined, null)
+    const r = await t.req<{ version: string; schema: string }>(
+      'GET',
+      '/api/health',
+      undefined,
+      null
+    )
     expect(r.data.version).toBeTruthy()
     expect(r.data.schema).toBeTruthy()
   })

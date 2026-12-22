@@ -99,6 +99,27 @@ const chentel = {
   saveRecoveryPdf: (code: string, businessName: string): Promise<{ ok: boolean; path?: string }> =>
     ipcRenderer.invoke('chentel:save-recovery-pdf', code, businessName),
 
+  /** Etiquetas DYMO de los aparatos de una nota (itemIds null = todos) */
+  printDeviceLabels: (
+    noteId: string,
+    itemIds: string[] | null,
+    copies: number
+  ): Promise<{ ok: boolean; error?: string; cancelled?: boolean }> =>
+    ipcRenderer.invoke('chentel:print-device-labels', noteId, itemIds, copies),
+  saveDeviceLabelsPdf: (
+    noteId: string,
+    itemIds: string[] | null,
+    copies: number
+  ): Promise<{ ok: boolean; path?: string; error?: string }> =>
+    ipcRenderer.invoke('chentel:save-device-labels-pdf', noteId, itemIds, copies),
+  listPrinters: (): Promise<{ name: string; displayName: string }[]> =>
+    ipcRenderer.invoke('chentel:list-printers'),
+  getLabelPrinter: (): Promise<string | null> => ipcRenderer.invoke('chentel:get-label-printer'),
+  setLabelPrinter: (name: string | null): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('chentel:set-label-printer', name),
+  printTestLabel: (): Promise<{ ok: boolean; error?: string; cancelled?: boolean }> =>
+    ipcRenderer.invoke('chentel:print-test-label'),
+
   chooseFolder: (defaultPath?: string): Promise<string | null> =>
     ipcRenderer.invoke('chentel:choose-folder', defaultPath),
   openFolder: (folder: string): Promise<boolean> =>

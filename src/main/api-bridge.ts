@@ -6,6 +6,13 @@ import type { BridgeRequest } from './targets/types'
 import { PairError } from './pairing'
 import { printRecoveryLabel, saveRecoveryPdf } from './recovery-label'
 import {
+  labelsForNote,
+  printLabels,
+  saveLabelsPdf,
+  SAMPLE_LABEL,
+  type DeviceLabel
+} from './device-label'
+import {
   generateRecoveryCode,
   normalizeRecoveryCode,
   formatRecoveryCode
@@ -104,6 +111,88 @@ export function registerApiBridge(controller: AppController): void {
     }
   })
 
+  /* ------------------------ etiquetas de aparatos ------------------------ */
+
+  /** Datos para las etiquetas: se piden al servidor por el mismo camino que la pantalla. */
+  async function noteLabels(
+    noteId: string,
+    itemIds: unknown,
+    copies: unknown
+  ): Promise<{ labels: DeviceLabel[]; businessName: string; ticket: string }> {
+    const id = String(noteId ?? '')
+    if (!/^[\w-]+$/.test(id)) throw new Error('Nota inválida')
+    const [note, settings] = await Promise.all([
+      controller.request({ method: 'GET', path: `/service-notes/${id}` }),
+      controller.request({ method: 'GET', path: '/settings' })
+    ])
+    if (!note.ok) {
+      const err = (note.data as { error?: string } | null)?.error
+      throw new Error(err ?? 'No se pudo leer la nota')
+    }
+    const ids = Array.isArray(itemIds) ? itemIds.map(String) : null
+    const data = note.data as Parameters<typeof labelsForNote>[0]
+    const businessName =
+      (settings.ok && (settings.data as { businessName?: string })?.businessName) ||
+      'Electrónica Chentel'
+    return {
+      labels: labelsForNote(data, ids, Number(copies) || 1),
+      businessName,
+      ticket: data.ticketNumber
+    }
+  }
+
+  ipcMain.handle(
+    'chentel:print-device-labels',
+    async (_e, noteId: string, itemIds?: string[] | null, copies?: number) => {
+      try {
+        const { labels, businessName } = await noteLabels(noteId, itemIds, copies)
+        return await printLabels(labels, businessName, controller.labelPrinter())
+      } catch (err) {
+        log.error('[etiqueta] aparato:', err)
+        return { ok: false, error: errorMessage(err, 'No se pudo imprimir la etiqueta.') }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'chentel:save-device-labels-pdf',
+    async (_e, noteId: string, itemIds?: string[] | null, copies?: number) => {
+      try {
+        const { labels, businessName, ticket } = await noteLabels(noteId, itemIds, copies)
+        return await saveLabelsPdf(
+          labels,
+          businessName,
+          `Etiquetas ${ticket}`,
+          e2eDialogAnswer('SAVE')
+        )
+      } catch (err) {
+        log.error('[etiqueta] PDF:', err)
+        return { ok: false, error: errorMessage(err, 'No se pudo guardar el PDF.') }
+      }
+    }
+  )
+
+  ipcMain.handle('chentel:list-printers', async (e) => {
+    try {
+      const list = await e.sender.getPrintersAsync()
+      return list.map((p) => ({ name: p.name, displayName: p.displayName || p.name }))
+    } catch (err) {
+      log.warn('[etiqueta] No se pudo leer la lista de impresoras:', err)
+      return []
+    }
+  })
+  ipcMain.handle('chentel:get-label-printer', () => controller.labelPrinter())
+  ipcMain.handle('chentel:set-label-printer', (_e, name: string | null) => {
+    controller.setLabelPrinter(name ? String(name).slice(0, 200) : null)
+    return { ok: true }
+  })
+  ipcMain.handle('chentel:print-test-label', async () => {
+    const res = await controller.request({ method: 'GET', path: '/settings' })
+    const businessName =
+      (res.ok && (res.data as { businessName?: string })?.businessName) || 'Electrónica Chentel'
+    return printLabels([SAMPLE_LABEL], businessName, controller.labelPrinter())
+  })
+
   /* ----------------------------- respaldos ----------------------------- */
 
   ipcMain.handle('chentel:choose-folder', async (e, defaultPath?: string) => {
@@ -190,7 +279,7 @@ export function registerApiBridge(controller: AppController): void {
  * Solo en las pruebas automáticas (nunca en la app instalada): la ventana de
  * "Elegir archivo/carpeta" del sistema no se puede manejar desde la prueba.
  */
-function e2eDialogAnswer(kind: 'FILE' | 'FOLDER'): string | null {
+function e2eDialogAnswer(kind: 'FILE' | 'FOLDER' | 'SAVE'): string | null {
   if (process.env.CHENTEL_E2E !== '1' || app.isPackaged) return null
   return process.env[`CHENTEL_E2E_PICK_${kind}`] || null
 }

@@ -19,10 +19,8 @@ export interface ClientSearchResult extends Omit<Client, 'serviceNotes'> {
   serviceNotes: {
     id: string
     ticketNumber: string
-    deviceType: string | null
-    brand: string
-    model: string | null
     date: string
+    items: { letter: string; deviceType: string | null; brand: string; model: string | null }[]
   }[]
 }
 
@@ -43,16 +41,16 @@ export interface DeviceSuggestions {
 export interface ServiceNoteSummary {
   id: string
   ticketNumber: string
-  defect: string
   status: string
   createdAt: string
-  client: { id: string; name: string }
 }
 
-export interface ServiceNote {
+/** Un aparato de la nota (ID-1012-A). Con un solo aparato la letra no se muestra. */
+export interface NoteItem {
   id: string
-  ticketNumber: string
-  date: string
+  noteId: string
+  letter: string
+  position: number
   deviceType: string | null
   brand: string
   model: string | null
@@ -61,24 +59,64 @@ export interface ServiceNote {
   notes: string | null
   estimatedCost: number | null
   finalCost: number | null
-  workDone: string | null
+  /** pending | completed | delivered | unrepairable | cancelled */
   status: string
   rework: boolean
-  deliveredAt: string | null
+  workDone: string | null
   notifiedAt: string | null
+  /** Cuándo se le regresó al cliente (también los que no tienen arreglo) */
+  deliveredAt: string | null
+  repairedById: string | null
+  originalItemId: string | null
+  createdAt: string
+  updatedAt: string
+  repairedBy?: { id: string; name: string } | null
+  warranty: Warranty | null
+  originalItem?: {
+    id: string
+    letter: string
+    note: { id: string; ticketNumber: string; _count: { items: number } }
+  } | null
+  warrantyItems?: {
+    id: string
+    letter: string
+    status: string
+    defect: string
+    note: { id: string; ticketNumber: string; createdAt: string }
+  }[]
+}
+
+export interface ServiceNote {
+  id: string
+  ticketNumber: string
+  date: string
+  /** Resumen de sus aparatos: pending | completed | delivered | cancelled */
+  status: string
+  deliveredAt: string | null
   createdAt: string
   updatedAt: string
   clientId: string
   originalNoteId: string | null
   receivedById: string | null
-  repairedById: string | null
   receivedBy?: { id: string; name: string } | null
-  repairedBy?: { id: string; name: string } | null
-  client?: { id: string; name: string; phone: string | null; phoneCountry?: 'mx' | 'us' }
+  client?: {
+    id: string
+    name: string
+    phone: string | null
+    phoneCountry?: 'mx' | 'us'
+    email?: string | null
+    address?: string | null
+    notes?: string | null
+  }
+  items: NoteItem[]
   originalNote?: ServiceNoteSummary | null
   warrantyNotes?: ServiceNoteSummary[]
-  warranty: Warranty | null
   whatsappMessages?: WhatsAppMessage[]
+}
+
+export interface NotePage {
+  notes: ServiceNote[]
+  nextCursor: string | null
 }
 
 export interface Warranty {
@@ -86,7 +124,7 @@ export interface Warranty {
   startDate: string
   endDate: string
   isActive: boolean
-  serviceNoteId: string
+  noteItemId: string
 }
 
 export interface WhatsAppMessage {
@@ -119,10 +157,13 @@ export interface TrashContents {
   notes: {
     id: string
     ticketNumber: string
-    deviceType: string | null
-    brand: string
-    model: string | null
-    defect: string
+    items: {
+      letter: string
+      deviceType: string | null
+      brand: string
+      model: string | null
+      defect: string
+    }[]
     deletedAt: string
     deletedBy: string | null
     client: { name: string }

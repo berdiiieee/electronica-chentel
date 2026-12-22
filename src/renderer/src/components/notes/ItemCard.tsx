@@ -1,0 +1,446 @@
+import { useState, type ReactElement, type ReactNode } from 'react'
+import {
+  Ban,
+  CircleCheckBig,
+  CircleX,
+  MoreHorizontal,
+  PackageCheck,
+  Pencil,
+  Printer,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  Undo2
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
+import { ChoiceChips } from '@/components/common/ChoiceChips'
+import { StatusBadge } from '@/components/common/StatusBadge'
+import { cn } from '@/lib/utils'
+import { formatDate, formatMoney } from '@/lib/format'
+import { deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
+import type { NoteItem, Technician } from '@/types'
+import { TEXTAREA_CLASS } from './styles'
+
+export type ItemAction =
+  | 'ready'
+  | 'deliver'
+  | 'unrepairable'
+  | 'cancel'
+  | 'back-to-shop'
+  | 'labels'
+  | 'warranty'
+  | 'remove'
+
+export interface ItemEdit {
+  deviceType: string
+  brand: string
+  model: string
+  serialNumber: string
+  defect: string
+  notes: string
+  estimatedCost: string
+  finalCost: string
+  workDone: string
+  repairedById: string | null
+}
+
+const MENU_ITEM = 'gap-3 px-3 py-2.5 text-base [&_svg:not([class*=size-])]:size-5'
+
+interface ItemCardProps {
+  item: NoteItem
+  /** ID-1012 o ID-1012-A */
+  code: string
+  /** Muestra la letra y "Quitar" (la nota tiene varios aparatos) */
+  multi: boolean
+  technicians: Technician[]
+  busy: boolean
+  onAction: (action: ItemAction) => void
+  onSave: (patch: Partial<ItemEdit>) => Promise<boolean>
+  /** Avisa si se está editando (para no recargar encima de lo que se escribe) */
+  onEditingChange: (editing: boolean) => void
+}
+
+/**
+ * Un aparato de la nota: datos, avance (Recibido → Listo → Entregado), un
+ * botón grande con el siguiente paso y el menú "Más" con todo lo demás.
+ */
+export function ItemCard({
+  item,
+  code,
+  multi,
+  technicians,
+  busy,
+  onAction,
+  onSave,
+  onEditingChange
+}: Readonly<ItemCardProps>): ReactElement {
+  const [edit, setEdit] = useState<ItemEdit | null>(null)
+  const [saving, setSaving] = useState(false)
+  // Hora de referencia para la garantía (se calcula una vez por tarjeta)
+  const [now] = useState(() => Date.now())
+  const closed = isItemClosed(item)
+  const waiting = isItemWaitingPickup(item)
+  const warrantyActive =
+    !!item.warranty?.isActive && new Date(item.warranty.endDate).getTime() > now
+
+  function startEdit(): void {
+    setEdit({
+      deviceType: item.deviceType ?? '',
+      brand: item.brand,
+      model: item.model ?? '',
+      serialNumber: item.serialNumber ?? '',
+      defect: item.defect,
+      notes: item.notes ?? '',
+      estimatedCost: item.estimatedCost?.toString() ?? '',
+      finalCost: item.finalCost?.toString() ?? '',
+      workDone: item.workDone ?? '',
+      repairedById: item.repairedById
+    })
+    onEditingChange(true)
+  }
+
+  function stopEdit(): void {
+    setEdit(null)
+    onEditingChange(false)
+  }
+
+  async function save(): Promise<void> {
+    if (!edit) return
+    const original: ItemEdit = {
+      deviceType: item.deviceType ?? '',
+      brand: item.brand,
+      model: item.model ?? '',
+      serialNumber: item.serialNumber ?? '',
+      defect: item.defect,
+      notes: item.notes ?? '',
+      estimatedCost: item.estimatedCost?.toString() ?? '',
+      finalCost: item.finalCost?.toString() ?? '',
+      workDone: item.workDone ?? '',
+      repairedById: item.repairedById
+    }
+    // Solo se manda lo que cambió
+    const patch = Object.fromEntries(
+      (Object.keys(edit) as (keyof ItemEdit)[])
+        .filter((k) => edit[k] !== original[k])
+        .map((k) => [k, edit[k]])
+    ) as Partial<ItemEdit>
+    if (Object.keys(patch).length === 0) return stopEdit()
+    setSaving(true)
+    const ok = await onSave(patch)
+    setSaving(false)
+    if (ok) stopEdit()
+  }
+
+  const next = nextStep(item)
+
+  return (
+    <article
+      aria-label={`Aparato ${code}`}
+      className="shrink-0 overflow-hidden rounded-2xl border border-border bg-card"
+    >
+      {/* Encabezado: código, aparato y estado */}
+      <header className="flex items-start gap-4 border-b border-border px-6 py-4">
+        {multi && (
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-foreground text-xl font-extrabold text-background">
+            {item.letter}
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="font-mono text-base font-bold text-muted-foreground">{code}</p>
+          <h2 className="text-xl font-bold text-foreground">{deviceLabel(item) || 'Aparato'}</h2>
+          <p className="text-lg text-foreground">
+            <span className="text-muted-foreground">Falla:</span> {item.defect}
+          </p>
+        </div>
+        <div className="flex flex-col items-end gap-1">
+          <StatusBadge status={item.status} className="text-base" />
+          {item.status === 'unrepairable' && item.deliveredAt && (
+            <span className="text-sm text-muted-foreground">
+              Se devolvió el {formatDate(item.deliveredAt)}
+            </span>
+          )}
+          {item.rework && <span className="text-sm font-semibold text-foreground">Garantía</span>}
+        </div>
+      </header>
+
+      <div className="flex flex-col gap-5 px-6 py-5">
+        <Progress item={item} />
+
+        {edit ? (
+          <EditForm edit={edit} setEdit={setEdit} technicians={technicians} />
+        ) : (
+          <dl className="grid grid-cols-3 gap-x-6 gap-y-3 text-base">
+            <Info label="Marca">{item.brand}</Info>
+            <Info label="Modelo">{item.model}</Info>
+            <Info label="Número de serie">{item.serialNumber}</Info>
+            <Info label="Costo de revisión">
+              {item.estimatedCost !== null ? formatMoney(item.estimatedCost) : null}
+            </Info>
+            <Info label="Costo final">
+              {item.finalCost !== null ? formatMoney(item.finalCost) : null}
+            </Info>
+            <Info label="Reparó">{item.repairedBy?.name}</Info>
+            {item.notes && (
+              <Info label="Notas" wide>
+                {item.notes}
+              </Info>
+            )}
+            {item.workDone && (
+              <Info label="Trabajo realizado" wide>
+                <span className="whitespace-pre-line">{item.workDone}</span>
+              </Info>
+            )}
+            {item.warranty && (
+              <Info label="Garantía" wide>
+                {warrantyActive
+                  ? `Hasta el ${formatDate(item.warranty.endDate)} (quedan ${Math.ceil(
+                      (new Date(item.warranty.endDate).getTime() - now) / 86_400_000
+                    )} días)`
+                  : `Venció el ${formatDate(item.warranty.endDate)}`}
+              </Info>
+            )}
+            {item.originalItem && (
+              <Info label="Reingreso de" wide>
+                {item.originalItem.note._count.items > 1
+                  ? `${item.originalItem.note.ticketNumber}-${item.originalItem.letter}`
+                  : item.originalItem.note.ticketNumber}
+              </Info>
+            )}
+          </dl>
+        )}
+
+        {/* Acciones */}
+        {edit ? (
+          <div className="flex justify-end gap-3">
+            <Button variant="outline" size="lg" onClick={stopEdit} disabled={saving}>
+              Cancelar
+            </Button>
+            <Button size="lg" onClick={() => void save()} disabled={saving}>
+              {saving ? 'Guardando…' : 'Guardar cambios'}
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            {next && (
+              <Button
+                size="lg"
+                className="h-14 px-6 text-lg"
+                disabled={busy}
+                onClick={() => onAction(next.action)}
+              >
+                <next.icon className="size-6" aria-hidden /> {next.label}
+              </Button>
+            )}
+            {item.status === 'pending' && (
+              <Button
+                variant="outline"
+                size="lg"
+                disabled={busy}
+                onClick={() => onAction('unrepairable')}
+              >
+                <Ban aria-hidden /> No tiene arreglo
+              </Button>
+            )}
+            <Button variant="outline" size="lg" disabled={busy} onClick={() => onAction('labels')}>
+              <Printer aria-hidden /> Etiqueta
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="lg" className="ml-auto" disabled={busy}>
+                  <MoreHorizontal aria-hidden /> Más
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-64">
+                <DropdownMenuItem className={MENU_ITEM} onSelect={startEdit}>
+                  <Pencil aria-hidden /> Editar datos del aparato
+                </DropdownMenuItem>
+                {item.status === 'delivered' && (
+                  <DropdownMenuItem
+                    className={MENU_ITEM}
+                    disabled={!warrantyActive}
+                    onSelect={() => onAction('warranty')}
+                  >
+                    <ShieldCheck aria-hidden />
+                    {warrantyActive ? 'Entrada por garantía' : 'Garantía vencida'}
+                  </DropdownMenuItem>
+                )}
+                {(waiting || item.status === 'cancelled') && (
+                  <DropdownMenuItem className={MENU_ITEM} onSelect={() => onAction('back-to-shop')}>
+                    <Undo2 aria-hidden /> Regresar al taller
+                  </DropdownMenuItem>
+                )}
+                {!closed && (
+                  <DropdownMenuItem className={MENU_ITEM} onSelect={() => onAction('cancel')}>
+                    <CircleX aria-hidden /> Cancelar la reparación
+                  </DropdownMenuItem>
+                )}
+                {multi && !item.deliveredAt && item.status !== 'delivered' && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className={MENU_ITEM}
+                      variant="destructive"
+                      onSelect={() => onAction('remove')}
+                    >
+                      <Trash2 aria-hidden /> Quitar este aparato de la nota
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
+      </div>
+    </article>
+  )
+}
+
+function nextStep(
+  item: NoteItem
+): { action: ItemAction; label: string; icon: typeof CircleCheckBig } | null {
+  if (item.status === 'pending')
+    return { action: 'ready', label: 'Marcar como listo', icon: CircleCheckBig }
+  if (item.status === 'completed')
+    return { action: 'deliver', label: 'Entregar', icon: PackageCheck }
+  if (item.status === 'unrepairable' && !item.deliveredAt)
+    return { action: 'deliver', label: 'Devolver al cliente', icon: RotateCcw }
+  return null
+}
+
+function Progress({ item }: Readonly<{ item: NoteItem }>): ReactElement {
+  if (item.status === 'cancelled') {
+    return (
+      <p className="rounded-lg bg-secondary px-4 py-2 text-base text-muted-foreground">
+        Reparación cancelada.
+      </p>
+    )
+  }
+  const unrepairable = item.status === 'unrepairable'
+  const steps = unrepairable
+    ? ['Recibido', 'No tiene arreglo', 'Devuelto']
+    : ['Recibido', 'Listo', 'Entregado']
+  let current = 0
+  if (item.status === 'completed' || unrepairable) current = 1
+  if (item.status === 'delivered' || (unrepairable && item.deliveredAt)) current = 2
+  return (
+    <ol className="flex items-center" aria-label="Avance">
+      {steps.map((s, i) => {
+        const done = i <= current
+        return (
+          <li key={s} className="flex flex-1 items-center last:flex-none">
+            <span
+              className={cn(
+                'flex items-center gap-2 text-base font-semibold whitespace-nowrap',
+                done ? 'text-foreground' : 'text-muted-foreground'
+              )}
+              aria-current={i === current ? 'step' : undefined}
+            >
+              <span
+                className={cn(
+                  'flex size-7 items-center justify-center rounded-full border-2 text-sm font-bold',
+                  done ? 'border-foreground bg-foreground text-background' : 'border-input bg-card'
+                )}
+                aria-hidden
+              >
+                {done ? '✓' : i + 1}
+              </span>
+              {s}
+            </span>
+            {i < steps.length - 1 && (
+              <span
+                className={cn('mx-3 h-0.5 flex-1', i < current ? 'bg-foreground' : 'bg-border')}
+                aria-hidden
+              />
+            )}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function Info({
+  label,
+  wide,
+  children
+}: Readonly<{ label: string; wide?: boolean; children: ReactNode }>): ReactElement {
+  const empty = children === null || children === undefined || children === ''
+  return (
+    <div className={cn('min-w-0', wide && 'col-span-3')}>
+      <dt className="text-sm font-semibold text-muted-foreground">{label}</dt>
+      <dd className={cn('text-foreground', empty && 'text-muted-foreground')}>
+        {empty ? '—' : children}
+      </dd>
+    </div>
+  )
+}
+
+function EditForm({
+  edit,
+  setEdit,
+  technicians
+}: Readonly<{
+  edit: ItemEdit
+  setEdit: (e: ItemEdit) => void
+  technicians: Technician[]
+}>): ReactElement {
+  const field = (
+    key: keyof ItemEdit,
+    label: string,
+    opts: { money?: boolean } = {}
+  ): ReactElement => (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={`edit-${key}`}>{label}</Label>
+      <Input
+        id={`edit-${key}`}
+        type={opts.money ? 'number' : 'text'}
+        min={opts.money ? 0 : undefined}
+        value={(edit[key] as string) ?? ''}
+        onChange={(e) => setEdit({ ...edit, [key]: e.target.value })}
+      />
+    </div>
+  )
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-3 gap-4">
+        {field('deviceType', 'Aparato')}
+        {field('brand', 'Marca *')}
+        {field('model', 'Modelo')}
+        {field('serialNumber', 'Número de serie')}
+        {field('estimatedCost', 'Costo de revisión', { money: true })}
+        {field('finalCost', 'Costo final', { money: true })}
+      </div>
+      {field('defect', 'Falla *')}
+      {field('notes', 'Notas')}
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="edit-workDone">Trabajo realizado</Label>
+        <textarea
+          id="edit-workDone"
+          className={TEXTAREA_CLASS}
+          value={edit.workDone}
+          onChange={(e) => setEdit({ ...edit, workDone: e.target.value })}
+        />
+      </div>
+      {technicians.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <Label>¿Quién lo reparó?</Label>
+          <ChoiceChips
+            label="Técnico que reparó"
+            options={technicians.map((t) => ({ value: t.id, label: t.name }))}
+            value={edit.repairedById}
+            onChange={(v) => setEdit({ ...edit, repairedById: v })}
+          />
+        </div>
+      )}
+    </div>
+  )
+}

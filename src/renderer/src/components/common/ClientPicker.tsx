@@ -8,6 +8,7 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { formatDate, formatPhone, onlyDigits } from '@/lib/format'
 import type { ClientSearchResult } from '@/types'
+import { deviceLabel, joinEs } from '@/lib/notes'
 
 export type ClientChoice =
   | { kind: 'existing'; client: ClientSearchResult }
@@ -31,7 +32,7 @@ interface ClientPickerProps {
 function lastDeviceText(c: ClientSearchResult): string | null {
   const n = c.serviceNotes?.[0]
   if (!n) return null
-  const device = [n.deviceType, n.brand, n.model].filter(Boolean).join(' ')
+  const device = joinEs(n.items.map((i) => deviceLabel(i)).filter(Boolean))
   return `${device} · ${n.ticketNumber} · ${formatDate(n.date)}`
 }
 

@@ -18,18 +18,74 @@ async function baseDeFaseB(dir: string): Promise<string> {
 
   const db = new DatabaseSync(dbPath)
   const now = Date.now()
-  db.exec(`INSERT INTO clients (id, name, phone, updated_at) VALUES ('c1', 'Ana', '0000003001', ${now})`)
-  db.exec(`INSERT INTO technicians (id, name, name_key, updated_at) VALUES ('t1', 'Vicente', 'vicente', ${now})`)
+  db.exec(
+    `INSERT INTO clients (id, name, phone, updated_at) VALUES ('c1', 'Ana', '0000003001', ${now})`
+  )
+  db.exec(
+    `INSERT INTO technicians (id, name, name_key, updated_at) VALUES ('t1', 'Vicente', 'vicente', ${now})`
+  )
   const insert = db.prepare(`INSERT INTO service_notes
     (id, ticket_seq, ticket_number, device_type, brand, model, defect, notes, status, work_done,
      final_cost, repaired_by_id, delivered_at, notified_at, original_note_id, rework, search_text,
      client_id, updated_at)
     VALUES (?, ?, ?, 'Smartphone', ?, 'X', ?, 'nota', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'c1', ?)`)
-  insert.run('n1', 1, 'ID-0001', 'Apple', 'Pantalla', 'delivered', 'Cambio', 1500, 't1', now, now, null, 0, 'id-0001 apple', now)
-  insert.run('n2', 2, 'ID-0002', 'Apple', 'Otra vez', 'pending', null, null, null, null, null, 'n1', 1, 'id-0002', now)
-  insert.run('n3', 3, 'ID-0003', 'LG', 'Sin arreglo', 'unrepairable', null, null, null, null, null, null, 0, 'id-0003', now)
-  db.exec(`INSERT INTO warranties (id, end_date, service_note_id, updated_at) VALUES ('w1', ${now + 86400000}, 'n1', ${now})`)
-  db.exec(`INSERT INTO whatsapp_messages (id, "to", message, service_note_id, updated_at) VALUES ('m1', '0000003001', 'hola', 'n1', ${now})`)
+  insert.run(
+    'n1',
+    1,
+    'ID-0001',
+    'Apple',
+    'Pantalla',
+    'delivered',
+    'Cambio',
+    1500,
+    't1',
+    now,
+    now,
+    null,
+    0,
+    'id-0001 apple',
+    now
+  )
+  insert.run(
+    'n2',
+    2,
+    'ID-0002',
+    'Apple',
+    'Otra vez',
+    'pending',
+    null,
+    null,
+    null,
+    null,
+    null,
+    'n1',
+    1,
+    'id-0002',
+    now
+  )
+  insert.run(
+    'n3',
+    3,
+    'ID-0003',
+    'LG',
+    'Sin arreglo',
+    'unrepairable',
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    0,
+    'id-0003',
+    now
+  )
+  db.exec(
+    `INSERT INTO warranties (id, end_date, service_note_id, updated_at) VALUES ('w1', ${now + 86400000}, 'n1', ${now})`
+  )
+  db.exec(
+    `INSERT INTO whatsapp_messages (id, "to", message, service_note_id, updated_at) VALUES ('m1', '0000003001', 'hola', 'n1', ${now})`
+  )
   db.close()
   return dbPath
 }
@@ -48,9 +104,9 @@ describe('migración a varios aparatos por nota', () => {
     expect(result.backupPath).toBeTruthy() // copia antes de migrar
 
     const db = new DatabaseSync(dbPath)
-    const items = db
-      .prepare('SELECT * FROM note_items ORDER BY note_id')
-      .all() as Array<Record<string, unknown>>
+    const items = db.prepare('SELECT * FROM note_items ORDER BY note_id').all() as Array<
+      Record<string, unknown>
+    >
     expect(items).toHaveLength(3)
     expect(items.every((i) => i.letter === 'A')).toBe(true)
 
@@ -89,7 +145,11 @@ describe('migración a varios aparatos por nota', () => {
     )
     expect(cols).not.toContain('brand')
     const indexes = (
-      db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'service_notes'").all() as {
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'service_notes'"
+        )
+        .all() as {
         name: string
       }[]
     ).map((i) => i.name)

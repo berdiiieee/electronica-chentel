@@ -141,7 +141,10 @@ function findItem(note: NoteWithItems, itemId: string): Item {
   return item
 }
 
-function codeOf(note: { ticketNumber: string; items: unknown[] }, item: { letter: string }): string {
+function codeOf(
+  note: { ticketNumber: string; items: unknown[] },
+  item: { letter: string }
+): string {
   return itemCode(note.ticketNumber, item.letter, note.items.length)
 }
 

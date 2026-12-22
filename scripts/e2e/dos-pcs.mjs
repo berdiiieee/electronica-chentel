@@ -134,9 +134,7 @@ try {
   const clients = await S.api('GET', '/clients?q=fernanda')
   const note = await S.api('POST', '/service-notes', {
     clientId: clients.data[0].id,
-    deviceType: 'tele',
-    brand: 'LG',
-    defect: 'No enciende',
+    items: [{ deviceType: 'tele', brand: 'LG', defect: 'No enciende' }],
     sendWhatsApp: false
   })
   check(note.status === 201, `nota creada desde la secundaria (${note.data.ticketNumber})`)

@@ -1,470 +1,359 @@
-import { useEffect, useState, useRef, useCallback, type ReactElement } from 'react'
-import { useConfirm } from '@/hooks/use-confirm'
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ChevronUp, ChevronDown, BadgeAlert, BadgeCheck } from 'lucide-react'
-import { Input } from '@/components/ui/input'
+import { Clock, Loader2, Plus, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
+import { Input } from '@/components/ui/input'
+import { StatusBadge } from '@/components/common/StatusBadge'
 import { useLiveRefresh } from '@/lib/system'
 import { api } from '@/lib/api'
-import { toast } from '@/hooks/use-toast'
-import type { ServiceNote, DeviceTypeResponse } from '@/types'
-import { NOTE_STATUSES } from '@/types'
+import { cn } from '@/lib/utils'
+import { formatDate, formatPhone } from '@/lib/format'
+import { daysLabel, daysSince, deviceLabel, isItemClosed, LONG_STAY_DAYS } from '@/lib/notes'
+import type { NotePage, ServiceNote } from '@/types'
 
-const statusStyles: Record<string, string> = {
-  pending: 'bg-amber-50 text-amber-700 border-amber-200',
-  completed: 'bg-blue-50 text-blue-700 border-blue-200',
-  delivered: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  cancelled: 'bg-red-50 text-red-700 border-red-200'
+type Tab = 'pending' | 'completed' | 'delivered' | 'all'
+
+const TABS: { value: Tab; label: string }[] = [
+  { value: 'pending', label: 'En taller' },
+  { value: 'completed', label: 'Listos para entregar' },
+  { value: 'delivered', label: 'Entregados' },
+  { value: 'all', label: 'Todas' }
+]
+
+const PAGE = 50
+const TAB_KEY = 'chentel-notes-tab'
+
+function savedTab(): Tab {
+  const v = localStorage.getItem(TAB_KEY)
+  return TABS.some((t) => t.value === v) ? (v as Tab) : 'pending'
 }
 
-type SortField = 'ticketNumber' | 'clientName' | 'deviceType' | 'brand' | 'status' | 'date'
+type Counts = Record<'pending' | 'completed' | 'delivered' | 'cancelled' | 'total', number>
 
 export default function Notes(): ReactElement {
-  const [confirmDialog, confirm] = useConfirm()
   const navigate = useNavigate()
-  const [notes, setNotes] = useState<ServiceNote[]>([])
-  const [deviceTypes, setDeviceTypes] = useState<DeviceTypeResponse[]>([])
+  const [tab, setTab] = useState<Tab>(savedTab)
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('all')
-  const [deviceFilter, setDeviceFilter] = useState('all')
-  const [sortBy, setSortBy] = useState<SortField>('date')
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
-  const [error, setError] = useState('')
-  const [contextMenu, setContextMenu] = useState<{
-    x: number
-    y: number
-    note: ServiceNote
-  } | null>(null)
-  const [deleting, setDeleting] = useState(false)
+  const [query, setQuery] = useState('')
+  const [notes, setNotes] = useState<ServiceNote[]>([])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [counts, setCounts] = useState<Counts | null>(null)
   const [loading, setLoading] = useState(true)
-  const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  // Se recarga sola si cambian los datos (en esta PC o en la otra)
-  const [liveKey, setLiveKey] = useState(0)
-  const silentReload = useRef(false)
-  useLiveRefresh(['ServiceNote', 'Client'], () => {
-    silentReload.current = true
-    setLiveKey((k) => k + 1)
-  })
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
+  // Cuántas hay cargadas, para que una recarga en vivo no pierda "Cargar más"
+  const loadedRef = useRef(PAGE)
+  const requestId = useRef(0)
 
-  // Close context menu on click outside
-  useEffect((): (() => void) => {
-    if (!contextMenu) return () => undefined
-    const close = (): void => setContextMenu(null)
-    document.addEventListener('click', close)
-    return () => document.removeEventListener('click', close)
-  }, [contextMenu])
+  // El buscador espera a que se deje de escribir
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(search.trim()), 300)
+    return () => clearTimeout(t)
+  }, [search])
 
-  async function handleDelete(note: ServiceNote): Promise<void> {
-    const ok = await confirm({
-      title: `¿Mandar la nota ${note.ticketNumber} a la Papelera?`,
-      description: 'Se puede recuperar desde Configuración → Papelera.',
-      confirmLabel: 'Mandar a la Papelera',
-      destructive: true
-    })
-    if (!ok) return
-    setDeleting(true)
-    try {
-      await api(`/service-notes/${note.id}`, { method: 'DELETE' })
-      setNotes((prev) => prev.filter((n) => n.id !== note.id))
-      setContextMenu(null)
-      toast({ title: 'Nota enviada a la Papelera' })
-    } catch {
-      setError('Error al eliminar la nota')
-    }
-    setDeleting(false)
-  }
-
-  const handleSort = useCallback(
-    (field: SortField): void => {
-      if (sortBy === field) {
-        setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-      } else {
-        setSortBy(field)
-        setSortOrder('asc')
-      }
+  const params = useCallback(
+    (limit: number, cursor?: string): string => {
+      const p = new URLSearchParams()
+      // Al buscar se busca en todas, para no "perder" una nota por estar en otra pestaña
+      if (tab !== 'all' && !query) p.set('status', tab)
+      if (query) p.set('q', query)
+      p.set('limit', String(limit))
+      if (cursor) p.set('cursor', cursor)
+      return p.toString()
     },
-    [sortBy]
+    [tab, query]
+  )
+
+  const load = useCallback(
+    (silent: boolean): void => {
+      const id = ++requestId.current
+      if (!silent) {
+        setLoading(true)
+        loadedRef.current = PAGE
+      }
+      setError('')
+      const limit = silent ? Math.min(500, Math.max(PAGE, loadedRef.current)) : PAGE
+      Promise.all([
+        api<NotePage>(`/service-notes?${params(limit)}`),
+        api<Counts>('/service-notes/counts')
+      ])
+        .then(([page, c]) => {
+          if (id !== requestId.current) return
+          setNotes(page.notes)
+          setNextCursor(page.nextCursor)
+          setCounts(c)
+        })
+        .catch((err) => {
+          if (id !== requestId.current) return
+          setError(err instanceof Error ? err.message : 'No se pudieron cargar las notas')
+        })
+        .finally(() => {
+          if (id === requestId.current) setLoading(false)
+        })
+    },
+    [params]
   )
 
   useEffect(() => {
-    clearTimeout(searchTimer.current)
-    searchTimer.current = setTimeout(() => {
-      setError('')
-      // Las recargas en vivo no muestran "Cargando…" (evita parpadeos)
-      if (!silentReload.current) setLoading(true)
-      silentReload.current = false
-      const params = new URLSearchParams()
-      if (search) params.set('q', search)
-      if (statusFilter !== 'all') params.set('status', statusFilter)
-      if (deviceFilter !== 'all') params.set('deviceType', deviceFilter)
-      params.set('sortBy', sortBy)
-      params.set('sortOrder', sortOrder)
-      api<ServiceNote[]>(`/service-notes?${params.toString()}`, { retry: 2 })
-        .then(setNotes)
-        .catch((err) => {
-          console.error('Notes load error:', err)
-          setError(err instanceof Error ? err.message : 'Error al cargar las notas')
-        })
-        .finally(() => setLoading(false))
-    }, 300)
-    return () => clearTimeout(searchTimer.current)
-  }, [search, statusFilter, deviceFilter, sortBy, sortOrder, liveKey])
+    const t = setTimeout(() => load(false), 0)
+    return () => clearTimeout(t)
+  }, [load])
+  // Las recargas en vivo no ponen "Cargando…" ni pierden lo ya cargado
+  useLiveRefresh(['ServiceNote', 'NoteItem', 'Client'], () => load(true))
 
-  useEffect(() => {
-    api<DeviceTypeResponse[]>('/device-types', { retry: 2 })
-      .then(setDeviceTypes)
-      .catch(() =>
-        toast({
-          title: 'Error',
-          description: 'No se pudieron cargar los tipos de aparato',
-          variant: 'destructive'
-        })
-      )
-  }, [])
-
-  function formatDate(d: string): string {
-    return new Date(d).toLocaleDateString('es-MX', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric'
-    })
+  async function loadMore(): Promise<void> {
+    if (!nextCursor) return
+    setLoadingMore(true)
+    try {
+      const page = await api<NotePage>(`/service-notes?${params(PAGE, nextCursor)}`)
+      setNotes((prev) => {
+        const seen = new Set(prev.map((n) => n.id))
+        const merged = [...prev, ...page.notes.filter((n) => !seen.has(n.id))]
+        loadedRef.current = merged.length
+        return merged
+      })
+      setNextCursor(page.nextCursor)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudieron cargar más notas')
+    } finally {
+      setLoadingMore(false)
+    }
   }
 
-  function formatDateTime(d: string): string {
-    return new Date(d).toLocaleDateString('es-MX', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
+  function chooseTab(next: Tab): void {
+    setTab(next)
+    localStorage.setItem(TAB_KEY, next)
   }
+
+  const tabCount = (t: Tab): number | null =>
+    counts ? (t === 'all' ? counts.total : counts[t]) : null
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-5 px-6 pt-6 pb-16">
-      {confirmDialog}
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-8 pt-6 pb-10">
+      {/* Buscador */}
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute top-1/2 left-4 size-6 -translate-y-1/2 text-muted-foreground"
+          aria-hidden
+        />
+        <Input
+          ref={searchRef}
+          autoFocus
+          aria-label="Buscar notas"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && notes.length === 1 && query === search.trim())
+              navigate(`/notes/${notes[0].id}`)
+            if (e.key === 'Escape') setSearch('')
+          }}
+          placeholder="Buscar por nombre, teléfono, ID (1012 o 1012-B) o aparato"
+          className="h-14 pr-12 pl-13 text-lg"
+        />
+        {search && (
+          <button
+            type="button"
+            aria-label="Borrar búsqueda"
+            onClick={() => {
+              setSearch('')
+              searchRef.current?.focus()
+            }}
+            className="absolute top-1/2 right-3 flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-accent"
+          >
+            <X className="size-5" aria-hidden />
+          </button>
+        )}
+      </div>
+
+      {/* Pestañas */}
+      {query ? (
+        <p className="text-base text-muted-foreground">
+          Buscando “{query}” en todas las notas.{' '}
+          <button
+            type="button"
+            className="cursor-pointer font-semibold text-primary hover:underline"
+            onClick={() => setSearch('')}
+          >
+            Quitar búsqueda
+          </button>
+        </p>
+      ) : (
+        <div
+          role="tablist"
+          aria-label="Estado de las notas"
+          className="flex gap-2 border-b border-border"
+        >
+          {TABS.map((t) => {
+            const active = tab === t.value
+            const n = tabCount(t.value)
+            return (
+              <button
+                key={t.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => chooseTab(t.value)}
+                className={cn(
+                  '-mb-px flex cursor-pointer items-center gap-2 border-b-[3px] px-4 py-3 text-lg font-semibold transition-colors',
+                  active
+                    ? 'border-primary text-foreground'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {t.label}
+                {n !== null && (
+                  <span
+                    className={cn(
+                      'min-w-8 rounded-full px-2 py-0.5 text-center text-base font-bold',
+                      active ? 'bg-primary text-primary-foreground' : 'bg-secondary text-foreground'
+                    )}
+                  >
+                    {n}
+                  </span>
+                )}
+              </button>
+            )
+          })}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative">
-          <Input
-            placeholder="Buscar nota (cliente, equipo)..."
-            className="w-72 pl-8"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <svg
-            className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-            />
-          </svg>
-        </div>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-56">
-            <SelectValue placeholder="Todos los estados" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos los estados</SelectItem>
-            {NOTE_STATUSES.map((s) => (
-              <SelectItem key={s.value} value={s.value}>
-                {s.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={deviceFilter} onValueChange={setDeviceFilter}>
-          <SelectTrigger className="w-44">
-            <SelectValue placeholder="Todos los tipos" />
-          </SelectTrigger>
-          <SelectContent position="popper" className="max-h-[180px]">
-            <SelectItem value="all">Todos los tipos</SelectItem>
-            {deviceTypes.map((t) => (
-              <SelectItem key={t.name} value={t.name}>
-                {t.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button className="text-sm" asChild>
-          <Link to="/notes/new">Nueva Nota</Link>
-        </Button>
-      </div>
-
-      <div className="min-w-0 overflow-auto rounded-xl border border-border bg-card">
-        <table className="min-w-[1450px]" style={{ tableLayout: 'fixed' }}>
-          <thead>
-            <tr className="border-b border-border bg-muted/30">
-              <th
-                className="cursor-pointer select-none px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
-                style={{ width: '8%' }}
-                onClick={() => handleSort('ticketNumber')}
-              >
-                <span className="inline-flex items-center gap-1">
-                  Ticket
-                  {sortBy === 'ticketNumber' &&
-                    (sortOrder === 'asc' ? (
-                      <ChevronUp className="h-3 w-3" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3" />
-                    ))}
-                </span>
-              </th>
-              <th
-                className="cursor-pointer select-none px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
-                style={{ width: '12%' }}
-                onClick={() => handleSort('clientName')}
-              >
-                <span className="inline-flex items-center gap-1">
-                  Nombre
-                  {sortBy === 'clientName' &&
-                    (sortOrder === 'asc' ? (
-                      <ChevronUp className="h-3 w-3" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3" />
-                    ))}
-                </span>
-              </th>
-              <th
-                className="px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground"
-                style={{ width: '9%' }}
-              >
-                Teléfono
-              </th>
-              <th
-                className="cursor-pointer select-none px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
-                style={{ width: '9%' }}
-                onClick={() => handleSort('deviceType')}
-              >
-                <span className="inline-flex items-center gap-1">
-                  Aparato
-                  {sortBy === 'deviceType' &&
-                    (sortOrder === 'asc' ? (
-                      <ChevronUp className="h-3 w-3" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3" />
-                    ))}
-                </span>
-              </th>
-              <th
-                className="cursor-pointer select-none px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
-                style={{ width: '10%' }}
-                onClick={() => handleSort('brand')}
-              >
-                <span className="inline-flex items-center gap-1">
-                  Marca
-                  {sortBy === 'brand' &&
-                    (sortOrder === 'asc' ? (
-                      <ChevronUp className="h-3 w-3" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3" />
-                    ))}
-                </span>
-              </th>
-              <th
-                className="px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground"
-                style={{ width: '11%' }}
-              >
-                Defecto
-              </th>
-              <th
-                className="cursor-pointer select-none px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
-                style={{ width: '9%' }}
-                onClick={() => handleSort('status')}
-              >
-                <span className="inline-flex items-center gap-1">
-                  Estado
-                  {sortBy === 'status' &&
-                    (sortOrder === 'asc' ? (
-                      <ChevronUp className="h-3 w-3" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3" />
-                    ))}
-                </span>
-              </th>
-              <th
-                className="px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground"
-                style={{ width: '10%' }}
-              >
-                Notas
-              </th>
-              <th
-                className="px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground"
-                style={{ width: '6%' }}
-              >
-                Avisado
-              </th>
-              <th
-                className="cursor-pointer select-none px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
-                style={{ width: '5%' }}
-                onClick={() => handleSort('date')}
-              >
-                <span className="inline-flex items-center gap-1">
-                  Entrada
-                  {sortBy === 'date' &&
-                    (sortOrder === 'asc' ? (
-                      <ChevronUp className="h-3 w-3" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3" />
-                    ))}
-                </span>
-              </th>
-              <th
-                className="px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground"
-                style={{ width: '5%' }}
-              >
-                Salida
-              </th>
-              <th
-                className="px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground"
-                style={{ width: '8%' }}
-              >
-                Costo
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {notes.map((n, i) => (
-              <tr
-                key={n.id}
-                className={`cursor-pointer border-b border-border transition-colors hover:bg-accent/30 ${
-                  i === notes.length - 1 ? 'border-b-0' : ''
-                }`}
-                onClick={() => navigate(`/notes/${n.id}`)}
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  const x = Math.min(e.clientX, window.innerWidth - 180)
-                  const y = Math.min(e.clientY, window.innerHeight - 80)
-                  setContextMenu({ x, y, note: n })
-                }}
-              >
-                <td className="px-4 py-1.5">
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {n.ticketNumber}
-                    </span>
-                    {n.rework && (
-                      <span
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-slate-700"
-                        title={
-                          n.warranty?.isActive
-                            ? `Trabajo registrado como garantía — garantía activa hasta ${formatDate(n.warranty.endDate)}`
-                            : n.warranty
-                              ? `Trabajo registrado como garantía — garantía expirada el ${formatDate(n.warranty.endDate)}`
-                              : 'Trabajo registrado como garantía'
-                        }
-                      >
-                        {n.warranty?.isActive || !n.warranty ? (
-                          <BadgeCheck className="h-4 w-4 text-emerald-700" />
-                        ) : (
-                          <BadgeAlert className="h-4 w-4 text-amber-700" />
-                        )}
-                      </span>
-                    )}
-                  </div>
-                </td>
-                <td className="px-4 py-1.5 text-sm font-medium text-foreground">
-                  {n.client?.name ?? '—'}
-                </td>
-                <td className="px-4 py-1.5 text-sm text-muted-foreground">
-                  {n.client?.phone ?? '—'}
-                </td>
-                <td className="px-4 py-1.5 text-sm text-muted-foreground">{n.deviceType ?? '—'}</td>
-                <td className="px-4 py-1.5 text-sm text-foreground">
-                  {n.brand}
-                  {n.model ? <span className="text-muted-foreground"> {n.model}</span> : ''}
-                </td>
-                <td
-                  className="px-4 py-1.5 text-sm text-muted-foreground truncate max-w-0"
-                  title={n.defect}
-                >
-                  {n.defect ?? '—'}
-                </td>
-                <td className="px-4 py-1.5">
-                  <Badge
-                    variant="outline"
-                    className={`text-xs font-medium ${statusStyles[n.status] ?? ''}`}
-                  >
-                    {NOTE_STATUSES.find((s) => s.value === n.status)?.label ?? n.status}
-                  </Badge>
-                </td>
-                <td
-                  className="px-4 py-1.5 text-sm text-muted-foreground max-w-0 truncate"
-                  title={n.notes ?? ''}
-                >
-                  {n.notes ?? '—'}
-                </td>
-                <td className="px-4 py-1.5">
-                  {n.notifiedAt ? (
-                    <Badge
-                      variant="outline"
-                      className="bg-emerald-50 text-emerald-700 border-emerald-200 text-xs font-medium"
-                    >
-                      ✔ Sí
-                    </Badge>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">—</span>
-                  )}
-                </td>
-                <td className="px-4 py-1.5 text-xs text-muted-foreground">{formatDate(n.date)}</td>
-                <td className="px-4 py-1.5 text-xs text-muted-foreground">
-                  {n.status === 'delivered' ? formatDateTime(n.deliveredAt ?? n.updatedAt) : '—'}
-                </td>
-                <td className="px-4 py-1.5 text-sm text-muted-foreground">
-                  {n.finalCost != null ? `$${Number(n.finalCost).toFixed(2)}` : '—'}
-                </td>
-              </tr>
-            ))}
-            {loading ? (
-              <tr>
-                <td colSpan={12} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                  Cargando...
-                </td>
-              </tr>
-            ) : notes.length === 0 ? (
-              <tr>
-                <td colSpan={12} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                  No hay notas registradas
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
-
-      {contextMenu && (
-        <div
-          className="fixed z-50 min-w-40 rounded-lg border border-border bg-card py-1 shadow-xl"
-          style={{ left: contextMenu.x, top: contextMenu.y }}
+      {error && (
+        <p
+          role="alert"
+          className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
         >
-          <button
-            type="button"
-            className="flex w-full items-center px-3 py-2 text-left text-sm text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
-            disabled={deleting}
-            onClick={() => handleDelete(contextMenu.note)}
+          {error}
+        </p>
+      )}
+
+      {/* Renglones */}
+      {loading && notes.length === 0 ? (
+        <p className="flex items-center gap-2 py-10 text-lg text-muted-foreground">
+          <Loader2 className="size-5 animate-spin" aria-hidden /> Cargando notas…
+        </p>
+      ) : notes.length === 0 ? (
+        <EmptyState tab={tab} query={query} />
+      ) : (
+        <ul className="flex flex-col gap-2" aria-label="Notas">
+          {notes.map((n) => (
+            <li key={n.id}>
+              <NoteRow note={n} />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {nextCursor && (
+        <Button
+          variant="outline"
+          size="lg"
+          className="self-center"
+          disabled={loadingMore}
+          onClick={() => void loadMore()}
+        >
+          {loadingMore ? 'Cargando…' : `Cargar ${PAGE} más`}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function NoteRow({ note }: Readonly<{ note: ServiceNote }>): ReactElement {
+  const items = note.items
+  const single = items.length === 1
+  const open = items.filter((i) => !isItemClosed(i))
+  const inShop = note.status === 'pending' || note.status === 'completed'
+  const days = daysSince(note.date)
+  const long = inShop && days > LONG_STAY_DAYS
+  // Con un solo aparato se muestra su estado exacto (por ejemplo "No tiene arreglo")
+  const badgeStatus = single ? items[0].status : note.status
+
+  return (
+    <Link
+      to={`/notes/${note.id}`}
+      className="grid grid-cols-[11rem_minmax(0,1fr)_8.5rem_13rem] items-center gap-5 rounded-xl border border-border bg-card px-5 py-4 transition-colors hover:border-primary/50 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none"
+    >
+      <div className="min-w-0">
+        <p className="font-mono text-xl font-extrabold text-foreground">{note.ticketNumber}</p>
+        <p className="truncate text-base font-semibold text-foreground">{note.client?.name}</p>
+        <p className="text-base text-muted-foreground">{formatPhone(note.client?.phone)}</p>
+      </div>
+
+      <div className="min-w-0 text-base">
+        {single ? (
+          <>
+            <p className="truncate text-lg font-semibold text-foreground">
+              {deviceLabel(items[0]) || 'Aparato'}
+            </p>
+            <p className="truncate text-muted-foreground">{items[0].defect}</p>
+          </>
+        ) : (
+          <>
+            <p className="text-lg font-semibold text-foreground">{items.length} aparatos</p>
+            <ul className="text-muted-foreground">
+              {items.slice(0, 3).map((it) => (
+                <li key={it.id} className="flex min-w-0 gap-2">
+                  <span className="w-5 shrink-0 text-center font-bold text-foreground">
+                    {it.letter}
+                  </span>
+                  <span className="truncate">
+                    {deviceLabel(it)} · {it.defect}
+                  </span>
+                </li>
+              ))}
+              {items.length > 3 && <li>y {items.length - 3} más…</li>}
+            </ul>
+          </>
+        )}
+      </div>
+
+      <div className="text-base">
+        {inShop ? (
+          <p
+            className={cn(
+              'flex items-center gap-1.5',
+              long ? 'font-bold text-foreground' : 'text-muted-foreground'
+            )}
+            title={`Llegó el ${formatDate(note.date)}`}
           >
-            {deleting ? 'Eliminando...' : 'Eliminar nota'}
-          </button>
-        </div>
+            {long && <Clock className="size-5 shrink-0" aria-hidden />}
+            {daysLabel(days)}
+          </p>
+        ) : (
+          <p className="text-muted-foreground">{formatDate(note.deliveredAt ?? note.date)}</p>
+        )}
+      </div>
+
+      <div className="flex flex-col items-start gap-1">
+        <StatusBadge status={badgeStatus} />
+        {!single && open.length > 0 && open.length < items.length && (
+          <span className="text-sm text-muted-foreground">
+            Faltan {open.length} de {items.length}
+          </span>
+        )}
+      </div>
+    </Link>
+  )
+}
+
+function EmptyState({ tab, query }: Readonly<{ tab: Tab; query: string }>): ReactElement {
+  const EMPTY: Record<Tab, string> = {
+    pending: 'No hay aparatos en el taller.',
+    completed: 'No hay aparatos esperando a que los recojan.',
+    delivered: 'Todavía no hay entregas.',
+    all: 'Todavía no hay notas.'
+  }
+  const text = query ? `No hay notas que coincidan con “${query}”.` : EMPTY[tab]
+  return (
+    <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-border px-6 py-14 text-center">
+      <p className="text-lg text-muted-foreground">{text}</p>
+      {!query && (
+        <Button size="lg" asChild>
+          <Link to="/notes/new">
+            <Plus aria-hidden /> Nueva nota
+          </Link>
+        </Button>
       )}
     </div>
   )
