@@ -11,7 +11,6 @@ router.put('/:id', notes.updateNote)
 router.delete('/:id', notes.deleteNote)
 
 // Aparatos de la nota (ID-1012-A, ID-1012-B…)
-router.post('/:id/items', notes.addItem)
 router.put('/:id/items/:itemId', notes.updateItem)
 router.delete('/:id/items/:itemId', notes.removeItem)
 router.post('/:id/items/:itemId/ready', notes.markItemReady)

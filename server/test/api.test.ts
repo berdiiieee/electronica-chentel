@@ -301,16 +301,14 @@ describe('varios aparatos en una nota', () => {
     expect(full.data.items[0].warranty).toBeNull()
   })
 
-  it('agregar un aparato olvidado y quitar uno no entregado', async () => {
-    const n = await newNote()
-    const added = await t.req<Note>('POST', `/api/service-notes/${n.id}/items`, {
+  it('no se agregan aparatos a una nota hecha; sí se quita uno no entregado', async () => {
+    const n = await newNote({ items: two })
+    const add = await t.req('POST', `/api/service-notes/${n.id}/items`, {
       deviceType: 'control',
-      brand: 'Sony',
       defect: 'Drift'
     })
-    expect(added.status).toBe(201)
-    expect(added.data.items.map((i) => i.letter)).toEqual(['A', 'B'])
-    const b = added.data.items[1]
+    expect(add.status).toBe(404)
+    const b = n.items[1]
     const removed = await t.req<Note>('DELETE', `/api/service-notes/${n.id}/items/${b.id}`)
     expect(removed.data.items).toHaveLength(1)
     const last = await t.req<{ error: string }>(
@@ -388,6 +386,56 @@ describe('varios aparatos en una nota', () => {
     expect(msg).toContain(`APARATO ${n.ticketNumber}-A: Smartphone Apple`)
     expect(msg).toContain(`APARATO ${n.ticketNumber}-B: Laptop HP`)
     expect(msg).toContain('FALLA: No enciende')
+  })
+
+  it('el aviso de "listo" con varios aparatos va un bloque por aparato', async () => {
+    const n = await newNote({ items: two })
+    for (const [i, it] of n.items.entries()) {
+      await t.req('POST', `/api/service-notes/${n.id}/items/${it.id}/ready`, {
+        workNotes: i === 0 ? 'Cambio de batería' : 'Cambio de fuente',
+        finalCost: i === 0 ? 850 : 1200,
+        sendWhatsApp: false
+      })
+    }
+    const r = await t.req<{ messageId: string }>('POST', `/api/service-notes/${n.id}/notify`, {})
+    expect(r.status).toBe(200)
+    await new Promise((res) => setTimeout(res, 300))
+    const full = await t.req<{ whatsappMessages: { message: string }[] }>(
+      'GET',
+      `/api/service-notes/${n.id}`
+    )
+    const msg = full.data.whatsappMessages[0].message
+    expect(msg).toContain(
+      `APARATO ${n.ticketNumber}-A: Smartphone Apple\nFALLA: Batería\nTRABAJO: Cambio de batería\nCOSTO: $850.00`
+    )
+    expect(msg).toContain(
+      `APARATO ${n.ticketNumber}-B: Laptop HP\nFALLA: No enciende\nTRABAJO: Cambio de fuente\nCOSTO: $1,200.00`
+    )
+    expect(msg).toContain('TOTAL: $2,050.00')
+  })
+
+  it('una plantilla de fábrica vieja guardada se cambia por la nueva', async () => {
+    const old = [
+      'Tu {aparato} con falla: "{falla}" ya está listo para su recolección.',
+      'Trabajo realizado: {trabajo}',
+      'Costo: {costo}',
+      'Te esperamos!',
+      'Horario: {horario}.'
+    ].join('\n')
+    await t.exec(
+      "INSERT INTO settings (key, value, updated_at) VALUES ('templateReady', ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      JSON.stringify(old)
+    )
+    const s = await t.req<{ templateReady: string }>('GET', '/api/settings')
+    expect(s.data.templateReady).toContain('{listos}')
+    // Una editada a mano se respeta
+    await t.exec(
+      "UPDATE settings SET value = ? WHERE key = 'templateReady'",
+      JSON.stringify('Listo {folio}')
+    )
+    const custom = await t.req<{ templateReady: string }>('GET', '/api/settings')
+    expect(custom.data.templateReady).toBe('Listo {folio}')
+    await t.exec("DELETE FROM settings WHERE key = 'templateReady'")
   })
 
   it('reintentar un WhatsApp que falló lo regresa a la cola', async () => {

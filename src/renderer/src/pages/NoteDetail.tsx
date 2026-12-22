@@ -6,7 +6,6 @@ import {
   MessageCircle,
   MoreHorizontal,
   PackageCheck,
-  Plus,
   Printer,
   Trash2
 } from 'lucide-react'
@@ -21,7 +20,6 @@ import {
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { ItemCard, type ItemAction, type ItemEdit } from '@/components/notes/ItemCard'
 import {
-  AddItemDialog,
   DeliverDialog,
   LabelsDialog,
   ReadyDialog,
@@ -30,7 +28,6 @@ import {
   type ReadyInput
 } from '@/components/notes/NoteDialogs'
 import { MessagesHistory } from '@/components/notes/MessagesHistory'
-import type { DraftItem } from '@/components/notes/draft-item'
 import { useConfirm } from '@/hooks/use-confirm'
 import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
@@ -38,17 +35,14 @@ import { useLiveRefresh } from '@/lib/system'
 import { formatDate, formatDateTime, formatPhone } from '@/lib/format'
 import { codeOf, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
 import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
-import type { AppSettings, DeviceTypeResponse, NoteItem, ServiceNote, Technician } from '@/types'
+import type { AppSettings, NoteItem, ServiceNote, Technician } from '@/types'
 import { MENU_ITEM } from '@/components/common/menu'
-
-const DEFAULT_NOTE_CHIPS = ['Con cargador', 'Sin cargador', 'Con control', 'Con cable de corriente']
 
 type Dialog =
   | { kind: 'ready'; item: NoteItem }
   | { kind: 'deliver'; preselect: string[] }
   | { kind: 'warranty'; item: NoteItem }
   | { kind: 'labels'; itemIds: string[] | null }
-  | { kind: 'add' }
   | null
 
 const money = (v: string): number | null => (v.trim() === '' ? null : Number(v))
@@ -61,8 +55,6 @@ export default function NoteDetail(): ReactElement {
   const [error, setError] = useState('')
   const [technicians, setTechnicians] = useState<Technician[]>([])
   const [warrantyDays, setWarrantyDays] = useState(30)
-  const [deviceTypes, setDeviceTypes] = useState<DeviceTypeResponse[]>([])
-  const [noteChips, setNoteChips] = useState<string[]>(DEFAULT_NOTE_CHIPS)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [busy, setBusy] = useState(false)
   // Mientras se edita un aparato no se recarga encima de lo que se escribe
@@ -89,12 +81,6 @@ export default function NoteDetail(): ReactElement {
       .catch(() => undefined)
     api<AppSettings>('/settings')
       .then((s) => setWarrantyDays(s.warrantyDays))
-      .catch(() => undefined)
-    api<DeviceTypeResponse[]>('/device-types')
-      .then((d) => setDeviceTypes(d.filter((x) => x.name !== 'Otro...')))
-      .catch(() => undefined)
-    api<{ text: string }[]>('/note-suggestions')
-      .then((d) => d.length > 0 && setNoteChips(d.map((x) => x.text)))
       .catch(() => undefined)
   }, [])
 
@@ -346,34 +332,6 @@ export default function NoteDetail(): ReactElement {
     navigate(`/notes/${created.id}`)
   }
 
-  async function addItem(draft: DraftItem): Promise<void> {
-    const updated = await run(
-      () =>
-        api<ServiceNote>(`/service-notes/${current.id}/items`, {
-          method: 'POST',
-          body: JSON.stringify({
-            deviceType: draft.deviceType.trim(),
-            brand: draft.brand.trim(),
-            model: draft.model.trim() || undefined,
-            serialNumber: draft.serialNumber.trim() || undefined,
-            defect: draft.defect.trim(),
-            notes: draft.notes.trim() || undefined,
-            estimatedCost: money(draft.estimatedCost)
-          })
-        }),
-      'No se pudo agregar el aparato'
-    )
-    if (!updated) return
-    setNote(updated)
-    setDialog(null)
-    const added = updated.items[updated.items.length - 1]
-    toast({
-      title: `Se agregó ${codeOf(updated, added)}`,
-      description: 'Imprime su etiqueta para pegársela al aparato.'
-    })
-    setDialog({ kind: 'labels', itemIds: [added.id] })
-  }
-
   async function deleteNote(): Promise<void> {
     const ok = await confirm({
       title: `¿Mandar la nota ${current.ticketNumber} a la Papelera?`,
@@ -522,14 +480,6 @@ export default function NoteDetail(): ReactElement {
         />
       ))}
 
-      <button
-        type="button"
-        onClick={() => setDialog({ kind: 'add' })}
-        className="flex h-14 cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-input bg-card text-lg font-bold text-foreground transition-colors hover:border-primary hover:bg-primary-soft hover:text-primary"
-      >
-        <Plus className="size-6" aria-hidden /> Agregar otro aparato a esta nota
-      </button>
-
       <MessagesHistory noteId={current.id} messages={current.whatsappMessages ?? []} />
 
       {/* Diálogos */}
@@ -562,14 +512,6 @@ export default function NoteDetail(): ReactElement {
       )}
       {dialog?.kind === 'labels' && (
         <LabelsDialog note={current} itemIds={dialog.itemIds} onClose={() => setDialog(null)} />
-      )}
-      {dialog?.kind === 'add' && (
-        <AddItemDialog
-          deviceTypes={deviceTypes}
-          noteChips={noteChips}
-          onCancel={() => setDialog(null)}
-          onConfirm={addItem}
-        />
       )}
     </div>
   )

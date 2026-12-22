@@ -213,8 +213,25 @@ function itemVars(
       return w ? (single ? w : `${labels[idx]}: ${w}`) : null
     })
     .filter(Boolean)
+  // Un bloque por aparato: APARATO / FALLA / TRABAJO / COSTO (para el aviso de "listo")
+  const listos = items
+    .map((it, idx) =>
+      [
+        single ? `APARATO: ${labels[idx]}` : `APARATO ${codeOf(note, it)}: ${labels[idx]}`,
+        `FALLA: ${it.defect}`,
+        lastWork(it.workDone) && `TRABAJO: ${lastWork(it.workDone)}`,
+        costs[idx] !== null && costs[idx] !== undefined && `COSTO: ${money(costs[idx])}`
+      ]
+        .filter(Boolean)
+        .join('\n')
+    )
+    .join('\n\n')
+  const sum = known.length ? money(known.reduce((acc, c) => acc + Number(c), 0)) : null
   return {
     folio: single ? itemCode(note.ticketNumber, items[0].letter, total) : note.ticketNumber,
+    listos,
+    // El total solo tiene sentido con varios aparatos (con uno ya va en su COSTO)
+    total: single ? null : sum,
     aparato: joinSpanish(labels),
     falla: single
       ? items[0].defect
@@ -225,7 +242,7 @@ function itemVars(
       .filter(Boolean)
       .join('\n'),
     trabajo: work.join('; ') || null,
-    costo: known.length ? money(known.reduce((sum, c) => sum + Number(c), 0)) : null
+    costo: sum
   }
 }
 
@@ -570,38 +587,6 @@ export async function updateItem(req: Request, res: Response): Promise<void> {
     }
   })
   res.json(await loadDetail(noteId))
-}
-
-/** Agregar un aparato que se olvidó al recibir. */
-export async function addItem(req: Request, res: Response): Promise<void> {
-  const noteId = String(req.params.id)
-  const note = await findLiveNote(noteId)
-  if (note.items.length >= MAX_ITEMS) throw badRequest(`Máximo ${MAX_ITEMS} aparatos por nota`)
-  const letter = nextLetter(note.items.map((i) => i.letter))
-  const [item] = parseItems([req.body], letter)
-  const position = Math.max(-1, ...note.items.map((i) => i.position)) + 1
-
-  await prisma.$transaction(async (tx) => {
-    await createItems(
-      tx,
-      noteId,
-      [item],
-      note.items.map((i) => i.letter),
-      position
-    )
-    await refreshNote(tx, noteId)
-    await audit(
-      {
-        action: 'item-add',
-        entity: 'note',
-        entityId: noteId,
-        summary: `${note.ticketNumber}-${letter}: se agregó ${deviceLabel(item) || 'un aparato'}`,
-        device: deviceOf(req)
-      },
-      tx
-    )
-  })
-  res.status(201).json(await loadDetail(noteId))
 }
 
 /** Quitar un aparato (solo si no se ha entregado y no es el único). */

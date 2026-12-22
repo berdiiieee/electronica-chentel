@@ -13,14 +13,12 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { ChoiceChips } from '@/components/common/ChoiceChips'
-import { DeviceCard } from '@/components/notes/DeviceCard'
-import { emptyItem, itemMissing, type DraftItem } from '@/components/notes/draft-item'
 import { PrintLabels } from '@/components/notes/PrintLabels'
 import { MissingFields } from '@/components/common/MissingFields'
 import { MoneyInput } from '@/components/common/MoneyInput'
 import { formatMoney } from '@/lib/format'
 import { codeOf, deviceLabel, isItemClosed } from '@/lib/notes'
-import type { DeviceTypeResponse, NoteItem, ServiceNote, Technician } from '@/types'
+import type { NoteItem, ServiceNote, Technician } from '@/types'
 import { TEXTAREA_CLASS } from './styles'
 
 const WIDE = 'sm:max-w-2xl'
@@ -383,72 +381,6 @@ export function WarrantyDialog({
   )
 }
 
-/* ------------------------------------------------------------------ */
-/*  Agregar un aparato olvidado                                        */
-/* ------------------------------------------------------------------ */
-
-export function AddItemDialog({
-  deviceTypes,
-  noteChips,
-  onCancel,
-  onConfirm
-}: Readonly<{
-  deviceTypes: DeviceTypeResponse[]
-  noteChips: string[]
-  onCancel: () => void
-  onConfirm: (item: DraftItem) => Promise<void>
-}>): ReactElement {
-  const [item, setItem] = useState<DraftItem>(() => emptyItem())
-  const [busy, setBusy] = useState(false)
-  const missing = itemMissing(item)
-  return (
-    <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
-        <DialogHeader>
-          <DialogTitle className="text-2xl">Agregar otro aparato a la nota</DialogTitle>
-          <DialogDescription className="text-base">
-            Para cuando el cliente dejó otro aparato y no se anotó al recibir.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-4">
-          <DeviceCard
-            item={item}
-            letter={null}
-            deviceTypes={deviceTypes}
-            noteChips={noteChips}
-            firstNumber={1}
-            onChange={(patch) => setItem((it) => ({ ...it, ...patch }))}
-            onDefectDone={() => undefined}
-          />
-        </div>
-        <DialogFooter className="items-center gap-3 sm:justify-between">
-          <MissingFields missing={missing} />
-          <div className="flex gap-3">
-            <Button variant="outline" size="lg" onClick={onCancel} disabled={busy}>
-              Cancelar
-            </Button>
-            <Button
-              size="lg"
-              disabled={busy || missing.length > 0}
-              onClick={async () => {
-                setBusy(true)
-                try {
-                  await onConfirm(item)
-                } finally {
-                  setBusy(false)
-                }
-              }}
-            >
-              {busy ? 'Guardando…' : 'Agregar aparato'}
-            </Button>
-          </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/* ------------------------------------------------------------------ */
 /*  Imprimir etiquetas                                                 */
 /* ------------------------------------------------------------------ */
 

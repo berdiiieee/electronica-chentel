@@ -43,9 +43,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
     'Trabajaremos para notificarte lo antes posible :)'
   ].join('\n'),
   templateReady: [
-    'Tu {aparato} con falla: "{falla}" ya está listo para su recolección.',
-    'Trabajo realizado: {trabajo}',
-    'Costo: {costo}',
+    '[ELECTRONICA CHENTEL]',
+    'ID: {folio}',
+    'Ya puedes pasar a recoger:',
+    '{listos}',
+    'TOTAL: {total}',
     'Te esperamos!',
     'Horario: {horario}.'
   ].join('\n'),
@@ -53,6 +55,35 @@ export const DEFAULT_SETTINGS: AppSettings = {
 }
 
 const KEYS = Object.keys(DEFAULT_SETTINGS) as Array<keyof AppSettings>
+
+/**
+ * Plantillas de fábrica de versiones anteriores. Si alguien guardó la pantalla de
+ * Mensajes sin cambiarlas, quedaron en la base tal cual: se cambian por las nuevas
+ * (las que sí se editaron se respetan).
+ */
+const OLD_DEFAULTS: Partial<Record<keyof AppSettings, string[]>> = {
+  templateReceived: [
+    [
+      '[ELECTRONICA CHENTEL]',
+      'ID: {folio}',
+      'NOMBRE: {nombre}',
+      'APARATO: {aparato}',
+      'FALLA: {falla}',
+      'NOTAS: {notas}',
+      'Gracias por dejar tu equipo con nosotros!',
+      'Trabajaremos para notificarte lo antes posible :)'
+    ].join('\n')
+  ],
+  templateReady: [
+    [
+      'Tu {aparato} con falla: "{falla}" ya está listo para su recolección.',
+      'Trabajo realizado: {trabajo}',
+      'Costo: {costo}',
+      'Te esperamos!',
+      'Horario: {horario}.'
+    ].join('\n')
+  ]
+}
 
 export async function getSettings(): Promise<AppSettings> {
   const rows = await prisma.setting.findMany({ where: { key: { in: KEYS } } })
@@ -63,6 +94,9 @@ export async function getSettings(): Promise<AppSettings> {
     } catch {
       // valor dañado: se usa el de fábrica
     }
+  }
+  for (const [key, olds] of Object.entries(OLD_DEFAULTS)) {
+    if (olds?.includes(String(stored[key] ?? '').trim())) delete stored[key]
   }
   const merged = { ...DEFAULT_SETTINGS, ...stored }
   const parsed = settingsSchema.safeParse(merged)
@@ -106,8 +140,10 @@ export async function setInternal(key: string, value: unknown): Promise<void> {
 
 /**
  * Variables de las plantillas: {folio} {nombre} {aparato} {falla} {aparatos}
- * {notas} {trabajo} {costo} {horario} {taller}. {aparatos} es la lista
- * "APARATO: … / FALLA: …" de todos los aparatos de los que se avisa.
+ * {listos} {notas} {trabajo} {costo} {total} {horario} {taller}. {aparatos} es la
+ * lista "APARATO: … / FALLA: …" de los aparatos (al recibir); {listos} lo mismo con
+ * TRABAJO y COSTO, un bloque por aparato (al avisar que está listo). {total} solo
+ * sale con varios aparatos.
  *
  * Llena una plantilla de mensaje. Las líneas cuyos datos quedan vacíos se quitan
  * (por ejemplo "Costo: {costo}" si todavía no hay costo).

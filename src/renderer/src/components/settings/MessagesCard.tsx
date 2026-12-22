@@ -7,14 +7,33 @@ import { toast } from '@/hooks/use-toast'
 import type { AppSettings } from '@/types'
 import { SettingsCard } from './SettingsCard'
 
+/** Ejemplo con dos aparatos, para que se vea cómo llega un renglón por aparato */
 const EXAMPLE: Record<string, string> = {
   folio: 'ID-1024',
   nombre: 'Fernanda Ríos',
-  aparato: 'TV / Television LG',
-  falla: 'No enciende',
+  aparato: 'TV LG y Control Sony',
+  falla: 'No enciende (TV LG), Drift (Control Sony)',
+  aparatos: [
+    'APARATO ID-1024-A: TV LG',
+    'FALLA: No enciende',
+    'APARATO ID-1024-B: Control Sony',
+    'FALLA: Drift'
+  ].join('\n'),
+  listos: [
+    'APARATO ID-1024-A: TV LG',
+    'FALLA: No enciende',
+    'TRABAJO: Cambio de fuente de poder',
+    'COSTO: $850.00',
+    '',
+    'APARATO ID-1024-B: Control Sony',
+    'FALLA: Drift',
+    'TRABAJO: Cambio de joystick',
+    'COSTO: $250.00'
+  ].join('\n'),
   notas: 'Trae control remoto',
-  trabajo: 'Cambio de fuente de poder',
-  costo: '$850.00',
+  trabajo: 'TV LG: Cambio de fuente de poder; Control Sony: Cambio de joystick',
+  costo: '$1,100.00',
+  total: '$1,100.00',
   taller: 'Electrónica Chentel'
 }
 
@@ -164,6 +183,8 @@ export function MessagesCard(): ReactElement {
 
       <p className="mt-4 text-sm text-muted-foreground">
         Datos que puedes usar: <code>{'{folio}'}</code> <code>{'{nombre}'}</code>{' '}
+        <code>{'{aparatos}'}</code> (un renglón por aparato, al recibir) <code>{'{listos}'}</code>{' '}
+        (un renglón por aparato con trabajo y costo, al avisar) <code>{'{total}'}</code>{' '}
         <code>{'{aparato}'}</code> <code>{'{falla}'}</code> <code>{'{notas}'}</code>{' '}
         <code>{'{trabajo}'}</code> <code>{'{costo}'}</code> <code>{'{horario}'}</code>{' '}
         <code>{'{taller}'}</code>

@@ -53,7 +53,7 @@ renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto) 
 | Comando | Uso |
 |---|---|
 | `npm run dev` | App en desarrollo (datos en `.dev-data/`) |
-| `npm test` | vitest (94 pruebas en `server/test/`; nunca tocan `.dev-data`, ver trampa 11) |
+| `npm test` | vitest (96 pruebas en `server/test/`; nunca tocan `.dev-data`, ver trampa 11) |
 | `npm run typecheck` | tipos de main y renderer |
 | `npm run lint` | lint. Los errores que quedan en `components/ui/*` (shadcn) ya existían |
 | `npm run db:migrate` / `npm run db:seed` | migración nueva / datos de prueba (el seed solo corre sobre `.dev-data`) |
@@ -132,13 +132,15 @@ Lo de la sección 7 está hecho, con estas diferencias y detalles:
 - **Partes:** agrupadas por nombre (sin importar acentos ni mayúsculas) con "Usé 1" (`POST /parts/:id/use`; descuenta primero las compradas) y "Compré más". "Agotada" sale de la cantidad (0 = agotada). Las partes hechas a mano siempre son "Comprada"; las que salieron de un producto no cambian de nombre.
 - **Componentes nuevos compartidos:** `common/StatusTabs`, `common/SearchBox`, `common/MoneyInput`, `common/menu.ts` (renglones del menú "Más").
 - **Seed:** ahora trae 4 productos (uno por pestaña) y 4 partes.
+- **Decisión del usuario (22 dic):** a una nota ya hecha **no se le agregan aparatos**; si llega otro equipo después, se hace otra nota. Varios aparatos solo cuando los dejan juntos al recibir. Se quitó el botón del detalle y la ruta `POST /service-notes/:id/items` (quitar un aparato no entregado sí se puede).
+- **WhatsApp de "listo":** un bloque por aparato (APARATO / FALLA / TRABAJO / COSTO) con la variable `{listos}`, y `TOTAL: {total}` si son varios (decisión del usuario). Si en la base quedó guardada la plantilla de fábrica vieja (de recibido o de listo) se usa la nueva; las editadas a mano se respetan.
 
-**Pruebas:** `npm test` (94: además de las de B, varios aparatos, estado calculado, migración de datos viejos, búsqueda `1012-B`, Cargar más, productos y partes con errores en español). e2e nuevas: `c-dos-aparatos.mjs`, `c-lista-clientes.mjs`, `c-productos-partes.mjs`; `dos-pcs.mjs` ahora prueba "versiones distintas". Las viejas siguen pasando (`a1-papelera`, `dos-pcs`, `respaldo-restaurar`, `a2-asistente-principal`).
+**Pruebas:** `npm test` (96: además de las de B, varios aparatos, estado calculado, migración de datos viejos, búsqueda `1012-B`, Cargar más, productos y partes con errores en español). e2e nuevas: `c-dos-aparatos.mjs`, `c-lista-clientes.mjs`, `c-productos-partes.mjs`; `dos-pcs.mjs` ahora prueba "versiones distintas". Las viejas siguen pasando (`a1-papelera`, `dos-pcs`, `respaldo-restaurar`, `a2-asistente-principal`).
 
 **Pendiente con el usuario (Revisión 4):**
 - Imprimir en la **DYMO real** (Revisión 2 también lo esperaba) y elegirla en Configuración → Impresora de etiquetas.
 - Una nota con 2 aparatos de punta a punta en la Mac (recibir, etiquetas, listo, entregar uno y luego el otro).
-- Cómo debe decir el **WhatsApp de "ya está listo"** cuando se avisan varios aparatos juntos. Hoy sale: `Tu Celular Apple y Tele LG con falla: "Batería (Celular Apple), No enciende (Tele LG)" ya está listo…` (se lee raro). Preguntar si prefiere un renglón por aparato, como en el de "recibido" (`{aparatos}`).
+- Revisar el mensaje "Al entregar" con varios aparatos (hoy: "Tu TV LG y Control Sony fue entregado"): preguntar si también lo quiere un renglón por aparato.
 
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
@@ -373,7 +375,7 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
 
 **Servidor** (`controllers/service-notes.ts` ya usa zod):
 - `POST /service-notes` recibe `items: [...]` (1 a 10). Mantén por un tiempo la forma vieja de un solo aparato, o cambia todas las llamadas y pruebas de una vez (más limpio; lo prefiero).
-- Rutas por aparato: `PUT /service-notes/:id/items/:itemId` (estado, técnico que reparó, trabajo, costo), `POST /service-notes/:id/items` (agregar un aparato que se olvidó) y quitar un aparato (solo si no se ha entregado).
+- Rutas por aparato: `PUT /service-notes/:id/items/:itemId` (estado, técnico que reparó, trabajo, costo), ~~`POST /service-notes/:id/items` (agregar un aparato que se olvidó)~~ (se quitó: ver 2.3) y quitar un aparato (solo si no se ha entregado).
 - `POST /service-notes/:id/deliver` recibe `itemIds` (por defecto, todos los que estén listos). La garantía se crea por aparato entregado.
 - **WhatsApp:** las plantillas usan `{aparato}` y `{falla}`. Con varios aparatos:
   - recibido: un solo mensaje con la lista ("1. Celular Apple, falla: batería · 2. Laptop HP, falla: no enciende");
@@ -436,7 +438,7 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
   En el menú **"Más"**: editar, reimprimir etiqueta, garantía, cancelar, mandar a la Papelera. Todo con texto, nada escondido.
 - **Entregar varios:** si hay 2 o más listos, un diálogo con casillas (todos marcados) para entregar uno o varios a la vez. Un solo WhatsApp de entregado.
 - **Avisar:** un solo WhatsApp para los aparatos listos que no se han avisado.
-- **"+ Agregar otro aparato"** en el detalle, por si se olvidó al recibir.
+- ~~**"+ Agregar otro aparato"** en el detalle~~: se quitó por decisión del usuario (ver 2.3).
 - **Historial de WhatsApp** de la nota (`whatsappMessages` ya viene en `getNote`): enviado / pendiente / falló, con **"Reintentar"** en los que fallaron. La cola (`services/message-queue.ts`) ya reintenta sola y marca `failed` al pasar `MAX_ATTEMPTS`. Falta una ruta para reintentar a mano y mostrarlo en pantalla.
 - **Mensajes honestos (bug que sigue):** al entregar, `NoteDetail.tsx` (~línea 175) dice "Mensaje de WhatsApp enviado" siempre que la casilla estaba marcada, aunque solo se haya puesto en la cola. Debe decir "Aviso en camino" y el historial mostrar el resultado real.
 - El modo edición no debe perder lo escrito si llega un cambio en vivo de la otra PC (hoy `NoteDetail` no recarga mientras `editMode`; mantenlo).
