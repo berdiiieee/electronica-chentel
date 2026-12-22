@@ -53,6 +53,7 @@ export class RemotePrincipalTarget extends EventEmitter implements ApiTarget {
   constructor(
     private link: PrincipalLink,
     private token: string,
+    private local: { version: string; schema: string },
     private onHostChange: (host: string, port: number) => void
   ) {
     super()
@@ -129,8 +130,11 @@ export class RemotePrincipalTarget extends EventEmitter implements ApiTarget {
           return
         }
         req.setTimeout(0)
-        this.setState({ status: 'ready' })
         this.resetSilence()
+        void this.checkVersion().then((mismatch) => {
+          if (this.events !== req) return
+          this.setState(mismatch ?? { status: 'ready' })
+        })
         res.on(
           'data',
           createSseParser(
@@ -157,6 +161,25 @@ export class RemotePrincipalTarget extends EventEmitter implements ApiTarget {
     })
     req.end()
     this.events = req
+  }
+
+  /**
+   * La secundaria solo trabaja con una principal de la misma versión y el
+   * mismo esquema de base; si no, las pantallas mandarían datos que la otra no
+   * entiende. Una principal vieja (sin `version` en /health) también cuenta
+   * como distinta.
+   */
+  private async checkVersion(): Promise<ConnectionState | null> {
+    const res = await this.request({ method: 'GET', path: '/health' })
+    if (!res.ok) return null // si falla la consulta, la conexión de avisos lo notará
+    const data = (res.data ?? {}) as { version?: string; schema?: string }
+    const principal = { version: data.version ?? 'anterior', schema: data.schema ?? 'anterior' }
+    if (principal.version === this.local.version && principal.schema === this.local.schema)
+      return null
+    log.warn(
+      `[red] Versión distinta: principal ${principal.version}/${principal.schema}, esta PC ${this.local.version}/${this.local.schema}`
+    )
+    return { status: 'mismatch', principalName: this.link.name, principal, local: this.local }
   }
 
   private scheduleReconnect(delay: number): void {

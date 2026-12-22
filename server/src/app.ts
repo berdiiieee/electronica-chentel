@@ -17,6 +17,7 @@ import { errorHandler } from './middleware/error-handler'
 import { setupInitHandler, setupStatusHandler } from './controllers/setup'
 import { pairHandler } from './controllers/devices'
 import { eventsHandler } from './services/events'
+import { getAppInfo } from './services/app-info'
 
 // Los montos (Decimal) viajan como número, no como texto
 ;(Prisma.Decimal.prototype as unknown as { toJSON: () => number }).toJSON = function (
@@ -38,7 +39,7 @@ export function createApp(opts: { auth: RequestHandler; scope: 'local' | 'lan' }
   app.use(opts.auth)
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok' })
+    res.json({ status: 'ok', ...getAppInfo() })
   })
 
   if (opts.scope === 'local') {

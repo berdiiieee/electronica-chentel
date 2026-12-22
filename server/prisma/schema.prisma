@@ -34,12 +34,53 @@ model Client {
   @@map("clients")
 }
 
+/// Una nota = un folio (ID-1012) de un cliente. Los aparatos van en NoteItem
+/// (ID-1012-A, ID-1012-B; con un solo aparato la letra no se muestra).
 model ServiceNote {
-  id            String    @id @default(cuid())
+  id           String    @id @default(cuid())
   /// Número consecutivo del folio; nunca se repite (ver tabla counters)
-  ticketSeq     Int       @unique @map("ticket_seq")
-  ticketNumber  String    @unique @map("ticket_number")
-  date          DateTime  @default(now())
+  ticketSeq    Int       @unique @map("ticket_seq")
+  ticketNumber String    @unique @map("ticket_number")
+  date         DateTime  @default(now())
+  /// Resumen calculado de sus aparatos (ver server/src/lib/note-status.ts):
+  /// pending | completed | delivered | cancelled. Se recalcula en la misma
+  /// transacción cada vez que cambia un aparato; sirve para filtrar la lista.
+  status       String    @default("pending")
+  /// Cuándo se entregó el último aparato (solo si status = delivered)
+  deliveredAt  DateTime? @map("delivered_at")
+  searchText   String    @default("") @map("search_text")
+  deletedAt    DateTime? @map("deleted_at")
+  deletedBy    String?   @map("deleted_by")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  clientId String @map("client_id")
+  client   Client @relation(fields: [clientId], references: [id])
+
+  receivedById String?     @map("received_by_id")
+  receivedBy   Technician? @relation("ReceivedBy", fields: [receivedById], references: [id])
+
+  /// Si es un reingreso por garantía: la nota original (el aparato está en NoteItem.originalItemId)
+  originalNoteId String?       @map("original_note_id")
+  originalNote   ServiceNote?  @relation("WarrantyChain", fields: [originalNoteId], references: [id])
+  warrantyNotes  ServiceNote[] @relation("WarrantyChain")
+
+  items            NoteItem[]
+  whatsappMessages WhatsAppMessage[]
+
+  @@index([status, date])
+  @@index([clientId])
+  @@index([deletedAt])
+  @@map("service_notes")
+}
+
+/// Un aparato dentro de una nota. Cada uno tiene su estado, técnico, costo,
+/// garantía y etiqueta.
+model NoteItem {
+  id            String    @id @default(cuid())
+  /// A, B, C… (única dentro de la nota; no se reutiliza si se quita un aparato)
+  letter        String
+  position      Int       @default(0)
   deviceType    String?   @map("device_type")
   brand         String
   model         String?
@@ -52,33 +93,29 @@ model ServiceNote {
   status        String    @default("pending")
   rework        Boolean   @default(false)
   workDone      String?   @map("work_done")
-  deliveredAt   DateTime? @map("delivered_at")
+  /// Cuándo se le avisó al cliente que este aparato está listo
   notifiedAt    DateTime? @map("notified_at")
-  searchText    String    @default("") @map("search_text")
-  deletedAt     DateTime? @map("deleted_at")
-  deletedBy     String?   @map("deleted_by")
+  /// Cuándo se le regresó al cliente (también los que no tienen arreglo)
+  deliveredAt   DateTime? @map("delivered_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  clientId String @map("client_id")
-  client   Client @relation(fields: [clientId], references: [id])
+  noteId String      @map("note_id")
+  note   ServiceNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
 
-  receivedById String?     @map("received_by_id")
-  receivedBy   Technician? @relation("ReceivedBy", fields: [receivedById], references: [id])
   repairedById String?     @map("repaired_by_id")
   repairedBy   Technician? @relation("RepairedBy", fields: [repairedById], references: [id])
 
-  originalNoteId String?       @map("original_note_id")
-  originalNote   ServiceNote?  @relation("WarrantyChain", fields: [originalNoteId], references: [id])
-  warrantyNotes  ServiceNote[] @relation("WarrantyChain")
+  /// Reingreso por garantía: el aparato original
+  originalItemId String?    @map("original_item_id")
+  originalItem   NoteItem?  @relation("ItemWarrantyChain", fields: [originalItemId], references: [id], onDelete: SetNull)
+  warrantyItems  NoteItem[] @relation("ItemWarrantyChain")
 
-  warranty         Warranty?
-  whatsappMessages WhatsAppMessage[]
+  warranty Warranty?
 
-  @@index([status, date])
-  @@index([clientId])
-  @@index([deletedAt])
-  @@map("service_notes")
+  @@unique([noteId, letter])
+  @@index([repairedById])
+  @@map("note_items")
 }
 
 model Technician {
@@ -90,11 +127,12 @@ model Technician {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   receivedNotes ServiceNote[] @relation("ReceivedBy")
-  repairedNotes ServiceNote[] @relation("RepairedBy")
+  repairedItems NoteItem[]    @relation("RepairedBy")
 
   @@map("technicians")
 }
 
+/// Garantía de un aparato entregado
 model Warranty {
   id        String   @id @default(cuid())
   startDate DateTime @default(now()) @map("start_date")
@@ -103,8 +141,8 @@ model Warranty {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  serviceNoteId String      @unique @map("service_note_id")
-  serviceNote   ServiceNote @relation(fields: [serviceNoteId], references: [id], onDelete: Cascade)
+  noteItemId String   @unique @map("note_item_id")
+  noteItem   NoteItem @relation(fields: [noteItemId], references: [id], onDelete: Cascade)
 
   @@map("warranties")
 }

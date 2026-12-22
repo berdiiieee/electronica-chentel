@@ -8,10 +8,18 @@ router.get('/counts', notes.countNotes)
 router.get('/:id', notes.getNote)
 router.post('/', notes.createNote)
 router.put('/:id', notes.updateNote)
+router.delete('/:id', notes.deleteNote)
+
+// Aparatos de la nota (ID-1012-A, ID-1012-B…)
+router.post('/:id/items', notes.addItem)
+router.put('/:id/items/:itemId', notes.updateItem)
+router.delete('/:id/items/:itemId', notes.removeItem)
+router.post('/:id/items/:itemId/ready', notes.markItemReady)
+
+router.post('/:id/notify', notes.notifyClient)
 router.post('/:id/deliver', notes.deliverNote)
 router.post('/:id/warranty', notes.createWarrantyNote)
-router.post('/:id/notify', notes.notifyClient)
 router.post('/:id/send-received', notes.resendReceivedMessage)
-router.delete('/:id', notes.deleteNote)
+router.post('/:id/messages/:messageId/retry', notes.retryMessage)
 
 export default router

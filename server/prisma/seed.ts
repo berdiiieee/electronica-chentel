@@ -10,6 +10,7 @@ import path from 'path'
 import { PrismaClient } from '@prisma/client'
 import { normalizeText, buildSearchText } from '../src/lib/text'
 import { formatTicket } from '../src/services/ticket'
+import { noteSearchText, summarizeNoteStatus } from '../src/lib/note-status'
 import { hashSecret, normalizeRecoveryCode } from '../src/lib/secret-hash'
 
 /** PIN y código de recuperación de PRUEBA (solo .dev-data). */
@@ -58,6 +59,20 @@ interface NoteSeed {
   warrantyDays?: number
   rework: boolean
   originalTicketRef?: string
+  /** Más aparatos en la misma nota (B, C…) */
+  more?: ItemSeed[]
+}
+
+interface ItemSeed {
+  deviceType: string
+  brand: string
+  model?: string
+  defect: string
+  notes?: string
+  workDone?: string
+  estimatedCost?: number
+  finalCost?: number
+  status: string
 }
 
 const noteData: NoteSeed[] = [
@@ -124,7 +139,19 @@ const noteData: NoteSeed[] = [
     finalCost: 450,
     status: 'completed',
     daysAgo: 45,
-    rework: false
+    rework: false,
+    more: [
+      {
+        deviceType: 'Monitor',
+        brand: 'Samsung',
+        model: 'Odyssey G5',
+        defect: 'Líneas en la pantalla',
+        workDone: 'Se cambió el cable flex del panel.',
+        estimatedCost: 900,
+        finalCost: 900,
+        status: 'delivered'
+      }
+    ]
   },
   {
     ticketNumber: 'ID-1005',
@@ -212,7 +239,19 @@ const noteData: NoteSeed[] = [
     estimatedCost: 700,
     status: 'pending',
     daysAgo: 10,
-    rework: false
+    rework: false,
+    more: [
+      {
+        deviceType: 'Control',
+        brand: 'Sony',
+        model: 'DualSense',
+        defect: 'Drift en el stick izquierdo',
+        estimatedCost: 250,
+        status: 'completed',
+        workDone: 'Cambio de módulo de stick.',
+        finalCost: 250
+      }
+    ]
   },
   {
     ticketNumber: 'ID-1011',
@@ -261,6 +300,8 @@ async function main(): Promise<void> {
   console.log('Borrando datos de prueba…')
   await prisma.whatsAppMessage.deleteMany()
   await prisma.warranty.deleteMany()
+  await prisma.noteItem.updateMany({ data: { originalItemId: null } })
+  await prisma.noteItem.deleteMany()
   await prisma.serviceNote.updateMany({ data: { originalNoteId: null } })
   await prisma.serviceNote.deleteMany()
   await prisma.client.deleteMany()
@@ -295,50 +336,83 @@ async function main(): Promise<void> {
     const noteDate = daysAgo(n.daysAgo)
     const ticketSeq = Number(n.ticketNumber.replace('ID-', ''))
     lastSeq = Math.max(lastSeq, ticketSeq)
+    const items = [
+      { ...n, letter: 'A' },
+      ...(n.more ?? []).map((m, k) => ({
+        ...m,
+        letter: String.fromCharCode(66 + k),
+        rework: false,
+        serialNumber: undefined as string | undefined
+      }))
+    ]
+    const ticketNumber = formatTicket(ticketSeq)
+    const summary = summarizeNoteStatus(
+      items.map((it) => ({
+        status: it.status,
+        deliveredAt: it.status === 'delivered' ? noteDate : null
+      }))
+    )
     const note = await prisma.serviceNote.create({
       data: {
         ticketSeq,
-        ticketNumber: formatTicket(ticketSeq),
+        ticketNumber,
         clientId: clients[n.clientIdx].id,
-        deviceType: n.deviceType,
-        brand: n.brand,
-        model: n.model ?? null,
-        serialNumber: n.serialNumber ?? null,
-        defect: n.defect,
-        notes: n.notes ?? null,
-        workDone: n.workDone ?? null,
-        estimatedCost: n.estimatedCost ?? undefined,
-        finalCost: n.finalCost ?? undefined,
-        status: n.status,
-        rework: n.rework,
+        status: summary,
         date: noteDate,
         createdAt: noteDate,
-        deliveredAt: n.status === 'delivered' ? noteDate : null,
+        deliveredAt: summary === 'delivered' ? noteDate : null,
         originalNoteId: n.originalTicketRef ? noteMap.get(n.originalTicketRef) : undefined,
         receivedById: technicians[i % technicians.length].id,
-        searchText: buildSearchText(
-          n.ticketNumber,
-          n.deviceType,
-          n.brand,
-          n.model,
-          n.serialNumber,
-          n.defect
-        )
+        searchText: noteSearchText(ticketNumber, items)
       }
     })
     noteMap.set(n.ticketNumber, note.id)
 
-    if (n.status === 'delivered' && n.warrantyDays) {
-      const endDate = new Date(noteDate)
-      endDate.setDate(endDate.getDate() + n.warrantyDays)
-      await prisma.warranty.create({
+    for (const [pos, it] of items.entries()) {
+      const delivered = it.status === 'delivered'
+      const item = await prisma.noteItem.create({
         data: {
-          serviceNoteId: note.id,
-          startDate: noteDate,
-          endDate,
-          isActive: endDate > new Date()
+          noteId: note.id,
+          letter: it.letter,
+          position: pos,
+          deviceType: it.deviceType,
+          brand: it.brand,
+          model: it.model ?? null,
+          serialNumber: it.serialNumber ?? null,
+          defect: it.defect,
+          notes: it.notes ?? null,
+          workDone: it.workDone ?? null,
+          estimatedCost: it.estimatedCost ?? undefined,
+          finalCost: it.finalCost ?? undefined,
+          status: it.status,
+          rework: it.rework,
+          deliveredAt: delivered ? noteDate : null,
+          repairedById:
+            it.status === 'pending' ? null : technicians[(i + 1) % technicians.length].id,
+          createdAt: noteDate,
+          originalItemId:
+            n.originalTicketRef && pos === 0
+              ? ((
+                  await prisma.noteItem.findFirst({
+                    where: { noteId: noteMap.get(n.originalTicketRef), letter: 'A' }
+                  })
+                )?.id ?? null)
+              : null
         }
       })
+
+      if (delivered && n.warrantyDays) {
+        const endDate = new Date(noteDate)
+        endDate.setDate(endDate.getDate() + n.warrantyDays)
+        await prisma.warranty.create({
+          data: {
+            noteItemId: item.id,
+            startDate: noteDate,
+            endDate,
+            isActive: endDate > new Date()
+          }
+        })
+      }
     }
   }
   await prisma.counter.update({ where: { name: 'ticket' }, data: { value: lastSeq } })

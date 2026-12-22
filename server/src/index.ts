@@ -3,7 +3,8 @@ import { once } from 'events'
 import type { AddressInfo } from 'net'
 import type { Server } from 'http'
 import { loadConfig, sqliteUrl } from './config'
-import { runMigrations } from './db/migrate'
+import { listMigrations, runMigrations } from './db/migrate'
+import { setAppInfo } from './services/app-info'
 
 /**
  * Servidor interno de Chentel. Lo arranca el proceso principal de Electron como
@@ -32,6 +33,10 @@ async function main(): Promise<void> {
   if (migrations.applied.length) {
     console.log(`[db] Migraciones aplicadas: ${migrations.applied.join(', ')}`)
   }
+  setAppInfo({
+    version: config.appVersion,
+    schema: listMigrations(config.migrationsDir).pop() ?? 'desconocido'
+  })
 
   // Se cargan después de fijar DATABASE_URL
   const { prisma } = await import('./lib/prisma')

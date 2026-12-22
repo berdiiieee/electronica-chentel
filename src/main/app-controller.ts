@@ -1,4 +1,6 @@
 import os from 'os'
+import fs from 'fs'
+import { app } from 'electron'
 import { EventEmitter } from 'events'
 import type { AppPaths } from './paths'
 import { prismaEngineEnv } from './paths'
@@ -35,6 +37,22 @@ export interface AppInfo {
   backupDir: string
   /** Solo secundaria: última copia del respaldo de la principal */
   secondaryCopy: { lastAt: string; file: string } | null
+}
+
+/** Nombre de la última migración que trae este programa (identifica el esquema de la base). */
+function lastMigration(dir: string): string {
+  try {
+    return (
+      fs
+        .readdirSync(dir, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .map((d) => d.name)
+        .sort()
+        .pop() ?? 'desconocido'
+    )
+  } catch {
+    return 'desconocido'
+  }
 }
 
 function localAddresses(): string[] {
@@ -134,6 +152,7 @@ export class AppController extends EventEmitter {
       CHENTEL_PORT: '0',
       ...(this.config.deviceName ? { CHENTEL_DEVICE_NAME: this.config.deviceName } : {}),
       CHENTEL_BACKUP_DEFAULT_DIR: this.paths.backupDir,
+      CHENTEL_APP_VERSION: app.getVersion(),
       ...prismaEngineEnv()
     })
     server.on('lan', (msg: { type: string; port?: number; message?: string }) => {
@@ -219,7 +238,8 @@ export class AppController extends EventEmitter {
       this.emit('info', this.info())
       return
     }
-    const remote = new RemotePrincipalTarget(link, token, (host, port) => {
+    const local = { version: app.getVersion(), schema: lastMigration(this.paths.migrationsDir) }
+    const remote = new RemotePrincipalTarget(link, token, local, (host, port) => {
       if (!this.config.principal) return
       this.config.principal = { ...this.config.principal, host, port }
       writeConfig(this.paths.configPath, this.config)

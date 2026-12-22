@@ -78,10 +78,10 @@ export async function getSuggestions(
     include: { brands: true, defects: true }
   })
 
-  const noteFilter = { deviceType: found.name, deletedAt: null }
+  const itemFilter = { deviceType: found.name, note: { deletedAt: null } }
   const [brandUsage, defectUsage] = await Promise.all([
-    prisma.serviceNote.groupBy({ by: ['brand'], where: noteFilter, _count: { _all: true } }),
-    prisma.serviceNote.groupBy({ by: ['defect'], where: noteFilter, _count: { _all: true } })
+    prisma.noteItem.groupBy({ by: ['brand'], where: itemFilter, _count: { _all: true } }),
+    prisma.noteItem.groupBy({ by: ['defect'], where: itemFilter, _count: { _all: true } })
   ])
 
   const rank = (catalog: string[], usage: { label: string; count: number }[]): string[] => {

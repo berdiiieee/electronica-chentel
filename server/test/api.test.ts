@@ -1,20 +1,28 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { startTestServer, type TestServer } from './helpers'
 
-type Note = { id: string; ticketNumber: string; status: string }
+type Item = {
+  id: string
+  letter: string
+  status: string
+  deviceType: string | null
+  finalCost: number | null
+  deliveredAt: string | null
+  warranty: object | null
+}
+type Note = { id: string; ticketNumber: string; status: string; items: Item[] }
+type Page = { notes: Note[]; nextCursor: string | null }
 type Client = { id: string; name: string; phone: string }
 
 let t: TestServer
 let client: Client
 
 async function newNote(overrides: Record<string, unknown> = {}): Promise<Note> {
+  const { items, sendWhatsApp, ...item } = overrides
   const r = await t.req<Note>('POST', '/api/service-notes', {
     clientId: client.id,
-    deviceType: 'tele',
-    brand: 'LG',
-    defect: 'No enciende',
-    sendWhatsApp: false,
-    ...overrides
+    items: items ?? [{ deviceType: 'tele', brand: 'LG', defect: 'No enciende', ...item }],
+    sendWhatsApp: sendWhatsApp ?? false
   })
   expect(r.status).toBe(201)
   return r.data
@@ -78,8 +86,8 @@ describe('folio', () => {
     const d = await newNote()
     expect(d.ticketNumber).toBe('ID-10002')
 
-    const list = await t.req<Note[]>('GET', '/api/service-notes?sortBy=ticketNumber&sortOrder=desc')
-    expect(list.data.slice(0, 3).map((n) => n.ticketNumber)).toEqual([
+    const list = await t.req<Page>('GET', '/api/service-notes?sortOrder=desc')
+    expect(list.data.notes.slice(0, 3).map((n) => n.ticketNumber)).toEqual([
       'ID-10002',
       'ID-10000',
       'ID-9999'
@@ -88,8 +96,8 @@ describe('folio', () => {
 
   it('resuelve sinónimos del aparato ("tele" → TV / Television)', async () => {
     const n = await newNote({ deviceType: 'TELE' })
-    const full = await t.req<{ deviceType: string }>('GET', `/api/service-notes/${n.id}`)
-    expect(full.data.deviceType).toBe('TV / Television')
+    const full = await t.req<Note>('GET', `/api/service-notes/${n.id}`)
+    expect(full.data.items[0].deviceType).toBe('TV / Television')
   })
 })
 
@@ -98,8 +106,8 @@ describe('papelera', () => {
     const n = await newNote({ brand: 'Papelera' })
     await t.req('DELETE', `/api/service-notes/${n.id}`)
 
-    const list = await t.req<Note[]>('GET', '/api/service-notes')
-    expect(list.data.find((x) => x.id === n.id)).toBeUndefined()
+    const list = await t.req<Page>('GET', '/api/service-notes')
+    expect(list.data.notes.find((x) => x.id === n.id)).toBeUndefined()
     expect((await t.req('GET', `/api/service-notes/${n.id}`)).status).toBe(404)
 
     const trash = await t.req<{ notes: { id: string; deletedBy: string }[] }>('GET', '/api/trash')
@@ -114,7 +122,9 @@ describe('papelera', () => {
 describe('entregar', () => {
   it('no se puede poner "Entregado" editando (hay que usar Entregar)', async () => {
     const n = await newNote()
-    const r = await t.req('PUT', `/api/service-notes/${n.id}`, { status: 'delivered' })
+    const r = await t.req('PUT', `/api/service-notes/${n.id}/items/${n.items[0].id}`, {
+      status: 'delivered'
+    })
     expect(r.status).toBe(400)
   })
 
@@ -130,28 +140,25 @@ describe('entregar', () => {
       }
     )
     expect(r.status).toBe(200)
-    const full = await t.req<{ status: string; finalCost: number; warranty: object }>(
-      'GET',
-      `/api/service-notes/${n.id}`
-    )
+    const full = await t.req<Note>('GET', `/api/service-notes/${n.id}`)
     expect(full.data.status).toBe('delivered')
-    expect(full.data.finalCost).toBe(350.5)
-    expect(full.data.warranty).toBeTruthy()
+    expect(full.data.items[0].finalCost).toBe(350.5)
+    expect(full.data.items[0].warranty).toBeTruthy()
     expect((await t.req('POST', `/api/service-notes/${n.id}/deliver`, {})).status).toBe(400)
   })
 
   it('si algo falla a la mitad, no queda nada a medias', async () => {
     const n = await newNote()
     // Falla simulada: la base rechaza marcar como entregado (después de crear la garantía)
-    await t.exec(`CREATE TRIGGER falla_simulada BEFORE UPDATE OF status ON service_notes
+    await t.exec(`CREATE TRIGGER falla_simulada BEFORE UPDATE OF status ON note_items
              WHEN NEW.status = 'delivered' BEGIN SELECT RAISE(ABORT, 'falla simulada'); END`)
     const r = await t.req('POST', `/api/service-notes/${n.id}/deliver`, { sendWhatsApp: false })
     await t.exec('DROP TRIGGER falla_simulada')
 
     expect(r.status).toBeGreaterThanOrEqual(400)
     const [w] = await t.sql<{ c: number | bigint }>(
-      'SELECT COUNT(*) AS c FROM warranties WHERE service_note_id = ?',
-      n.id
+      'SELECT COUNT(*) AS c FROM warranties WHERE note_item_id = ?',
+      n.items[0].id
     )
     expect(Number(w.c)).toBe(0) // la garantía se deshizo junto con la entrega
     const full = await t.req<{ status: string }>('GET', `/api/service-notes/${n.id}`)
@@ -181,5 +188,208 @@ describe('whatsapp', () => {
     expect(full.data.whatsappMessages[0].status).toBe('pending')
     expect(full.data.whatsappMessages[0].message).toContain(n.ticketNumber)
     expect(full.data.whatsappMessages[0].message).not.toContain('NOTAS:') // sin notas, la línea no se manda
+  })
+})
+
+describe('varios aparatos en una nota', () => {
+  const two = [
+    { deviceType: 'celular', brand: 'Apple', defect: 'Batería' },
+    { deviceType: 'laptop', brand: 'HP', defect: 'No enciende' }
+  ]
+
+  it('dice de qué aparato es el error', async () => {
+    const r = await t.req<{ error: string }>('POST', '/api/service-notes', {
+      clientId: client.id,
+      items: [two[0], { deviceType: 'laptop', brand: 'HP', defect: '' }],
+      sendWhatsApp: false
+    })
+    expect(r.status).toBe(400)
+    expect(r.data.error).toBe('Aparato B: falta la falla')
+    const none = await t.req<{ error: string }>('POST', '/api/service-notes', {
+      clientId: client.id,
+      items: []
+    })
+    expect(none.data.error).toBe('Agrega al menos un aparato')
+  })
+
+  it('un folio con aparatos A y B; se busca por 1012-B o 1012b', async () => {
+    const n = await newNote({ items: two })
+    expect(n.items.map((i) => i.letter)).toEqual(['A', 'B'])
+    const digits = n.ticketNumber.replace(/\D/g, '')
+    for (const q of [`${digits}-B`, `${digits}b`, `ID-${digits}-b`]) {
+      const r = await t.req<Page>('GET', `/api/service-notes?q=${encodeURIComponent(q)}`)
+      expect(r.data.notes.map((x) => x.id)).toContain(n.id)
+    }
+  })
+
+  it('entregar uno de dos: la nota sigue en taller; al entregar el otro pasa a Entregados', async () => {
+    const n = await newNote({ items: two })
+    const [a, b] = n.items
+    const ready = await t.req<Note>('POST', `/api/service-notes/${n.id}/items/${a.id}/ready`, {
+      workNotes: 'Cambio de batería',
+      finalCost: 900
+    })
+    expect(ready.status).toBe(200)
+    expect(ready.data.status).toBe('pending') // B sigue en reparación
+
+    const d1 = await t.req<{ status: string; delivered: { code: string }[] }>(
+      'POST',
+      `/api/service-notes/${n.id}/deliver`,
+      { itemIds: [a.id], sendWhatsApp: false }
+    )
+    expect(d1.status).toBe(200)
+    expect(d1.data.status).toBe('pending')
+    expect(d1.data.delivered[0].code).toBe(`${n.ticketNumber}-A`)
+
+    // Sin decir cuál, entrega los que estén listos (B todavía no)
+    const nothing = await t.req('POST', `/api/service-notes/${n.id}/deliver`, {
+      sendWhatsApp: false
+    })
+    expect(nothing.status).toBe(200) // B es el único que queda: se entrega
+    const full = await t.req<Note>('GET', `/api/service-notes/${n.id}`)
+    expect(full.data.status).toBe('delivered')
+    expect(full.data.items.every((i) => i.warranty)).toBe(true)
+
+    const audit = await t.sql<{ summary: string }>(
+      "SELECT summary FROM audit_log WHERE entity_id = ? AND action = 'deliver' ORDER BY created_at",
+      n.id
+    )
+    expect(audit[0].summary).toContain(`Entregó ${n.ticketNumber}-A`)
+  })
+
+  it('con dos listos y sin decir cuál, se entregan los dos; con dos en taller, hay que elegir', async () => {
+    const n = await newNote({ items: two })
+    const r = await t.req<{ error: string }>('POST', `/api/service-notes/${n.id}/deliver`, {
+      sendWhatsApp: false
+    })
+    expect(r.status).toBe(400)
+    expect(r.data.error).toContain('Elige')
+    for (const it of n.items)
+      await t.req('POST', `/api/service-notes/${n.id}/items/${it.id}/ready`, {})
+    const listed = await t.req<Page>('GET', '/api/service-notes?status=completed')
+    expect(listed.data.notes.map((x) => x.id)).toContain(n.id)
+    const ok = await t.req<{ delivered: unknown[] }>('POST', `/api/service-notes/${n.id}/deliver`, {
+      sendWhatsApp: false
+    })
+    expect(ok.data.delivered).toHaveLength(2)
+  })
+
+  it('"no tiene arreglo" espera al cliente y al devolverlo no da garantía', async () => {
+    const n = await newNote()
+    const item = n.items[0]
+    const r = await t.req<Note>('PUT', `/api/service-notes/${n.id}/items/${item.id}`, {
+      status: 'unrepairable'
+    })
+    expect(r.data.status).toBe('completed') // en "Listos para entregar"
+    await t.req('POST', `/api/service-notes/${n.id}/deliver`, { sendWhatsApp: false })
+    const full = await t.req<Note>('GET', `/api/service-notes/${n.id}`)
+    expect(full.data.status).toBe('delivered')
+    expect(full.data.items[0].status).toBe('unrepairable')
+    expect(full.data.items[0].deliveredAt).toBeTruthy()
+    expect(full.data.items[0].warranty).toBeNull()
+  })
+
+  it('agregar un aparato olvidado y quitar uno no entregado', async () => {
+    const n = await newNote()
+    const added = await t.req<Note>('POST', `/api/service-notes/${n.id}/items`, {
+      deviceType: 'control',
+      brand: 'Sony',
+      defect: 'Drift'
+    })
+    expect(added.status).toBe(201)
+    expect(added.data.items.map((i) => i.letter)).toEqual(['A', 'B'])
+    const b = added.data.items[1]
+    const removed = await t.req<Note>('DELETE', `/api/service-notes/${n.id}/items/${b.id}`)
+    expect(removed.data.items).toHaveLength(1)
+    const last = await t.req<{ error: string }>(
+      'DELETE',
+      `/api/service-notes/${n.id}/items/${n.items[0].id}`
+    )
+    expect(last.status).toBe(400)
+    expect(last.data.error).toContain('Papelera')
+  })
+
+  it('garantía por aparato: nota nueva ligada al aparato original', async () => {
+    const n = await newNote({ items: two })
+    await t.req('POST', `/api/service-notes/${n.id}/deliver`, {
+      itemIds: [n.items[1].id],
+      sendWhatsApp: false
+    })
+    const noItem = await t.req<{ error: string }>('POST', `/api/service-notes/${n.id}/warranty`, {
+      defect: 'Volvió a fallar'
+    })
+    expect(noItem.data.error).toContain('Elige')
+    const notDelivered = await t.req('POST', `/api/service-notes/${n.id}/warranty`, {
+      itemId: n.items[0].id,
+      defect: 'Volvió a fallar'
+    })
+    expect(notDelivered.status).toBe(400)
+
+    const w = await t.req<Note & { originalNoteId: string; items: { notes: string; rework: boolean }[] }>(
+      'POST',
+      `/api/service-notes/${n.id}/warranty`,
+      { itemId: n.items[1].id, defect: 'Volvió a fallar' }
+    )
+    expect(w.status).toBe(201)
+    expect(w.data.originalNoteId).toBe(n.id)
+    expect(w.data.items[0].rework).toBe(true)
+    expect(w.data.items[0].notes).toContain(`${n.ticketNumber}-B`)
+  })
+
+  it('"Cargar más" trae las siguientes sin repetir', async () => {
+    const first = await t.req<Page>('GET', '/api/service-notes?limit=3')
+    expect(first.data.notes).toHaveLength(3)
+    expect(first.data.nextCursor).toBeTruthy()
+    const second = await t.req<Page>(
+      'GET',
+      `/api/service-notes?limit=3&cursor=${encodeURIComponent(first.data.nextCursor!)}`
+    )
+    const ids = new Set(first.data.notes.map((n) => n.id))
+    expect(second.data.notes.length).toBeGreaterThan(0)
+    expect(second.data.notes.some((n) => ids.has(n.id))).toBe(false)
+  })
+
+  it('un solo WhatsApp de recibido que nombra los dos aparatos', async () => {
+    const n = await newNote({ items: two, sendWhatsApp: true })
+    await new Promise((r) => setTimeout(r, 300))
+    const full = await t.req<{ whatsappMessages: { message: string }[] }>(
+      'GET',
+      `/api/service-notes/${n.id}`
+    )
+    expect(full.data.whatsappMessages).toHaveLength(1)
+    const msg = full.data.whatsappMessages[0].message
+    expect(msg).toContain(`APARATO ${n.ticketNumber}-A: Smartphone Apple`)
+    expect(msg).toContain(`APARATO ${n.ticketNumber}-B: Laptop HP`)
+    expect(msg).toContain('FALLA: No enciende')
+  })
+
+  it('reintentar un WhatsApp que falló lo regresa a la cola', async () => {
+    const n = await newNote({ sendWhatsApp: true })
+    await new Promise((r) => setTimeout(r, 300))
+    const [m] = await t.sql<{ id: string }>(
+      'SELECT id FROM whatsapp_messages WHERE service_note_id = ?',
+      n.id
+    )
+    await t.exec("UPDATE whatsapp_messages SET status = 'failed', attempts = 5 WHERE id = ?", m.id)
+    const r = await t.req<{ status: string }>(
+      'POST',
+      `/api/service-notes/${n.id}/messages/${m.id}/retry`
+    )
+    expect(r.status).toBe(200)
+    expect(r.data.status).toBe('pending') // sin WhatsApp conectado queda en espera
+    const [row] = await t.sql<{ status: string; attempts: number | bigint }>(
+      'SELECT status, attempts FROM whatsapp_messages WHERE id = ?',
+      m.id
+    )
+    expect(row.status).toBe('pending')
+    expect(Number(row.attempts)).toBe(0)
+  })
+})
+
+describe('versión', () => {
+  it('/health dice la versión y el esquema', async () => {
+    const r = await t.req<{ version: string; schema: string }>('GET', '/api/health', undefined, null)
+    expect(r.data.version).toBeTruthy()
+    expect(r.data.schema).toBeTruthy()
   })
 })

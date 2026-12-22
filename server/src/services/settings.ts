@@ -37,8 +37,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     '[ELECTRONICA CHENTEL]',
     'ID: {folio}',
     'NOMBRE: {nombre}',
-    'APARATO: {aparato}',
-    'FALLA: {falla}',
+    '{aparatos}',
     'NOTAS: {notas}',
     'Gracias por dejar tu equipo con nosotros!',
     'Trabajaremos para notificarte lo antes posible :)'
@@ -106,6 +105,10 @@ export async function setInternal(key: string, value: unknown): Promise<void> {
 }
 
 /**
+ * Variables de las plantillas: {folio} {nombre} {aparato} {falla} {aparatos}
+ * {notas} {trabajo} {costo} {horario} {taller}. {aparatos} es la lista
+ * "APARATO: … / FALLA: …" de todos los aparatos de los que se avisa.
+ *
  * Llena una plantilla de mensaje. Las líneas cuyos datos quedan vacíos se quitan
  * (por ejemplo "Costo: {costo}" si todavía no hay costo).
  */

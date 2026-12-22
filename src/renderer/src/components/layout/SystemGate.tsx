@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
-import { AlertTriangle, Link2Off, Loader2, RotateCw, WifiOff } from 'lucide-react'
+import { AlertTriangle, ArrowUpCircle, Link2Off, Loader2, RotateCw, WifiOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { useSystem } from '@/lib/system'
@@ -54,6 +54,28 @@ export function SystemGate({ children }: Readonly<{ children: ReactNode }>): Rea
   }
 
   if (status === 'unlinked') return <Unlinked principalName={connection.principalName} />
+
+  if (status === 'mismatch') {
+    return (
+      <FullScreen>
+        <ArrowUpCircle className="size-14 text-warning" aria-hidden />
+        <h1 className="text-2xl font-bold">Las dos PCs tienen versiones distintas</h1>
+        <p className="max-w-lg text-lg text-muted-foreground">
+          Esta PC tiene otra versión del programa que la PC principal ({connection.principalName}).
+          Actualiza las dos para que tengan la misma versión; después esta pantalla se conecta
+          sola.
+        </p>
+        <p className="rounded-lg bg-muted px-4 py-2 font-mono text-sm text-muted-foreground">
+          Principal: {connection.principal.version} · {connection.principal.schema}
+          <br />
+          Esta PC: {connection.local.version} · {connection.local.schema}
+        </p>
+        <Button size="lg" variant="outline" onClick={() => window.chentel.retry()}>
+          <RotateCw aria-hidden /> Revisar de nuevo
+        </Button>
+      </FullScreen>
+    )
+  }
 
   if (!wasReady) {
     if (status === 'offline') return <WaitingPrincipal name={connection.principalName} />

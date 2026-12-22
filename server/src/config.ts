@@ -20,6 +20,8 @@ export interface ServerConfig {
   apiToken: string
   /** Nombre de esta PC, para "borrado por" y el historial */
   deviceName: string
+  /** Versión del programa (app.getVersion() en main) */
+  appVersion: string
 }
 
 function required(name: string): string {
@@ -38,7 +40,8 @@ export function loadConfig(): ServerConfig {
     host: process.env.CHENTEL_HOST ?? '127.0.0.1',
     port: Number(process.env.CHENTEL_PORT ?? 0),
     apiToken: required('CHENTEL_API_TOKEN'),
-    deviceName: process.env.CHENTEL_DEVICE_NAME ?? os.hostname()
+    deviceName: process.env.CHENTEL_DEVICE_NAME ?? os.hostname(),
+    appVersion: process.env.CHENTEL_APP_VERSION ?? 'dev'
   }
 }
 

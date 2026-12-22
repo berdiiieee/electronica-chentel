@@ -42,10 +42,11 @@ export async function listClients(req: Request, res: Response): Promise<void> {
               select: {
                 id: true,
                 ticketNumber: true,
-                deviceType: true,
-                brand: true,
-                model: true,
-                date: true
+                date: true,
+                items: {
+                  orderBy: { position: 'asc' },
+                  select: { letter: true, deviceType: true, brand: true, model: true }
+                }
               }
             }
           }

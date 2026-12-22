@@ -1,43 +1,91 @@
 import { Request, Response } from 'express'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
-import prisma from '../lib/prisma'
+import prisma, { type Tx } from '../lib/prisma'
 import { badRequest, notFound } from '../lib/errors'
-import { buildSearchText, normalizeText, onlyDigits } from '../lib/text'
-import { parse, optionalText, requiredText, optionalMoney, NOTE_STATUSES } from '../lib/validate'
+import { normalizeText, onlyDigits } from '../lib/text'
+import { parse, optionalText, requiredText, optionalMoney } from '../lib/validate'
+import {
+  isItemClosed,
+  isItemDeliverable,
+  isItemWaitingPickup,
+  itemCode,
+  nextLetter,
+  noteSearchText,
+  summarizeNoteStatus
+} from '../lib/note-status'
 import { deviceOf } from '../middleware/auth'
 import { nextTicket } from '../services/ticket'
 import { ensureCatalogEntries } from '../services/catalog'
-import { getSettings, renderTemplate } from '../services/settings'
+import { getSettings, renderTemplate, type AppSettings } from '../services/settings'
 import { messageQueue } from '../services/message-queue'
 import { audit } from '../services/audit'
 
 const LIVE = { deletedAt: null }
+const MAX_ITEMS = 10
+
+const technicianSelect = { select: { id: true, name: true } } as const
 
 const listInclude = {
   client: { select: { id: true, name: true, phone: true, phoneCountry: true } },
-  warranty: true,
-  receivedBy: { select: { id: true, name: true } },
-  repairedBy: { select: { id: true, name: true } }
+  receivedBy: technicianSelect,
+  items: {
+    orderBy: [{ position: 'asc' }, { letter: 'asc' }],
+    include: { repairedBy: technicianSelect, warranty: true }
+  }
 } satisfies Prisma.ServiceNoteInclude
 
-function deviceLabel(
-  deviceType?: string | null,
-  brand?: string | null,
-  model?: string | null
-): string {
-  return [deviceType, brand, model].filter((v) => v && v.trim()).join(' ')
-}
+const detailInclude = {
+  client: true,
+  receivedBy: technicianSelect,
+  items: {
+    orderBy: [{ position: 'asc' }, { letter: 'asc' }],
+    include: {
+      repairedBy: technicianSelect,
+      warranty: true,
+      originalItem: {
+        select: {
+          id: true,
+          letter: true,
+          note: { select: { id: true, ticketNumber: true, _count: { select: { items: true } } } }
+        }
+      },
+      warrantyItems: {
+        where: { note: LIVE },
+        select: {
+          id: true,
+          letter: true,
+          status: true,
+          defect: true,
+          note: { select: { id: true, ticketNumber: true, createdAt: true } }
+        }
+      }
+    }
+  },
+  originalNote: { select: { id: true, ticketNumber: true, status: true, createdAt: true } },
+  warrantyNotes: {
+    where: LIVE,
+    select: { id: true, ticketNumber: true, status: true, createdAt: true },
+    orderBy: { createdAt: 'desc' }
+  },
+  whatsappMessages: { orderBy: { createdAt: 'desc' } }
+} satisfies Prisma.ServiceNoteInclude
 
-function noteSearchText(n: {
-  ticketNumber: string
+type NoteWithItems = Prisma.ServiceNoteGetPayload<{
+  include: { client: true; items: { include: { warranty: true } } }
+}>
+type Item = NoteWithItems['items'][number]
+
+/* ------------------------------------------------------------------ */
+/*  Ayudantes                                                          */
+/* ------------------------------------------------------------------ */
+
+function deviceLabel(item: {
   deviceType?: string | null
-  brand: string
+  brand?: string | null
   model?: string | null
-  serialNumber?: string | null
-  defect: string
 }): string {
-  return buildSearchText(n.ticketNumber, n.deviceType, n.brand, n.model, n.serialNumber, n.defect)
+  return [item.deviceType, item.brand, item.model].filter((v) => v && v.trim()).join(' ')
 }
 
 function money(value: Prisma.Decimal | number | null | undefined): string | null {
@@ -62,40 +110,181 @@ function appendWork(current: string | null, entry: string | null | undefined): s
   return current ? `${current}\n${line}` : line
 }
 
-async function findLiveNote(
-  id: string
-): Promise<Prisma.ServiceNoteGetPayload<{ include: { client: true; warranty: true } }>> {
-  const note = await prisma.serviceNote.findFirst({
+/** Última anotación del trabajo realizado, sin la fecha. */
+function lastWork(workDone: string | null): string | null {
+  if (!workDone) return null
+  const last = workDone.trim().split('\n').pop() ?? ''
+  return last.replace(/^\[[^\]]*\]\s*/, '').trim() || null
+}
+
+/** Une nombres como se dice en español: "A", "A y B", "A, B y C". */
+function joinSpanish(parts: string[]): string {
+  if (parts.length <= 1) return parts[0] ?? ''
+  return `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}`
+}
+
+async function findLiveNote(id: string, tx: Tx = prisma): Promise<NoteWithItems> {
+  const note = await tx.serviceNote.findFirst({
     where: { id, ...LIVE },
-    include: { client: true, warranty: true }
+    include: {
+      client: true,
+      items: { orderBy: [{ position: 'asc' }, { letter: 'asc' }], include: { warranty: true } }
+    }
   })
   if (!note) throw notFound('Nota no encontrada')
   return note
+}
+
+function findItem(note: NoteWithItems, itemId: string): Item {
+  const item = note.items.find((i) => i.id === itemId)
+  if (!item) throw notFound('Ese aparato no está en la nota')
+  return item
+}
+
+function codeOf(note: { ticketNumber: string; items: unknown[] }, item: { letter: string }): string {
+  return itemCode(note.ticketNumber, item.letter, note.items.length)
+}
+
+/**
+ * Recalcula lo que la nota resume de sus aparatos (estado, fecha de entrega y
+ * texto de búsqueda). Va dentro de la misma transacción que el cambio.
+ */
+async function refreshNote(tx: Tx, noteId: string): Promise<void> {
+  const note = await tx.serviceNote.findUniqueOrThrow({
+    where: { id: noteId },
+    include: { items: { orderBy: [{ position: 'asc' }, { letter: 'asc' }] } }
+  })
+  const status = summarizeNoteStatus(note.items)
+  const lastDelivered = note.items
+    .map((i) => i.deliveredAt)
+    .filter((d): d is Date => !!d)
+    .sort((a, b) => b.getTime() - a.getTime())[0]
+  await tx.serviceNote.update({
+    where: { id: noteId },
+    data: {
+      status,
+      deliveredAt: status === 'delivered' ? (lastDelivered ?? new Date()) : null,
+      searchText: noteSearchText(note.ticketNumber, note.items)
+    }
+  })
+}
+
+async function loadDetail(id: string): Promise<unknown> {
+  const note = await prisma.serviceNote.findFirst({
+    where: { id, ...LIVE },
+    include: detailInclude
+  })
+  if (!note) throw notFound('Nota no encontrada')
+  return note
+}
+
+async function checkTechnician(id: string | null | undefined): Promise<void> {
+  if (!id) return
+  const tech = await prisma.technician.findUnique({ where: { id } })
+  if (!tech) throw badRequest('El técnico seleccionado no existe')
+}
+
+/**
+ * Variables de las plantillas de WhatsApp para uno o varios aparatos.
+ * Con un aparato: {aparato} = "Celular Apple", {falla} = "batería".
+ * Con varios: {aparato} = "Celular Apple y Laptop HP", y {aparatos} trae la
+ * lista con la falla de cada uno.
+ */
+function itemVars(
+  note: { ticketNumber: string; items: unknown[] },
+  items: Item[]
+): Record<string, string | null> {
+  const total = note.items.length
+  const labels = items.map((i) => deviceLabel(i) || 'Aparato')
+  const single = items.length === 1
+  const aparatos = single
+    ? `APARATO: ${labels[0]}\nFALLA: ${items[0].defect}`
+    : items
+        .map((it, idx) => `APARATO ${codeOf(note, it)}: ${labels[idx]}\nFALLA: ${it.defect}`)
+        .join('\n')
+  const costs = items.map((i) => i.finalCost ?? i.estimatedCost)
+  const known = costs.filter((c): c is Prisma.Decimal => c !== null && c !== undefined)
+  const work = items
+    .map((it, idx) => {
+      const w = lastWork(it.workDone)
+      return w ? (single ? w : `${labels[idx]}: ${w}`) : null
+    })
+    .filter(Boolean)
+  return {
+    folio: single ? itemCode(note.ticketNumber, items[0].letter, total) : note.ticketNumber,
+    aparato: joinSpanish(labels),
+    falla: single
+      ? items[0].defect
+      : items.map((it, idx) => `${it.defect} (${labels[idx]})`).join(', '),
+    aparatos,
+    notas: items
+      .map((i) => i.notes)
+      .filter(Boolean)
+      .join('\n'),
+    trabajo: work.join('; ') || null,
+    costo: known.length ? money(known.reduce((sum, c) => sum + Number(c), 0)) : null
+  }
+}
+
+async function enqueueMessage(
+  note: NoteWithItems,
+  template: keyof Pick<AppSettings, 'templateReceived' | 'templateReady' | 'templateDelivered'>,
+  items: Item[],
+  settings?: AppSettings
+): Promise<string | null> {
+  if (!note.client.phone || items.length === 0) return null
+  const s = settings ?? (await getSettings())
+  return messageQueue.enqueue({
+    to: note.client.phone,
+    phoneCountry: note.client.phoneCountry,
+    serviceNoteId: note.id,
+    withLogo: template === 'templateReceived',
+    message: renderTemplate(s[template], {
+      ...itemVars(note, items),
+      nombre: note.client.name,
+      horario: s.businessHours,
+      taller: s.businessName
+    })
+  })
 }
 
 /* ------------------------------------------------------------------ */
 /*  Lista y detalle                                                    */
 /* ------------------------------------------------------------------ */
 
+const SUMMARY_STATUSES = ['pending', 'completed', 'delivered', 'cancelled'] as const
+
 const listQuery = z.object({
-  status: z.enum(NOTE_STATUSES).optional(),
+  status: z.enum(SUMMARY_STATUSES).optional(),
   deviceType: z.string().trim().optional(),
+  clientId: z.string().trim().optional(),
   q: z.string().trim().optional(),
   from: z.string().optional(),
   to: z.string().optional(),
-  sortBy: z
-    .enum(['ticketNumber', 'deviceType', 'brand', 'status', 'date', 'clientName'])
-    .catch('date'),
   sortOrder: z.enum(['asc', 'desc']).catch('desc'),
-  limit: z.coerce.number().int().min(1).max(1000).catch(300)
+  /** Para "Cargar más": el `nextCursor` de la página anterior */
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(500).catch(50)
 })
 
+function decodeCursor(cursor: string): { date: Date; id: string } {
+  const [ms, id] = cursor.split('_')
+  const date = new Date(Number(ms))
+  if (!id || Number.isNaN(date.getTime())) throw badRequest('Página inválida')
+  return { date, id }
+}
+
+/**
+ * Notas de la más reciente a la más vieja (o al revés), de 50 en 50. Devuelve
+ * `nextCursor` si hay más.
+ */
 export async function listNotes(req: Request, res: Response): Promise<void> {
   const query = parse(listQuery, req.query)
-  const where: Prisma.ServiceNoteWhereInput = { ...LIVE }
+  const and: Prisma.ServiceNoteWhereInput[] = [LIVE]
 
-  if (query.status) where.status = query.status
-  if (query.deviceType) where.deviceType = query.deviceType
+  if (query.status) and.push({ status: query.status })
+  if (query.clientId) and.push({ clientId: query.clientId })
+  if (query.deviceType) and.push({ items: { some: { deviceType: query.deviceType } } })
   if (query.q) {
     const key = normalizeText(query.q)
     const digits = onlyDigits(query.q)
@@ -104,38 +293,42 @@ export async function listNotes(req: Request, res: Response): Promise<void> {
       { client: { searchText: { contains: key } } }
     ]
     if (digits.length >= 3) or.push({ client: { phone: { contains: digits } } })
-    where.OR = or
+    and.push({ OR: or })
   }
   if (query.from || query.to) {
-    where.date = {}
-    if (query.from) where.date.gte = new Date(query.from)
-    if (query.to) where.date.lte = new Date(query.to)
+    const date: Prisma.DateTimeFilter = {}
+    if (query.from) date.gte = new Date(query.from)
+    if (query.to) date.lte = new Date(query.to)
+    and.push({ date })
+  }
+  if (query.cursor) {
+    const c = decodeCursor(query.cursor)
+    const op = query.sortOrder === 'desc' ? 'lt' : 'gt'
+    and.push({ OR: [{ date: { [op]: c.date } }, { date: c.date, id: { [op]: c.id } }] })
   }
 
-  const orderBy: Prisma.ServiceNoteOrderByWithRelationInput =
-    query.sortBy === 'clientName'
-      ? { client: { name: query.sortOrder } }
-      : query.sortBy === 'ticketNumber'
-        ? { ticketSeq: query.sortOrder }
-        : { [query.sortBy]: query.sortOrder }
-
-  const notes = await prisma.serviceNote.findMany({
-    where,
+  const rows = await prisma.serviceNote.findMany({
+    where: { AND: and },
     include: listInclude,
-    orderBy,
-    take: query.limit
+    orderBy: [{ date: query.sortOrder }, { id: query.sortOrder }],
+    take: query.limit + 1
   })
-  res.json(notes)
+  const notes = rows.slice(0, query.limit)
+  const last = notes[notes.length - 1]
+  res.json({
+    notes,
+    nextCursor: rows.length > query.limit && last ? `${last.date.getTime()}_${last.id}` : null
+  })
 }
 
-/** Cuántas notas hay en cada estado (para las pestañas de la lista). */
+/** Cuántas notas hay en cada pestaña de la lista. */
 export async function countNotes(_req: Request, res: Response): Promise<void> {
   const groups = await prisma.serviceNote.groupBy({
     by: ['status'],
     where: LIVE,
     _count: { _all: true }
   })
-  const counts: Record<string, number> = Object.fromEntries(NOTE_STATUSES.map((s) => [s, 0]))
+  const counts: Record<string, number> = Object.fromEntries(SUMMARY_STATUSES.map((s) => [s, 0]))
   let total = 0
   for (const g of groups) {
     counts[g.status] = g._count._all
@@ -145,122 +338,124 @@ export async function countNotes(_req: Request, res: Response): Promise<void> {
 }
 
 export async function getNote(req: Request, res: Response): Promise<void> {
-  const note = await prisma.serviceNote.findFirst({
-    where: { id: String(req.params.id), ...LIVE },
-    include: {
-      client: true,
-      warranty: true,
-      receivedBy: { select: { id: true, name: true } },
-      repairedBy: { select: { id: true, name: true } },
-      originalNote: { include: { client: { select: { id: true, name: true } } } },
-      warrantyNotes: {
-        where: LIVE,
-        include: { client: { select: { id: true, name: true } } },
-        orderBy: { createdAt: 'desc' }
-      },
-      whatsappMessages: { orderBy: { createdAt: 'desc' } }
-    }
-  })
-  if (!note) throw notFound('Nota no encontrada')
-  res.json(note)
+  res.json(await loadDetail(String(req.params.id)))
 }
 
 /* ------------------------------------------------------------------ */
 /*  Crear                                                              */
 /* ------------------------------------------------------------------ */
 
-const createSchema = z.object({
-  clientId: requiredText('Falta el cliente'),
+const itemSchema = z.object({
   deviceType: optionalText(120),
   brand: requiredText('Falta la marca', 120),
   model: optionalText(120),
   serialNumber: optionalText(120),
   defect: requiredText('Falta la falla', 500),
   notes: optionalText(2000),
-  estimatedCost: optionalMoney,
-  finalCost: optionalMoney,
-  originalNoteId: optionalText(60),
+  estimatedCost: optionalMoney
+})
+type ItemInput = z.infer<typeof itemSchema>
+
+/** Valida la lista de aparatos; los errores dicen de qué aparato son ("Aparato B: falta la falla"). */
+function parseItems(raw: unknown, firstLetter = 'A'): ItemInput[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw badRequest('Agrega al menos un aparato')
+  if (raw.length > MAX_ITEMS) throw badRequest(`Máximo ${MAX_ITEMS} aparatos por nota`)
+  const start = firstLetter.charCodeAt(0)
+  return raw.map((r, i) => {
+    const result = itemSchema.safeParse(r ?? {})
+    if (result.success) return result.data
+    const msg = result.error.issues[0]?.message ?? 'Datos inválidos'
+    if (raw.length === 1) throw badRequest(msg)
+    const letter = String.fromCharCode(start + i)
+    throw badRequest(`Aparato ${letter}: ${msg.charAt(0).toLowerCase()}${msg.slice(1)}`)
+  })
+}
+
+const createSchema = z.object({
+  clientId: requiredText('Falta el cliente'),
+  items: z.unknown(),
   receivedById: optionalText(60),
   sendWhatsApp: z.boolean().default(true)
 })
 
-export async function createNote(req: Request, res: Response): Promise<void> {
-  const data = parse(createSchema, req.body)
-
-  const client = await prisma.client.findFirst({ where: { id: data.clientId, ...LIVE } })
-  if (!client) throw notFound('Cliente no encontrado')
-
-  if (data.originalNoteId) {
-    const original = await prisma.serviceNote.findFirst({
-      where: { id: data.originalNoteId, ...LIVE },
-      include: { warranty: true }
-    })
-    if (!original) throw notFound('Nota original no encontrada')
-    if (original.status !== 'delivered') throw badRequest('La nota original no ha sido entregada')
-    if (!original.warranty?.isActive || original.warranty.endDate < new Date()) {
-      throw badRequest('La garantía de la nota original ya no está activa')
-    }
-  }
-
-  if (data.receivedById) {
-    const tech = await prisma.technician.findUnique({ where: { id: data.receivedById } })
-    if (!tech) throw badRequest('El técnico seleccionado no existe')
-  }
-
-  // Todo o nada: catálogo, folio y nota se guardan juntos
-  const note = await prisma.$transaction(async (tx) => {
+async function createItems(
+  tx: Tx,
+  noteId: string,
+  items: ItemInput[],
+  usedLetters: string[],
+  startPosition: number
+): Promise<void> {
+  const used = [...usedLetters]
+  for (const [idx, it] of items.entries()) {
     const officialType =
-      (await ensureCatalogEntries(tx, data.deviceType, data.brand, data.defect)) ?? data.deviceType
-    const ticket = await nextTicket(tx)
-    return tx.serviceNote.create({
+      (await ensureCatalogEntries(tx, it.deviceType, it.brand, it.defect)) ?? it.deviceType
+    const letter = nextLetter(used)
+    used.push(letter)
+    await tx.noteItem.create({
       data: {
-        ...ticket,
-        clientId: client.id,
+        noteId,
+        letter,
+        position: startPosition + idx,
         deviceType: officialType,
-        brand: data.brand,
-        model: data.model,
-        serialNumber: data.serialNumber,
-        defect: data.defect,
-        notes: data.notes,
-        receivedById: data.receivedById,
-        rework: !!data.originalNoteId,
-        originalNoteId: data.originalNoteId,
-        estimatedCost: data.estimatedCost,
-        finalCost: data.finalCost,
-        searchText: noteSearchText({ ...ticket, ...data, deviceType: officialType })
-      },
-      include: { client: { select: { id: true, name: true, phone: true, phoneCountry: true } } }
-    })
-  })
-
-  // Responder de inmediato; el aviso queda en la cola y se manda en segundo plano
-  res.status(201).json(note)
-
-  if (data.sendWhatsApp && client.phone) {
-    const settings = await getSettings()
-    await messageQueue.enqueue({
-      to: client.phone,
-      phoneCountry: client.phoneCountry,
-      serviceNoteId: note.id,
-      withLogo: true,
-      message: renderTemplate(settings.templateReceived, {
-        folio: note.ticketNumber,
-        nombre: client.name,
-        aparato: deviceLabel(note.deviceType, note.brand, note.model),
-        falla: note.defect,
-        notas: note.notes,
-        horario: settings.businessHours,
-        taller: settings.businessName
-      })
+        brand: it.brand,
+        model: it.model,
+        serialNumber: it.serialNumber,
+        defect: it.defect,
+        notes: it.notes,
+        estimatedCost: it.estimatedCost
+      }
     })
   }
 }
 
+export async function createNote(req: Request, res: Response): Promise<void> {
+  const data = parse(createSchema, req.body)
+  const items = parseItems(data.items)
+
+  const client = await prisma.client.findFirst({ where: { id: data.clientId, ...LIVE } })
+  if (!client) throw notFound('Cliente no encontrado')
+  await checkTechnician(data.receivedById)
+
+  // Todo o nada: catálogo, folio, nota y aparatos se guardan juntos
+  const noteId = await prisma.$transaction(async (tx) => {
+    const ticket = await nextTicket(tx)
+    const note = await tx.serviceNote.create({
+      data: { ...ticket, clientId: client.id, receivedById: data.receivedById }
+    })
+    await createItems(tx, note.id, items, [], 0)
+    await refreshNote(tx, note.id)
+    return note.id
+  })
+
+  const note = await findLiveNote(noteId)
+  // Responder de inmediato; el aviso queda en la cola y se manda en segundo plano
+  res.status(201).json(await loadDetail(noteId))
+
+  if (data.sendWhatsApp) await enqueueMessage(note, 'templateReceived', note.items)
+}
+
 /* ------------------------------------------------------------------ */
-/*  Editar                                                             */
+/*  Editar la nota y sus aparatos                                      */
 /* ------------------------------------------------------------------ */
 
-const updateSchema = z.object({
+const updateNoteSchema = z.object({
+  receivedById: optionalText(60).optional()
+})
+
+/** Datos de la nota completa (por ahora, quién la recibió). */
+export async function updateNote(req: Request, res: Response): Promise<void> {
+  const id = String(req.params.id)
+  const data = parse(updateNoteSchema, req.body)
+  await findLiveNote(id)
+  await checkTechnician(data.receivedById)
+  await prisma.serviceNote.update({ where: { id }, data })
+  res.json(await loadDetail(id))
+}
+
+/** Estados que se ponen editando. "Listo" y "Entregado" tienen sus propios botones. */
+const EDITABLE_STATUSES = ['pending', 'unrepairable', 'cancelled'] as const
+
+const updateItemSchema = z.object({
   deviceType: optionalText(120).optional(),
   brand: requiredText('Falta la marca', 120).optional(),
   model: optionalText(120).optional(),
@@ -269,9 +464,12 @@ const updateSchema = z.object({
   notes: optionalText(2000).optional(),
   estimatedCost: optionalMoney.optional(),
   finalCost: optionalMoney.optional(),
-  status: z.enum(NOTE_STATUSES, { errorMap: () => ({ message: 'Estado inválido' }) }).optional(),
+  status: z
+    .enum(['pending', 'completed', 'delivered', 'unrepairable', 'cancelled'], {
+      errorMap: () => ({ message: 'Estado inválido' })
+    })
+    .optional(),
   workDone: optionalText(5000).optional(),
-  receivedById: optionalText(60).optional(),
   repairedById: optionalText(60).optional()
 })
 
@@ -283,127 +481,268 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: 'Cancelado'
 }
 
-export async function updateNote(req: Request, res: Response): Promise<void> {
-  const id = String(req.params.id)
-  const data = parse(updateSchema, req.body)
-  const current = await findLiveNote(id)
+export async function updateItem(req: Request, res: Response): Promise<void> {
+  const noteId = String(req.params.id)
+  const data = parse(updateItemSchema, req.body)
+  const note = await findLiveNote(noteId)
+  const item = findItem(note, String(req.params.itemId))
 
-  // "Listo" y "Entregado" solo se ponen con sus botones (avisan al cliente y crean la garantía)
-  if (data.status && data.status !== current.status) {
-    if (data.status === 'completed')
-      throw badRequest('Para marcarla como lista usa el botón "Avisar que está listo"')
-    if (data.status === 'delivered') throw badRequest('Para entregarla usa el botón "Entregar"')
+  const statusChange = data.status && data.status !== item.status ? data.status : null
+  if (statusChange) {
+    if (statusChange === 'completed')
+      throw badRequest('Para marcarlo como listo usa el botón "Marcar como listo"')
+    if (statusChange === 'delivered') throw badRequest('Para entregarlo usa el botón "Entregar"')
+    if (!(EDITABLE_STATUSES as readonly string[]).includes(statusChange))
+      throw badRequest('Estado inválido')
+    if (item.status === 'delivered' || (item.status === 'unrepairable' && item.deliveredAt))
+      throw badRequest('Ese aparato ya se le regresó al cliente')
   }
+  await checkTechnician(data.repairedById)
 
-  const merged = { ...current, ...stripUndefined(data) }
-  const note = await prisma.$transaction(async (tx) => {
-    const updated = await tx.serviceNote.update({
-      where: { id },
-      data: { ...data, searchText: noteSearchText(merged) }
+  await prisma.$transaction(async (tx) => {
+    let deviceType = data.deviceType
+    if (data.deviceType !== undefined || data.brand || data.defect) {
+      deviceType =
+        (await ensureCatalogEntries(
+          tx,
+          data.deviceType !== undefined ? data.deviceType : item.deviceType,
+          data.brand ?? item.brand,
+          data.defect ?? item.defect
+        )) ?? (data.deviceType !== undefined ? data.deviceType : undefined)
+    }
+    await tx.noteItem.update({
+      where: { id: item.id },
+      data: {
+        ...data,
+        deviceType,
+        // Si vuelve al taller, el aviso de "listo" ya no vale
+        notifiedAt: statusChange === 'pending' ? null : undefined
+      }
     })
-    if (data.status && data.status !== current.status) {
+    await refreshNote(tx, noteId)
+    if (statusChange) {
       await audit(
         {
           action: 'status',
           entity: 'note',
-          entityId: id,
-          summary: `${current.ticketNumber}: ${STATUS_LABEL[current.status] ?? current.status} → ${STATUS_LABEL[data.status]}`,
+          entityId: noteId,
+          summary: `${codeOf(note, item)}: ${STATUS_LABEL[item.status] ?? item.status} → ${STATUS_LABEL[statusChange]}`,
           device: deviceOf(req)
         },
         tx
       )
     }
-    return updated
   })
-  res.json(note)
+  res.json(await loadDetail(noteId))
 }
 
-function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
-  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>
+/** Agregar un aparato que se olvidó al recibir. */
+export async function addItem(req: Request, res: Response): Promise<void> {
+  const noteId = String(req.params.id)
+  const note = await findLiveNote(noteId)
+  if (note.items.length >= MAX_ITEMS) throw badRequest(`Máximo ${MAX_ITEMS} aparatos por nota`)
+  const letter = nextLetter(note.items.map((i) => i.letter))
+  const [item] = parseItems([req.body], letter)
+  const position = Math.max(-1, ...note.items.map((i) => i.position)) + 1
+
+  await prisma.$transaction(async (tx) => {
+    await createItems(
+      tx,
+      noteId,
+      [item],
+      note.items.map((i) => i.letter),
+      position
+    )
+    await refreshNote(tx, noteId)
+    await audit(
+      {
+        action: 'item-add',
+        entity: 'note',
+        entityId: noteId,
+        summary: `${note.ticketNumber}-${letter}: se agregó ${deviceLabel(item) || 'un aparato'}`,
+        device: deviceOf(req)
+      },
+      tx
+    )
+  })
+  res.status(201).json(await loadDetail(noteId))
+}
+
+/** Quitar un aparato (solo si no se ha entregado y no es el único). */
+export async function removeItem(req: Request, res: Response): Promise<void> {
+  const noteId = String(req.params.id)
+  const note = await findLiveNote(noteId)
+  const item = findItem(note, String(req.params.itemId))
+  if (note.items.length === 1)
+    throw badRequest('Es el único aparato de la nota: para quitarlo, manda la nota a la Papelera')
+  if (item.deliveredAt || item.status === 'delivered')
+    throw badRequest('Ese aparato ya se entregó; no se puede quitar')
+
+  await prisma.$transaction(async (tx) => {
+    await tx.noteItem.delete({ where: { id: item.id } })
+    await refreshNote(tx, noteId)
+    await audit(
+      {
+        action: 'item-remove',
+        entity: 'note',
+        entityId: noteId,
+        summary: `${codeOf(note, item)}: se quitó ${deviceLabel(item) || 'el aparato'}`,
+        device: deviceOf(req)
+      },
+      tx
+    )
+  })
+  res.json(await loadDetail(noteId))
 }
 
 /* ------------------------------------------------------------------ */
-/*  Avisar que está listo, entregar y garantía                         */
+/*  Marcar como listo y avisar                                         */
 /* ------------------------------------------------------------------ */
 
-const notifySchema = z.object({
+const readySchema = z.object({
   workNotes: optionalText(2000),
   finalCost: optionalMoney,
-  sendWhatsApp: z.boolean().default(true)
+  repairedById: optionalText(60),
+  sendWhatsApp: z.boolean().default(false)
 })
 
-export async function notifyClient(req: Request, res: Response): Promise<void> {
-  const id = String(req.params.id)
-  const data = parse(notifySchema, req.body)
-  const note = await findLiveNote(id)
+/** Un aparato queda listo: trabajo realizado, costo final y quién lo reparó. */
+export async function markItemReady(req: Request, res: Response): Promise<void> {
+  const noteId = String(req.params.id)
+  const data = parse(readySchema, req.body)
+  const note = await findLiveNote(noteId)
+  const item = findItem(note, String(req.params.itemId))
+  if (item.status !== 'pending' && item.status !== 'unrepairable')
+    throw badRequest(
+      item.status === 'completed'
+        ? 'Ese aparato ya está listo'
+        : 'Ese aparato ya no está en reparación'
+    )
+  if (item.deliveredAt) throw badRequest('Ese aparato ya se le regresó al cliente')
+  await checkTechnician(data.repairedById)
 
-  if (note.status === 'delivered' || note.status === 'cancelled') {
-    throw badRequest('No se puede avisar de una nota entregada o cancelada')
-  }
-  if (note.notifiedAt) throw badRequest('Al cliente ya se le avisó')
-
-  const updated = await prisma.$transaction(async (tx) => {
-    const result = await tx.serviceNote.update({
-      where: { id },
+  await prisma.$transaction(async (tx) => {
+    await tx.noteItem.update({
+      where: { id: item.id },
       data: {
-        notifiedAt: new Date(),
         status: 'completed',
-        workDone: appendWork(note.workDone, data.workNotes),
-        finalCost: data.finalCost ?? undefined
+        workDone: appendWork(item.workDone, data.workNotes),
+        finalCost: data.finalCost ?? undefined,
+        repairedById: data.repairedById ?? undefined,
+        notifiedAt: data.sendWhatsApp && note.client.phone ? new Date() : undefined
       }
+    })
+    await refreshNote(tx, noteId)
+    await audit(
+      {
+        action: 'ready',
+        entity: 'note',
+        entityId: noteId,
+        summary: `${codeOf(note, item)}: listo para entregar`,
+        device: deviceOf(req)
+      },
+      tx
+    )
+  })
+
+  res.json(await loadDetail(noteId))
+
+  if (data.sendWhatsApp) {
+    const fresh = await findLiveNote(noteId)
+    await enqueueMessage(fresh, 'templateReady', [findItem(fresh, item.id)])
+  }
+}
+
+const notifySchema = z.object({
+  itemIds: z.array(z.string()).optional()
+})
+
+/**
+ * Un solo WhatsApp de "listo" para los aparatos que se indiquen (por defecto,
+ * los listos a los que todavía no se les avisa).
+ */
+export async function notifyClient(req: Request, res: Response): Promise<void> {
+  const noteId = String(req.params.id)
+  const data = parse(notifySchema, req.body)
+  const note = await findLiveNote(noteId)
+  if (!note.client.phone) throw badRequest('El cliente no tiene número de teléfono')
+
+  const items = data.itemIds
+    ? data.itemIds.map((id) => findItem(note, id))
+    : note.items.filter((i) => i.status === 'completed' && !i.notifiedAt)
+  if (items.length === 0) throw badRequest('No hay aparatos listos a los que falte avisar')
+  const notReady = items.find((i) => i.status !== 'completed')
+  if (notReady) throw badRequest(`${codeOf(note, notReady)} todavía no está listo`)
+
+  await prisma.$transaction(async (tx) => {
+    await tx.noteItem.updateMany({
+      where: { id: { in: items.map((i) => i.id) } },
+      data: { notifiedAt: new Date() }
     })
     await audit(
       {
         action: 'notify',
         entity: 'note',
-        entityId: id,
-        summary: `${note.ticketNumber}: listo para entregar`,
+        entityId: noteId,
+        summary: `${items.map((i) => codeOf(note, i)).join(', ')}: aviso de listo`,
         device: deviceOf(req)
       },
       tx
     )
-    return result
   })
-
-  res.json(updated)
-
-  if (data.sendWhatsApp && note.client.phone) {
-    const settings = await getSettings()
-    await messageQueue.enqueue({
-      to: note.client.phone,
-      phoneCountry: note.client.phoneCountry,
-      serviceNoteId: id,
-      message: renderTemplate(settings.templateReady, {
-        folio: note.ticketNumber,
-        nombre: note.client.name,
-        aparato: deviceLabel(note.deviceType, note.brand, note.model),
-        falla: note.defect,
-        trabajo: data.workNotes || note.workDone,
-        costo: money(data.finalCost ?? note.finalCost ?? note.estimatedCost),
-        horario: settings.businessHours,
-        taller: settings.businessName
-      })
-    })
-  }
+  const messageId = await enqueueMessage(note, 'templateReady', items)
+  res.json({ queued: !!messageId, messageId })
 }
 
+/* ------------------------------------------------------------------ */
+/*  Entregar y garantía                                                */
+/* ------------------------------------------------------------------ */
+
 const deliverSchema = z.object({
+  /** Aparatos que se lleva el cliente. Por defecto, todos los que están listos. */
+  itemIds: z.array(z.string()).optional(),
   warrantyDays: z.coerce
     .number({ invalid_type_error: 'Los días de garantía deben ser un número' })
     .int()
     .min(0, 'Los días de garantía no pueden ser negativos')
     .max(730, 'Máximo 730 días de garantía')
     .optional(),
+  /** Costo final (solo cuando se entrega un aparato) */
   finalCost: optionalMoney,
-  sendWhatsApp: z.boolean().default(true),
-  workNotes: optionalText(2000)
+  workNotes: optionalText(2000),
+  sendWhatsApp: z.boolean().default(true)
 })
 
 export async function deliverNote(req: Request, res: Response): Promise<void> {
-  const id = String(req.params.id)
+  const noteId = String(req.params.id)
   const data = parse(deliverSchema, req.body)
-  const note = await findLiveNote(id)
-  if (note.status === 'delivered') throw badRequest('Esta nota ya fue entregada')
+  const note = await findLiveNote(noteId)
+
+  let items: Item[]
+  if (data.itemIds && data.itemIds.length > 0) {
+    items = [...new Set(data.itemIds)].map((id) => findItem(note, id))
+  } else {
+    const deliverable = note.items.filter(isItemDeliverable)
+    const waiting = deliverable.filter(isItemWaitingPickup)
+    if (waiting.length > 0) items = waiting
+    else if (deliverable.length === 1) items = deliverable
+    else if (deliverable.length === 0)
+      throw badRequest(
+        note.items.length === 1 ? 'Esta nota ya fue entregada' : 'Ya se entregaron todos'
+      )
+    else throw badRequest('Elige qué aparatos se lleva el cliente')
+  }
+  const closed = items.find((i) => isItemClosed(i))
+  if (closed)
+    throw badRequest(
+      note.items.length === 1
+        ? closed.status === 'cancelled'
+          ? 'Esta nota está cancelada'
+          : 'Esta nota ya fue entregada'
+        : `${codeOf(note, closed)} ya ${closed.status === 'cancelled' ? 'está cancelado' : 'se entregó'}`
+    )
+  if (data.finalCost !== null && items.length > 1)
+    throw badRequest('El costo final se pone en cada aparato al marcarlo como listo')
 
   const settings = await getSettings()
   const days = data.warrantyDays ?? settings.warrantyDays
@@ -411,73 +750,89 @@ export async function deliverNote(req: Request, res: Response): Promise<void> {
   const endDate = new Date(now)
   endDate.setDate(endDate.getDate() + days)
 
-  // Garantía y entrega se guardan juntas: o queda todo, o nada
-  const warranty = await prisma.$transaction(async (tx) => {
-    const w = await tx.warranty.upsert({
-      where: { serviceNoteId: id },
-      update: { startDate: now, endDate, isActive: true },
-      create: { serviceNoteId: id, startDate: now, endDate }
-    })
-    await tx.serviceNote.update({
-      where: { id },
-      data: {
-        status: 'delivered',
-        deliveredAt: now,
-        rework: note.warranty?.isActive ? true : undefined,
-        finalCost: data.finalCost ?? undefined,
-        workDone: appendWork(note.workDone, data.workNotes)
+  // Garantías y entrega se guardan juntas: o queda todo, o nada
+  const delivered = await prisma.$transaction(async (tx) => {
+    const out: Array<{ itemId: string; code: string; warranty: unknown }> = []
+    for (const item of items) {
+      const repaired = item.status !== 'unrepairable'
+      let warranty: unknown = null
+      if (repaired) {
+        warranty = await tx.warranty.upsert({
+          where: { noteItemId: item.id },
+          update: { startDate: now, endDate, isActive: true },
+          create: { noteItemId: item.id, startDate: now, endDate }
+        })
       }
-    })
+      await tx.noteItem.update({
+        where: { id: item.id },
+        data: {
+          status: repaired ? 'delivered' : 'unrepairable',
+          deliveredAt: now,
+          finalCost: data.finalCost ?? undefined,
+          workDone: appendWork(item.workDone, data.workNotes)
+        }
+      })
+      out.push({ itemId: item.id, code: codeOf(note, item), warranty })
+    }
+    await refreshNote(tx, noteId)
     await audit(
       {
         action: 'deliver',
         entity: 'note',
-        entityId: id,
-        summary: `${note.ticketNumber}: entregado (${days} días de garantía)`,
+        entityId: noteId,
+        summary: `Entregó ${out.map((o) => o.code).join(', ')} (${days} días de garantía)`,
         device: deviceOf(req)
       },
       tx
     )
-    return w
+    return out
   })
 
-  res.json({ noteId: id, status: 'delivered', warranty })
+  const fresh = await findLiveNote(noteId)
+  res.json({
+    noteId,
+    status: fresh.status,
+    delivered,
+    // Compatibilidad: con un solo aparato, su garantía
+    warranty: delivered.length === 1 ? delivered[0].warranty : undefined
+  })
 
-  if (data.sendWhatsApp && note.client.phone) {
-    await messageQueue.enqueue({
-      to: note.client.phone,
-      phoneCountry: note.client.phoneCountry,
-      serviceNoteId: id,
-      message: renderTemplate(settings.templateDelivered, {
-        folio: note.ticketNumber,
-        nombre: note.client.name,
-        aparato: deviceLabel(note.deviceType, note.brand, note.model),
-        falla: note.defect,
-        costo: money(data.finalCost ?? note.finalCost),
-        horario: settings.businessHours,
-        taller: settings.businessName
-      })
-    })
+  if (data.sendWhatsApp) {
+    await enqueueMessage(
+      fresh,
+      'templateDelivered',
+      items.map((i) => findItem(fresh, i.id)),
+      settings
+    )
   }
 }
 
 const warrantySchema = z.object({
+  itemId: optionalText(60),
   defect: requiredText('Escribe el motivo de la garantía', 500),
   notes: optionalText(2000)
 })
 
+/** Reingreso por garantía de un aparato entregado: nota nueva con ese aparato. */
 export async function createWarrantyNote(req: Request, res: Response): Promise<void> {
   const data = parse(warrantySchema, req.body)
   const original = await findLiveNote(String(req.params.id))
-  if (original.status !== 'delivered') throw badRequest('La nota original no ha sido entregada')
+  let item: Item
+  if (data.itemId) item = findItem(original, data.itemId)
+  else if (original.items.length === 1) item = original.items[0]
+  else throw badRequest('Elige de qué aparato es la garantía')
+  if (item.status !== 'delivered') throw badRequest('Ese aparato no ha sido entregado')
 
-  // Subir por la cadena de reingresos hasta la nota original
-  let root = original
+  // Subir por la cadena de reingresos hasta el aparato original
+  let root = await prisma.noteItem.findUniqueOrThrow({
+    where: { id: item.id },
+    include: { warranty: true, note: { include: { _count: { select: { items: true } } } } }
+  })
   const seen = new Set<string>([root.id])
-  while (root.originalNoteId && !seen.has(root.originalNoteId)) {
-    const parent = await prisma.serviceNote.findUnique({
-      where: { id: root.originalNoteId },
-      include: { client: true, warranty: true }
+  while (root.originalItemId && !seen.has(root.originalItemId)) {
+    const parent = await prisma.noteItem.findUnique({
+      where: { id: root.originalItemId },
+      include: { warranty: true, note: { include: { _count: { select: { items: true } } } } }
     })
     if (!parent) break
     seen.add(parent.id)
@@ -485,16 +840,24 @@ export async function createWarrantyNote(req: Request, res: Response): Promise<v
   }
 
   if (!root.warranty?.isActive || root.warranty.endDate < new Date()) {
-    throw badRequest('La garantía de la nota original ya no está activa')
+    throw badRequest('La garantía de ese aparato ya no está activa')
   }
 
-  const originalRef = `Garantía del ticket ${root.ticketNumber}`
-  const newNote = await prisma.$transaction(async (tx) => {
+  const rootCode = itemCode(root.note.ticketNumber, root.letter, root.note._count.items)
+  const originalRef = `Garantía del ticket ${rootCode}`
+  const newId = await prisma.$transaction(async (tx) => {
     const ticket = await nextTicket(tx)
-    return tx.serviceNote.create({
+    const note = await tx.serviceNote.create({
       data: {
         ...ticket,
-        clientId: root.clientId,
+        clientId: root.note.clientId,
+        originalNoteId: root.noteId
+      }
+    })
+    await tx.noteItem.create({
+      data: {
+        noteId: note.id,
+        letter: 'A',
         deviceType: root.deviceType,
         brand: root.brand,
         model: root.model,
@@ -502,45 +865,57 @@ export async function createWarrantyNote(req: Request, res: Response): Promise<v
         defect: data.defect,
         notes: data.notes ? `${data.notes}\n${originalRef}` : originalRef,
         rework: true,
-        originalNoteId: root.id,
-        estimatedCost: 0,
-        searchText: noteSearchText({ ...ticket, ...root, defect: data.defect })
-      },
-      include: { client: { select: { id: true, name: true, phone: true, phoneCountry: true } } }
+        originalItemId: root.id,
+        estimatedCost: 0
+      }
     })
+    await refreshNote(tx, note.id)
+    await audit(
+      {
+        action: 'warranty',
+        entity: 'note',
+        entityId: note.id,
+        summary: `${ticket.ticketNumber}: garantía de ${rootCode}`,
+        device: deviceOf(req)
+      },
+      tx
+    )
+    return note.id
   })
-  res.status(201).json(newNote)
+  res.status(201).json(await loadDetail(newId))
 }
 
 /* ------------------------------------------------------------------ */
-/*  WhatsApp de recibido y borrar                                      */
+/*  WhatsApp de recibido, reintentar y borrar                          */
 /* ------------------------------------------------------------------ */
 
 export async function resendReceivedMessage(req: Request, res: Response): Promise<void> {
   const note = await findLiveNote(String(req.params.id))
-  if (note.status === 'delivered' || note.status === 'cancelled') {
+  const open = note.items.filter((i) => !isItemClosed(i))
+  if (open.length === 0) {
     throw badRequest('No se puede reenviar el aviso de recibido de una nota entregada o cancelada')
   }
   if (!note.client.phone) throw badRequest('El cliente no tiene número de teléfono')
 
-  const settings = await getSettings()
-  const messageId = await messageQueue.enqueue({
-    to: note.client.phone,
-    phoneCountry: note.client.phoneCountry,
-    serviceNoteId: note.id,
-    withLogo: true,
-    message: renderTemplate(settings.templateReceived, {
-      folio: note.ticketNumber,
-      nombre: note.client.name,
-      aparato: deviceLabel(note.deviceType, note.brand, note.model),
-      falla: note.defect,
-      notas: note.notes,
-      horario: settings.businessHours,
-      taller: settings.businessName
-    })
-  })
+  const messageId = await enqueueMessage(note, 'templateReceived', note.items)
   // Esperar el resultado real para no decir "enviado" si falló
-  const outcome = await messageQueue.waitFor(messageId)
+  const outcome = await messageQueue.waitFor(messageId!)
+  res.json({ sent: outcome.status === 'sent', status: outcome.status, error: outcome.error })
+}
+
+/** Volver a intentar un WhatsApp que falló (la cola ya reintenta sola los pendientes). */
+export async function retryMessage(req: Request, res: Response): Promise<void> {
+  const note = await findLiveNote(String(req.params.id))
+  const msg = await prisma.whatsAppMessage.findFirst({
+    where: { id: String(req.params.messageId), serviceNoteId: note.id }
+  })
+  if (!msg) throw notFound('Ese mensaje no existe')
+  if (msg.status === 'sent') throw badRequest('Ese mensaje ya se envió')
+  await prisma.whatsAppMessage.update({
+    where: { id: msg.id },
+    data: { status: 'pending', attempts: 0, errorMessage: null }
+  })
+  const outcome = await messageQueue.waitFor(msg.id, 15_000)
   res.json({ sent: outcome.status === 'sent', status: outcome.status, error: outcome.error })
 }
 
@@ -557,7 +932,7 @@ export async function deleteNote(req: Request, res: Response): Promise<void> {
         action: 'delete',
         entity: 'note',
         entityId: note.id,
-        summary: `${note.ticketNumber} (${note.client.name}, ${deviceLabel(note.deviceType, note.brand, note.model)})`,
+        summary: `${note.ticketNumber} (${note.client.name}, ${joinSpanish(note.items.map((i) => deviceLabel(i) || 'aparato'))})`,
         device
       },
       tx

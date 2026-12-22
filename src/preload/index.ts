@@ -7,6 +7,13 @@ export type ConnectionState =
   | { status: 'failed'; error?: string }
   | { status: 'offline'; principalName: string }
   | { status: 'unlinked'; principalName: string }
+  /** La principal tiene otra versión del programa: hay que actualizar las dos */
+  | {
+      status: 'mismatch'
+      principalName: string
+      principal: { version: string; schema: string }
+      local: { version: string; schema: string }
+    }
 
 export interface AppInfo {
   mode: 'principal' | 'secundaria' | null

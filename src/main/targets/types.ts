@@ -23,6 +23,13 @@ export type ConnectionState =
   | { status: 'offline'; principalName: string }
   /** La principal desenlazó esta PC */
   | { status: 'unlinked'; principalName: string }
+  /** La principal tiene otra versión del programa: hay que actualizar las dos */
+  | {
+      status: 'mismatch'
+      principalName: string
+      principal: { version: string; schema: string }
+      local: { version: string; schema: string }
+    }
 
 /** Aviso en vivo del servidor (ver server/src/services/events.ts) */
 export interface ServerEvent {

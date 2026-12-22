@@ -15,10 +15,10 @@ export async function listTrash(_req: Request, res: Response): Promise<void> {
       select: {
         id: true,
         ticketNumber: true,
-        deviceType: true,
-        brand: true,
-        model: true,
-        defect: true,
+        items: {
+          orderBy: { position: 'asc' },
+          select: { letter: true, deviceType: true, brand: true, model: true, defect: true }
+        },
         deletedAt: true,
         deletedBy: true,
         client: { select: { name: true } }
