@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
+import { useLiveRefresh } from '@/lib/system'
 import { api } from '@/lib/api'
 import { toast } from '@/hooks/use-toast'
 import type { ServiceNote, DeviceTypeResponse } from '@/types'
@@ -45,6 +46,13 @@ export default function Notes(): ReactElement {
   const [deleting, setDeleting] = useState(false)
   const [loading, setLoading] = useState(true)
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // Se recarga sola si cambian los datos (en esta PC o en la otra)
+  const [liveKey, setLiveKey] = useState(0)
+  const silentReload = useRef(false)
+  useLiveRefresh(['ServiceNote', 'Client'], () => {
+    silentReload.current = true
+    setLiveKey((k) => k + 1)
+  })
 
   // Close context menu on click outside
   useEffect((): (() => void) => {
@@ -90,7 +98,9 @@ export default function Notes(): ReactElement {
     clearTimeout(searchTimer.current)
     searchTimer.current = setTimeout(() => {
       setError('')
-      setLoading(true)
+      // Las recargas en vivo no muestran "Cargando…" (evita parpadeos)
+      if (!silentReload.current) setLoading(true)
+      silentReload.current = false
       const params = new URLSearchParams()
       if (search) params.set('q', search)
       if (statusFilter !== 'all') params.set('status', statusFilter)
@@ -106,7 +116,7 @@ export default function Notes(): ReactElement {
         .finally(() => setLoading(false))
     }, 300)
     return () => clearTimeout(searchTimer.current)
-  }, [search, statusFilter, deviceFilter, sortBy, sortOrder])
+  }, [search, statusFilter, deviceFilter, sortBy, sortOrder, liveKey])
 
   useEffect(() => {
     api<DeviceTypeResponse[]>('/device-types', { retry: 2 })

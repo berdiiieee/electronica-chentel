@@ -11,6 +11,8 @@ import Partes from './pages/Partes'
 import Settings from './pages/Settings'
 import { Toaster } from './components/ui/toaster'
 import { SystemGate } from './components/layout/SystemGate'
+import { SystemProvider } from './components/layout/SystemProvider'
+import { PinProvider } from './components/admin/PinProvider'
 
 function Layout(): ReactElement {
   const navigate = useNavigate()
@@ -60,8 +62,12 @@ const router = createHashRouter([
 
 export default function App(): ReactElement {
   return (
-    <SystemGate>
-      <RouterProvider router={router} />
-    </SystemGate>
+    <SystemProvider>
+      <SystemGate>
+        <PinProvider>
+          <RouterProvider router={router} />
+        </PinProvider>
+      </SystemGate>
+    </SystemProvider>
   )
 }

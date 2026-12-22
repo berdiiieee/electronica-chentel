@@ -5,9 +5,16 @@
  *
  * Solo corre sobre la base de desarrollo (.dev-data); se niega con cualquier otra.
  */
+import fs from 'fs'
+import path from 'path'
 import { PrismaClient } from '@prisma/client'
 import { normalizeText, buildSearchText } from '../src/lib/text'
 import { formatTicket } from '../src/services/ticket'
+import { hashSecret, normalizeRecoveryCode } from '../src/lib/secret-hash'
+
+/** PIN y código de recuperación de PRUEBA (solo .dev-data). */
+const DEV_PIN = '1234'
+const DEV_RECOVERY = 'CHENT-AAAAA-BBBBB-CCCCC'
 
 const url = process.env.DATABASE_URL ?? ''
 if (!url.includes('.dev-data')) {
@@ -260,6 +267,7 @@ async function main(): Promise<void> {
   await prisma.technician.deleteMany()
   await prisma.auditLog.deleteMany()
   await prisma.counter.deleteMany()
+  await prisma.device.deleteMany()
 
   // El catálogo de aparatos lo carga la app al arrancar (server/src/db/bootstrap.ts)
   const { bootstrapDatabase } = await import('../src/db/bootstrap')
@@ -333,6 +341,31 @@ async function main(): Promise<void> {
   }
   await prisma.counter.update({ where: { name: 'ticket' }, data: { value: lastSeq } })
   console.log(`  ✓ ${noteData.length} notas (siguiente folio: ${formatTicket(lastSeq + 1)})`)
+
+  // Configuración inicial ya hecha, para que `npm run dev` no pida el asistente
+  const internal = async (key: string, value: unknown): Promise<void> => {
+    const k = `internal.${key}`
+    await prisma.setting.upsert({
+      where: { key: k },
+      create: { key: k, value: JSON.stringify(value) },
+      update: { value: JSON.stringify(value) }
+    })
+  }
+  await internal('adminPin', await hashSecret(DEV_PIN))
+  await internal('recoveryCode', await hashSecret(normalizeRecoveryCode(DEV_RECOVERY)!))
+  await internal('setupDone', { at: new Date().toISOString() })
+  console.log(`  ✓ PIN del encargado: ${DEV_PIN} · código de recuperación: ${DEV_RECOVERY}`)
+
+  // La URL relativa de Prisma se cuenta desde la carpeta del schema (esta misma)
+  const devDir = path.dirname(path.resolve(__dirname, url.replace(/^file:/, '')))
+  const configPath = path.join(devDir, 'config.json')
+  if (!fs.existsSync(configPath)) {
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({ mode: 'principal', deviceName: 'Taller' }, null, 2)
+    )
+    console.log(`  ✓ ${configPath} (PC principal "Taller")`)
+  }
   console.log('\n✓ Datos de prueba listos')
 }
 

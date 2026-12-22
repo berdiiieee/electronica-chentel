@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
+import { useLiveRefresh } from '@/lib/system'
 import { api } from '@/lib/api'
 import { toast } from '@/hooks/use-toast'
 import type { Product } from '@/types'
@@ -86,12 +87,21 @@ export default function Products(): ReactElement {
   const [sellPrice, setSellPrice] = useState('')
   const [sellQuantity, setSellQuantity] = useState('1')
   const [selling, setSelling] = useState(false)
+  // Se recarga sola si cambian los datos (en esta PC o en la otra)
+  const [liveKey, setLiveKey] = useState(0)
+  const silentReload = useRef(false)
+  useLiveRefresh(['Product', 'ProductSale'], () => {
+    silentReload.current = true
+    setLiveKey((k) => k + 1)
+  })
 
   useEffect(() => {
     clearTimeout(searchTimer.current)
     searchTimer.current = setTimeout(() => {
       setError('')
-      setLoading(true)
+      // Las recargas en vivo no muestran "Cargando…" (evita parpadeos)
+      if (!silentReload.current) setLoading(true)
+      silentReload.current = false
       const params = new URLSearchParams()
       if (search) params.set('q', search)
       if (statusFilter !== 'all') params.set('status', statusFilter)
@@ -104,7 +114,7 @@ export default function Products(): ReactElement {
         .finally(() => setLoading(false))
     }, 300)
     return () => clearTimeout(searchTimer.current)
-  }, [search, statusFilter])
+  }, [search, statusFilter, liveKey])
 
   function formatMoney(n: number | null | undefined): string {
     if (n === null || n === undefined) return '—'

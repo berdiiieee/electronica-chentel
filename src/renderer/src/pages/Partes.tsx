@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
+import { useLiveRefresh } from '@/lib/system'
 import { api } from '@/lib/api'
 import { toast } from '@/hooks/use-toast'
 import type { Part } from '@/types'
@@ -55,12 +56,21 @@ export default function Partes(): ReactElement {
   const [saving, setSaving] = useState(false)
 
   const loadTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // Se recarga sola si cambian los datos (en esta PC o en la otra)
+  const [liveKey, setLiveKey] = useState(0)
+  const silentReload = useRef(false)
+  useLiveRefresh(['Part'], () => {
+    silentReload.current = true
+    setLiveKey((k) => k + 1)
+  })
 
   useEffect(() => {
     clearTimeout(loadTimer.current)
     loadTimer.current = setTimeout(() => {
       setError('')
-      setLoading(true)
+      // Las recargas en vivo no muestran "Cargando…" (evita parpadeos)
+      if (!silentReload.current) setLoading(true)
+      silentReload.current = false
       const params = new URLSearchParams()
       if (originFilter !== 'all') params.set('origin', originFilter)
       api<Part[]>(`/parts${params.toString() ? `?${params.toString()}` : ''}`, { retry: 2 })
@@ -72,7 +82,7 @@ export default function Partes(): ReactElement {
         .finally(() => setLoading(false))
     }, 300)
     return () => clearTimeout(loadTimer.current)
-  }, [originFilter])
+  }, [originFilter, liveKey])
 
   function formatMoney(n: number | null | undefined): string {
     if (n === null || n === undefined) return '—'

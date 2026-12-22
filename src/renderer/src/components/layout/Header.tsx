@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { useLocation } from 'react-router-dom'
 import { WhatsAppStatus } from './WhatsAppStatus'
+import { AdminIndicator } from '@/components/admin/PinProvider'
 
 const pageTitles: Record<string, string> = {
   '/clients': 'Clientes',
@@ -20,7 +21,8 @@ export function Header(): ReactElement {
   return (
     <header className="flex h-16 shrink-0 items-center border-b border-border bg-card px-8">
       <h1 className="text-2xl font-bold tracking-tight text-foreground">{title}</h1>
-      <div className="ml-auto">
+      <div className="ml-auto flex items-center gap-3">
+        <AdminIndicator />
         <WhatsAppStatus />
       </div>
     </header>

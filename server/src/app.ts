@@ -1,4 +1,4 @@
-import express, { type Express } from 'express'
+import express, { type Express, type RequestHandler } from 'express'
 import { Prisma } from '@prisma/client'
 import clientsRouter from './routes/clients'
 import serviceNotesRouter from './routes/service-notes'
@@ -10,8 +10,12 @@ import whatsappRouter from './routes/whatsapp'
 import techniciansRouter from './routes/technicians'
 import trashRouter from './routes/trash'
 import settingsRouter from './routes/settings'
+import adminRouter from './routes/admin'
+import devicesRouter from './routes/devices'
 import { errorHandler } from './middleware/error-handler'
-import { requireApiToken } from './middleware/auth'
+import { setupInitHandler, setupStatusHandler } from './controllers/setup'
+import { pairHandler } from './controllers/devices'
+import { eventsHandler } from './services/events'
 
 // Los montos (Decimal) viajan como número, no como texto
 ;(Prisma.Decimal.prototype as unknown as { toJSON: () => number }).toJSON = function (
@@ -20,16 +24,30 @@ import { requireApiToken } from './middleware/auth'
   return Number(this.toString())
 }
 
-export function createApp(opts: { apiToken: string; deviceName: string }): Express {
+/**
+ * La misma app sirve dos canales:
+ * - 'local': la ventana de la PC principal (127.0.0.1, llave de sesión).
+ * - 'lan': las PCs enlazadas (HTTPS en la red del local, llave de dispositivo).
+ * Lo que solo tiene sentido en uno de los dos no existe en el otro.
+ */
+export function createApp(opts: { auth: RequestHandler; scope: 'local' | 'lan' }): Express {
   const app = express()
   app.disable('x-powered-by')
   app.use(express.json({ limit: '1mb' }))
-  app.use(requireApiToken(opts.apiToken, opts.deviceName))
+  app.use(opts.auth)
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' })
   })
 
+  if (opts.scope === 'local') {
+    app.get('/api/setup/status', setupStatusHandler)
+    app.post('/api/setup/init', setupInitHandler)
+  } else {
+    app.post('/api/pair', pairHandler)
+  }
+
+  app.get('/api/events', eventsHandler)
   app.use('/api/clients', clientsRouter)
   app.use('/api/service-notes', serviceNotesRouter)
   app.use('/api/device-types', deviceTypesRouter)
@@ -40,6 +58,8 @@ export function createApp(opts: { apiToken: string; deviceName: string }): Expre
   app.use('/api/technicians', techniciansRouter)
   app.use('/api/trash', trashRouter)
   app.use('/api/settings', settingsRouter)
+  app.use('/api/admin', adminRouter)
+  app.use('/api/devices', devicesRouter)
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Ruta no encontrada' })

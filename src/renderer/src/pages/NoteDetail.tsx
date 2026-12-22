@@ -22,6 +22,7 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { BadgeAlert, BadgeCheck } from 'lucide-react'
+import { useLiveRefresh } from '@/lib/system'
 import { api } from '@/lib/api'
 import { toast } from '@/hooks/use-toast'
 import type { ServiceNote } from '@/types'
@@ -90,6 +91,18 @@ export default function NoteDetail(): ReactElement {
       })
       .catch(() => setError('Error al cargar la nota'))
   }, [id])
+
+  // Si alguien cambia esta nota en la otra PC, se actualiza sola; mientras se
+  // edita aquí no se tocan los campos para no borrar lo que se está escribiendo.
+  useLiveRefresh(['ServiceNote', 'Client', 'Warranty', 'WhatsAppMessage'], () => {
+    if (!id || editMode) return
+    api<ServiceNote>(`/service-notes/${id}`)
+      .then((data) => {
+        setNote(data)
+        populateFields(data)
+      })
+      .catch(() => undefined)
+  })
 
   function populateFields(data: ServiceNote): void {
     const c =

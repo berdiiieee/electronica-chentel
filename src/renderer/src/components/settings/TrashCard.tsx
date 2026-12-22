@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { RotateCcw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { api } from '@/lib/api'
+import { api, isCancelledPin } from '@/lib/api'
+import { useLiveRefresh } from '@/lib/system'
+import { useConfirm } from '@/hooks/use-confirm'
 import { formatDateTime, formatPhone } from '@/lib/format'
 import { toast } from '@/hooks/use-toast'
 import type { TrashContents } from '@/types'
@@ -58,9 +60,16 @@ export function TrashCard(): ReactElement {
   const [rows, setRows] = useState<TrashRow[] | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
 
+  const [purge, setPurge] = useState<{ count: number; days: number }>({ count: 0, days: 30 })
+  const [emptying, setEmptying] = useState(false)
+  const [confirmDialog, confirm] = useConfirm()
+
   const load = useCallback(() => {
     api<TrashContents>('/trash')
-      .then((t) => setRows(toRows(t)))
+      .then((t) => {
+        setRows(toRows(t))
+        setPurge({ count: t.purgeable, days: t.purgeAfterDays })
+      })
       .catch((err) =>
         toast({
           title: 'No se pudo cargar la Papelera',
@@ -71,6 +80,33 @@ export function TrashCard(): ReactElement {
   }, [])
 
   useEffect(load, [load])
+  useLiveRefresh(['ServiceNote', 'Client', 'Product', 'Part'], load)
+
+  async function emptyTrash(): Promise<void> {
+    const ok = await confirm({
+      title: `¿Borrar para siempre ${purge.count === 1 ? '1 cosa' : `${purge.count} cosas`}?`,
+      description: `Solo se borra lo que lleva más de ${purge.days} días en la Papelera. Ya no se podrá recuperar. Lo más reciente se queda.`,
+      confirmLabel: 'Sí, borrar para siempre',
+      destructive: true
+    })
+    if (!ok) return
+    setEmptying(true)
+    try {
+      const r = await api<{ total: number }>('/trash/empty', { method: 'POST' })
+      toast({ title: `Se borraron ${r.total} para siempre` })
+      load()
+    } catch (err) {
+      if (!isCancelledPin(err)) {
+        toast({
+          title: 'No se pudo vaciar la Papelera',
+          description: err instanceof Error ? err.message : undefined,
+          variant: 'destructive'
+        })
+      }
+    } finally {
+      setEmptying(false)
+    }
+  }
 
   async function restore(row: TrashRow): Promise<void> {
     setBusyId(row.id)
@@ -97,6 +133,7 @@ export function TrashCard(): ReactElement {
       title="Papelera"
       description="Lo que se borra viene aquí. Puedes recuperarlo cuando quieras; el folio de una nota nunca se vuelve a usar."
     >
+      {confirmDialog}
       {rows === null && <p className="text-base text-muted-foreground">Cargando…</p>}
       {rows?.length === 0 && (
         <div className="flex items-center gap-3 rounded-xl border border-dashed border-border px-4 py-6 text-base text-muted-foreground">
@@ -123,6 +160,22 @@ export function TrashCard(): ReactElement {
             </li>
           ))}
         </ul>
+      )}
+      {rows && rows.length > 0 && (
+        <div className="mt-4 flex items-center gap-4 rounded-xl bg-secondary px-4 py-3">
+          <p className="flex-1 text-base">
+            {purge.count > 0
+              ? `${purge.count === 1 ? '1 cosa lleva' : `${purge.count} cosas llevan`} más de ${purge.days} días aquí.`
+              : `Nada lleva más de ${purge.days} días aquí todavía.`}
+          </p>
+          <Button
+            variant="destructive"
+            disabled={purge.count === 0 || emptying}
+            onClick={() => void emptyTrash()}
+          >
+            <Trash2 aria-hidden /> Vaciar lo de más de {purge.days} días
+          </Button>
+        </div>
       )}
     </SettingsCard>
   )

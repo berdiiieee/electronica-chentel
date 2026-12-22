@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { MessageCircle, RefreshCw } from 'lucide-react'
-import { api } from '@/lib/api'
+import { api, isCancelledPin } from '@/lib/api'
+import { useServerEvent, useSystem } from '@/lib/system'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -21,25 +22,39 @@ export function WhatsAppStatus(): ReactElement {
   const [open, setOpen] = useState(false)
   const [restarting, setRestarting] = useState(false)
 
+  const { connection } = useSystem()
+  const ready = connection?.status === 'ready'
+
+  // El estado llega en vivo (avisos del servidor). La consulta es solo al
+  // conectar y como respaldo cada minuto.
+  // No se abre solo: interrumpiría a quien está atendiendo en el mostrador.
+  // El aviso del encabezado dice "Escanea el QR" y se abre al darle clic.
   useEffect(() => {
+    if (!ready) return
     let cancelled = false
     const poll = async (): Promise<void> => {
       try {
         const data = await api<WhatsAppStatusResponse>('/whatsapp/status')
-        // No se abre solo: interrumpiría a quien está atendiendo en el mostrador.
-        // El aviso del encabezado dice "Escanea el QR" y se abre al darle clic.
         if (!cancelled) setStatus(data)
       } catch {
         if (!cancelled) setStatus({ status: 'disconnected', qr: null })
       }
     }
     poll()
-    const timer = setInterval(poll, 5000)
+    const timer = setInterval(poll, 60_000)
     return () => {
       cancelled = true
       clearInterval(timer)
     }
-  }, [])
+  }, [ready])
+
+  useServerEvent((event) => {
+    if (event.type !== 'whatsapp') return
+    setStatus({
+      status: event.status as WhatsAppStatusResponse['status'],
+      qr: (event.qr as string | null) ?? null
+    })
+  })
 
   const color =
     status?.status === 'connected'
@@ -60,8 +75,8 @@ export function WhatsAppStatus(): ReactElement {
     try {
       await api('/whatsapp/start', { method: 'POST' })
       setOpen(true)
-    } catch {
-      setOpen(true)
+    } catch (err) {
+      if (!isCancelledPin(err)) setOpen(true)
     }
     setRestarting(false)
   }

@@ -4,7 +4,7 @@
 export default async ({ js, sleep, shot }) => {
   let state
   for (let i = 0; i < 30; i++) {
-    state = await js('window.chentel.getServerState()')
+    state = await js('window.chentel.getConnection()')
     if (state.status === 'failed') break
     await sleep(500)
   }

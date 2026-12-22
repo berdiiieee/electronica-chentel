@@ -1,31 +1,38 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
-import { AlertTriangle, Loader2, RotateCw } from 'lucide-react'
+import { AlertTriangle, Link2Off, Loader2, RotateCw, WifiOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-
-type ServerState = Awaited<ReturnType<typeof window.chentel.getServerState>>
+import { api } from '@/lib/api'
+import { useSystem } from '@/lib/system'
+import Setup from '@/pages/Setup'
 
 /**
- * Muestra el estado del sistema interno: pantalla de "Iniciando…" la primera vez,
- * un aviso si se está reconectando y un error claro si no pudo arrancar.
+ * Decide qué se ve según el estado de esta PC:
+ * - sin configurar → asistente inicial;
+ * - arrancando → "Iniciando…";
+ * - la principal no responde (PC secundaria) → aviso y espera;
+ * - desenlazada → explicación y botón para enlazar de nuevo;
+ * - lista → la app. Si después se pierde la conexión, aviso fijo arriba y
+ *   todo desactivado hasta que vuelva sola.
  */
 export function SystemGate({ children }: Readonly<{ children: ReactNode }>): ReactElement {
-  const [state, setState] = useState<ServerState | null>(null)
-  const [wasReady, setWasReady] = useState(false)
+  const { connection, info, wasReady } = useSystem()
+  const [setupDone, setSetupDone] = useState<boolean | null>(null)
+  const status = connection?.status
+  const isPrincipal = info?.mode === 'principal'
 
+  // En la principal hay que confirmar que la configuración inicial terminó
   useEffect(() => {
-    let alive = true
-    window.chentel.getServerState().then((s) => alive && setState(s))
-    const off = window.chentel.onServerState((s) => setState(s))
-    return () => {
-      alive = false
-      off()
-    }
-  }, [])
+    if (status !== 'ready' || !isPrincipal || setupDone) return
+    api<{ setupDone: boolean }>('/setup/status')
+      .then((s) => setSetupDone(s.setupDone))
+      .catch(() => setSetupDone(null))
+  }, [status, isPrincipal, setupDone])
 
-  const ready = state?.status === 'ready'
-  if (ready && !wasReady) setWasReady(true)
+  if (!connection || !info) return <Starting />
 
-  if (state?.status === 'failed') {
+  if (status === 'setup') return <Setup onDone={() => setSetupDone(true)} />
+
+  if (status === 'failed') {
     return (
       <FullScreen>
         <AlertTriangle className="size-14 text-destructive" aria-hidden />
@@ -34,39 +41,112 @@ export function SystemGate({ children }: Readonly<{ children: ReactNode }>): Rea
           Intenta de nuevo. Si vuelve a pasar, cierra el programa, ábrelo otra vez y, si sigue
           igual, avisa al encargado.
         </p>
-        {state.error && (
+        {connection.error && (
           <p className="max-w-lg rounded-lg bg-muted px-4 py-2 font-mono text-sm text-muted-foreground">
-            {state.error}
+            {connection.error}
           </p>
         )}
-        <Button size="lg" onClick={() => window.chentel.retryServer()}>
+        <Button size="lg" onClick={() => window.chentel.retry()}>
           <RotateCw aria-hidden /> Reintentar
         </Button>
       </FullScreen>
     )
   }
 
-  if (!wasReady && !ready) {
+  if (status === 'unlinked') return <Unlinked principalName={connection.principalName} />
+
+  if (!wasReady) {
+    if (status === 'offline') return <WaitingPrincipal name={connection.principalName} />
     return (
-      <FullScreen>
-        <Loader2 className="size-12 animate-spin text-primary" aria-hidden />
-        <p className="text-xl font-semibold">Iniciando Electrónica Chentel…</p>
-      </FullScreen>
+      <Starting principalName={info.mode === 'secundaria' ? info.principal?.name : undefined} />
     )
   }
 
+  if (isPrincipal && setupDone === false) {
+    return <Setup resume onDone={() => setSetupDone(true)} />
+  }
+  if (isPrincipal && setupDone === null && status === 'ready') return <Starting />
+
+  const offline = status !== 'ready'
   return (
     <>
-      {!ready && (
+      {offline && (
         <div
           role="status"
-          className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-2 bg-warning px-4 py-2 text-base font-semibold text-white"
+          className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-2 bg-warning px-4 py-2.5 text-lg font-semibold text-white"
         >
-          <Loader2 className="size-5 animate-spin" aria-hidden /> Reconectando con el sistema…
+          {status === 'offline' ? (
+            <>
+              <WifiOff className="size-5" aria-hidden />
+              Sin conexión con la PC principal ({connection.principalName}). Reintentando…
+            </>
+          ) : (
+            <>
+              <Loader2 className="size-5 animate-spin" aria-hidden /> Reconectando con el sistema…
+            </>
+          )}
         </div>
       )}
-      {children}
+      {/* Sin conexión se desactivan todos los botones y campos de una vez */}
+      <fieldset disabled={offline} className="contents" aria-busy={offline} data-offline={offline}>
+        {children}
+      </fieldset>
     </>
+  )
+}
+
+function Starting({ principalName }: Readonly<{ principalName?: string }>): ReactElement {
+  return (
+    <FullScreen>
+      <Loader2 className="size-12 animate-spin text-primary" aria-hidden />
+      <p className="text-xl font-semibold">
+        {principalName
+          ? `Conectando con la PC principal (${principalName})…`
+          : 'Iniciando Electrónica Chentel…'}
+      </p>
+    </FullScreen>
+  )
+}
+
+function WaitingPrincipal({ name }: Readonly<{ name: string }>): ReactElement {
+  return (
+    <FullScreen>
+      <WifiOff className="size-14 text-warning" aria-hidden />
+      <h1 className="text-2xl font-bold">Esperando a la PC principal ({name})</h1>
+      <p className="max-w-lg text-lg text-muted-foreground">
+        Revisa que la PC principal esté prendida y con el programa abierto. Esta pantalla se conecta
+        sola en cuanto la encuentre.
+      </p>
+      <Loader2 className="size-8 animate-spin text-primary" aria-hidden />
+      <Button size="lg" variant="outline" onClick={() => window.chentel.retry()}>
+        <RotateCw aria-hidden /> Reintentar ahora
+      </Button>
+    </FullScreen>
+  )
+}
+
+function Unlinked({ principalName }: Readonly<{ principalName: string }>): ReactElement {
+  const [busy, setBusy] = useState(false)
+  return (
+    <FullScreen>
+      <Link2Off className="size-14 text-destructive" aria-hidden />
+      <h1 className="text-2xl font-bold">Esta PC fue desenlazada</h1>
+      <p className="max-w-lg text-lg text-muted-foreground">
+        La PC principal ({principalName}) ya no acepta a esta computadora. Para volver a usarla,
+        enlázala de nuevo con un código que da la PC principal.
+      </p>
+      <Button
+        size="lg"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          await window.chentel.unlinkSelf()
+          setBusy(false)
+        }}
+      >
+        Enlazar de nuevo
+      </Button>
+    </FullScreen>
   )
 }
 

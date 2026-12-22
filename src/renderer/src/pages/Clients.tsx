@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, type ReactElement } from 'react'
 import { useConfirm } from '@/hooks/use-confirm'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { useLiveRefresh } from '@/lib/system'
 import { api } from '@/lib/api'
 import { toast } from '@/hooks/use-toast'
 import type { Client } from '@/types'
@@ -22,6 +23,13 @@ export default function Clients(): ReactElement {
   } | null>(null)
   const [deleting, setDeleting] = useState(false)
   const searchTimer = useRef<number | null>(null)
+  // Se recarga sola si cambian los datos (en esta PC o en la otra)
+  const [liveKey, setLiveKey] = useState(0)
+  const silentReload = useRef(false)
+  useLiveRefresh(['Client', 'ServiceNote'], () => {
+    silentReload.current = true
+    setLiveKey((k) => k + 1)
+  })
 
   // Close context menu on click outside
   useEffect(() => {
@@ -37,7 +45,9 @@ export default function Clients(): ReactElement {
     }
     searchTimer.current = window.setTimeout(() => {
       setError('')
-      setLoading(true)
+      // Las recargas en vivo no muestran "Cargando…" (evita parpadeos)
+      if (!silentReload.current) setLoading(true)
+      silentReload.current = false
       api<Client[]>(`/clients${search ? `?q=${encodeURIComponent(search)}` : ''}`, { retry: 2 })
         .then(setClients)
         .catch((err) => {
@@ -52,7 +62,7 @@ export default function Clients(): ReactElement {
         searchTimer.current = null
       }
     }
-  }, [search])
+  }, [search, liveKey])
 
   async function handleCreate(e: React.FormEvent): Promise<void> {
     e.preventDefault()

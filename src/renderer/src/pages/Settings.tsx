@@ -12,6 +12,9 @@ import type { Technician } from '@/types'
 import { SettingsCard as Card } from '@/components/settings/SettingsCard'
 import { MessagesCard } from '@/components/settings/MessagesCard'
 import { TrashCard } from '@/components/settings/TrashCard'
+import { DevicesCard } from '@/components/settings/DevicesCard'
+import { SecurityCard } from '@/components/settings/SecurityCard'
+import { HistoryCard } from '@/components/settings/HistoryCard'
 
 export default function Settings(): ReactElement {
   return (
@@ -19,7 +22,10 @@ export default function Settings(): ReactElement {
       <TechniciansCard />
       <MessagesCard />
       <FontSizeCard />
+      <DevicesCard />
+      <SecurityCard />
       <TrashCard />
+      <HistoryCard />
     </div>
   )
 }

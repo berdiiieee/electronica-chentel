@@ -42,13 +42,14 @@ export async function startTestServer(): Promise<TestServer> {
   const { prisma } = await import('../src/lib/prisma')
   const { bootstrapDatabase } = await import('../src/db/bootstrap')
   const { createApp } = await import('../src/app')
+  const { requireApiToken } = await import('../src/middleware/auth')
   await bootstrapDatabase()
 
   const token = 'token-de-prueba'
-  const server: Server = createApp({ apiToken: token, deviceName: 'PC-PRUEBA' }).listen(
-    0,
-    '127.0.0.1'
-  )
+  const server: Server = createApp({
+    auth: requireApiToken(token, () => 'PC-PRUEBA'),
+    scope: 'local'
+  }).listen(0, '127.0.0.1')
   await new Promise((r) => server.once('listening', r))
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 

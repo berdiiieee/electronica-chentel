@@ -1,17 +1,17 @@
-import { app, shell, BrowserWindow } from 'electron'
+import { app, shell, BrowserWindow, session } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { resolvePaths, prismaEngineEnv } from './paths'
+import { resolvePaths } from './paths'
 import log, { setupLogger } from './logger'
-import { ServerManager } from './server-process'
+import { AppController } from './app-controller'
 import { registerApiBridge } from './api-bridge'
 
 app.commandLine.appendSwitch('disable-gpu')
 app.commandLine.appendSwitch('disable-software-rasterizer')
 
 let mainWindow: BrowserWindow | null = null
-let server: ServerManager | null = null
+let controller: AppController | null = null
 let quitting = false
 
 /** Solo pruebas automáticas en desarrollo: ventana invisible que se puede capturar. */
@@ -32,6 +32,8 @@ function createWindow(): void {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      webviewTag: false,
+      devTools: !app.isPackaged,
       ...(e2e ? { offscreen: true } : {})
     }
   })
@@ -84,17 +86,15 @@ if (!app.requestSingleInstanceLock()) {
     setupLogger(paths.logsDir)
     log.info(`[app] Electrónica Chentel ${app.getVersion()} — datos en ${paths.dataDir}`)
 
-    server = new ServerManager(paths.serverEntry, {
-      CHENTEL_DATA_DIR: paths.dataDir,
-      CHENTEL_DB_PATH: paths.dbPath,
-      CHENTEL_MIGRATIONS_DIR: paths.migrationsDir,
-      CHENTEL_RESOURCES_DIR: paths.resourcesDir,
-      CHENTEL_HOST: '127.0.0.1',
-      CHENTEL_PORT: '0',
-      ...prismaEngineEnv()
-    })
-    registerApiBridge(server)
-    server.start()
+    // La app no usa cámara, micrófono, ubicación ni notificaciones del navegador
+    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) =>
+      callback(false)
+    )
+    session.defaultSession.setPermissionCheckHandler(() => false)
+
+    controller = new AppController(paths)
+    registerApiBridge(controller)
+    controller.start()
 
     // F12 abre las herramientas solo en desarrollo; Ctrl+R no recarga en la instalada
     app.on('browser-window-created', (_, window) => {
@@ -110,15 +110,20 @@ if (!app.requestSingleInstanceLock()) {
 
   // Cerrar el servidor en orden antes de salir (WhatsApp y base de datos)
   app.on('before-quit', (event) => {
-    if (quitting || !server?.isRunning()) return
+    if (quitting || !controller?.isRunning()) return
     event.preventDefault()
     quitting = true
     log.info('[app] Cerrando la aplicación')
-    server
+    controller
       .stop()
       .catch(() => undefined)
       // En el siguiente ciclo: llamar app.quit() dentro de este mismo evento se ignora
       .finally(() => setImmediate(() => app.quit()))
+  })
+
+  // Nunca se incrustan páginas ajenas
+  app.on('web-contents-created', (_e, contents) => {
+    contents.on('will-attach-webview', (event) => event.preventDefault())
   })
 
   app.on('window-all-closed', () => {

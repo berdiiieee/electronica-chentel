@@ -281,3 +281,16 @@ model AuditLog {
   @@index([createdAt])
   @@map("audit_log")
 }
+
+/// PCs enlazadas a la principal (la segunda PC del local). La llave nunca se
+/// guarda: solo su huella sha256.
+model Device {
+  id         String    @id @default(cuid())
+  name       String
+  tokenHash  String    @unique @map("token_hash")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastSeenAt DateTime? @map("last_seen_at")
+  revokedAt  DateTime? @map("revoked_at")
+
+  @@map("devices")
+}

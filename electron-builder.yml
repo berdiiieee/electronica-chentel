@@ -43,6 +43,8 @@ win:
     - nsis
 nsis:
   artifactName: chentel-${version}-setup.${ext}
+  # Regla del firewall para la red del local (ver build/installer.nsh)
+  include: build/installer.nsh
   shortcutName: Electrónica Chentel
   uninstallDisplayName: Electrónica Chentel
   createDesktopShortcut: always
@@ -54,5 +56,17 @@ mac:
 dmg:
   artifactName: chentel-${version}.${ext}
 npmRebuild: false
+# Cierra puertas que la app no usa: nadie puede correrla como Node, inyectar
+# opciones por variables de entorno ni cargar código fuera del .asar.
+# El servidor interno usa utilityProcess, que no depende de ELECTRON_RUN_AS_NODE.
+electronFuses:
+  runAsNode: false
+  # enableCookieEncryption se deja apagado: la app no usa cookies y en Mac sin
+  # firma hace que el Llavero pregunte al arrancar (la ventana no aparece)
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  # Sin firma de Apple: hay que volver a firmar "ad hoc" después de cambiar los fuses
+  resetAdHocDarwinSignature: true
 # Actualizaciones automáticas: se configuran en la Fase D
 publish: null

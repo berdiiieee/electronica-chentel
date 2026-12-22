@@ -56,9 +56,9 @@ export class ServerManager extends EventEmitter {
     const child = utilityProcess.fork(this.entry, [], {
       env: {
         ...process.env,
+        CHENTEL_DEVICE_NAME: os.hostname(),
         ...this.env,
-        CHENTEL_API_TOKEN: this.token,
-        CHENTEL_DEVICE_NAME: os.hostname()
+        CHENTEL_API_TOKEN: this.token
       },
       stdio: 'pipe',
       serviceName: 'Chentel servidor'
@@ -69,6 +69,10 @@ export class ServerManager extends EventEmitter {
     child.stderr?.on('data', (d: Buffer) => log.warn(d.toString().trimEnd()))
 
     child.on('message', (msg: { type?: string; port?: number; message?: string }) => {
+      if (msg?.type === 'lan-ready' || msg?.type === 'lan-error') {
+        this.emit('lan', msg)
+        return
+      }
       if (msg?.type === 'ready' && msg.port) {
         if (this.startTimer) clearTimeout(this.startTimer)
         log.info(`[server] Listo en el puerto ${msg.port}`)
@@ -132,6 +136,11 @@ export class ServerManager extends EventEmitter {
       }
       this.on('state', onState)
     })
+  }
+
+  /** Mensaje al servidor (por ejemplo, el certificado para abrir el canal de red). */
+  postMessage(message: unknown): void {
+    this.child?.postMessage(message)
   }
 
   /** Volver a intentar después de un fallo (botón "Reintentar"). */

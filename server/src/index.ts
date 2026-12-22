@@ -39,10 +39,17 @@ async function main(): Promise<void> {
   const { createApp } = await import('./app')
   const { whatsappService, resolveLogoPath } = await import('./services/whatsapp.service')
   const { messageQueue } = await import('./services/message-queue')
+  const { requireApiToken } = await import('./middleware/auth')
+  const { setPrincipalName, getPrincipalName } = await import('./services/device-name')
+  const { startLan } = await import('./lan')
 
   await bootstrapDatabase()
+  setPrincipalName(config.deviceName)
 
-  const app = createApp({ apiToken: config.apiToken, deviceName: config.deviceName })
+  const app = createApp({
+    auth: requireApiToken(config.apiToken, getPrincipalName),
+    scope: 'local'
+  })
   const server: Server = app.listen(config.port, config.host)
   await once(server, 'listening')
   const port = (server.address() as AddressInfo).port
@@ -54,6 +61,25 @@ async function main(): Promise<void> {
   whatsappService.start().catch((err) => console.error('[whatsapp] Error al iniciar:', err))
   messageQueue.start()
 
+  // Canal de red: main manda el certificado por mensaje (la llave privada no va en variables de entorno)
+  let lan: Awaited<ReturnType<typeof startLan>> | null = null
+  const openLan = async (opts: {
+    cert: string
+    key: string
+    port: number
+    discoveryPort: number
+  }): Promise<void> => {
+    if (lan) return
+    try {
+      lan = await startLan(opts)
+      send({ type: 'lan-ready', port: lan.port, fingerprint: lan.fingerprint })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.error('[lan] No se pudo abrir el canal de red:', message)
+      send({ type: 'lan-error', message })
+    }
+  }
+
   let closing = false
   const shutdown = async (): Promise<void> => {
     if (closing) return
@@ -61,6 +87,7 @@ async function main(): Promise<void> {
     console.log('[server] Cerrando…')
     messageQueue.stop()
     whatsappService.stop()
+    await lan?.close().catch(() => undefined)
     const closed = new Promise<void>((resolve) => server.close(() => resolve()))
     server.closeAllConnections()
     await closed
@@ -70,8 +97,26 @@ async function main(): Promise<void> {
   }
 
   parentPort?.on('message', (e) => {
-    const data = e.data as { type?: string } | undefined
+    const data = e.data as
+      | {
+          type?: string
+          cert?: string
+          key?: string
+          port?: number
+          discoveryPort?: number
+          name?: string
+        }
+      | undefined
     if (data?.type === 'shutdown') void shutdown()
+    if (data?.type === 'lan' && data.cert && data.key) {
+      void openLan({
+        cert: data.cert,
+        key: data.key,
+        port: data.port ?? 47800,
+        discoveryPort: data.discoveryPort ?? 47801
+      })
+    }
+    if (data?.type === 'device-name' && data.name) setPrincipalName(data.name)
   })
   process.on('SIGTERM', () => void shutdown())
   process.on('SIGINT', () => void shutdown())

@@ -113,6 +113,9 @@ export interface AppSettings {
 }
 
 export interface TrashContents {
+  /** Cuántos llevan más de purgeAfterDays días (se pueden borrar para siempre) */
+  purgeable: number
+  purgeAfterDays: number
   notes: {
     id: string
     ticketNumber: string
@@ -124,9 +127,21 @@ export interface TrashContents {
     deletedBy: string | null
     client: { name: string }
   }[]
-  clients: { id: string; name: string; phone: string; deletedAt: string; deletedBy: string | null }[]
+  clients: {
+    id: string
+    name: string
+    phone: string
+    deletedAt: string
+    deletedBy: string | null
+  }[]
   products: { id: string; description: string; deletedAt: string; deletedBy: string | null }[]
-  parts: { id: string; name: string; quantity: number; deletedAt: string; deletedBy: string | null }[]
+  parts: {
+    id: string
+    name: string
+    quantity: number
+    deletedAt: string
+    deletedBy: string | null
+  }[]
 }
 
 export interface DeviceTypeResponse {

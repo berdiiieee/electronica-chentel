@@ -41,7 +41,13 @@
 html {
   font-size: 16px;
   font-family:
-    'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
+    'Segoe UI',
+    -apple-system,
+    BlinkMacSystemFont,
+    Roboto,
+    'Helvetica Neue',
+    Arial,
+    sans-serif;
   -webkit-font-smoothing: antialiased;
   color: var(--color-foreground);
 }
@@ -83,4 +89,12 @@ table {
   border-radius: 6px;
   border: 2px solid transparent;
   background-clip: content-box;
+}
+
+/* Sin conexión con la PC principal: todo se ve apagado y no responde a clics
+   (los diálogos van en un portal fuera de aquí y no se afectan) */
+fieldset[data-offline='true'] > * {
+  opacity: 0.5;
+  pointer-events: none;
+  user-select: none;
 }

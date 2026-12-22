@@ -40,7 +40,11 @@ export async function listTrash(_req: Request, res: Response): Promise<void> {
       select: { id: true, name: true, quantity: true, deletedAt: true, deletedBy: true }
     })
   ])
-  res.json({ notes, clients, products, parts })
+  const cutoff = purgeCutoff().getTime()
+  const purgeable = [...notes, ...clients, ...products, ...parts].filter(
+    (r) => r.deletedAt && r.deletedAt.getTime() < cutoff
+  ).length
+  res.json({ notes, clients, products, parts, purgeable, purgeAfterDays: PURGE_AFTER_DAYS })
 }
 
 const RESTORE = { deletedAt: null, deletedBy: null }
@@ -94,4 +98,38 @@ export async function restoreFromTrash(req: Request, res: Response): Promise<voi
 
   await audit({ action: 'restore', entity: type, entityId: id, summary, device })
   res.json({ restored: true })
+}
+
+/** Vaciar la Papelera borra para siempre solo lo que lleva más de 30 días ahí. */
+export const PURGE_AFTER_DAYS = 30
+
+function purgeCutoff(): Date {
+  return new Date(Date.now() - PURGE_AFTER_DAYS * 24 * 60 * 60_000)
+}
+
+export async function emptyTrash(req: Request, res: Response): Promise<void> {
+  const old = { deletedAt: { lt: purgeCutoff() } }
+  const result = await prisma.$transaction(async (tx) => {
+    // Primero las notas: un cliente solo se puede borrar si ya no tiene notas
+    const notes = await tx.serviceNote.deleteMany({ where: old })
+    const clients = await tx.client.deleteMany({
+      where: { ...old, serviceNotes: { none: {} } }
+    })
+    const products = await tx.product.deleteMany({ where: old })
+    const parts = await tx.part.deleteMany({ where: old })
+    return {
+      notes: notes.count,
+      clients: clients.count,
+      products: products.count,
+      parts: parts.count
+    }
+  })
+  const total = result.notes + result.clients + result.products + result.parts
+  await audit({
+    action: 'trash-empty',
+    entity: 'trash',
+    summary: `Se vació la Papelera: ${result.notes} notas, ${result.clients} clientes, ${result.products} productos, ${result.parts} partes`,
+    device: deviceOf(req)
+  })
+  res.json({ ...result, total })
 }

@@ -1,6 +1,6 @@
 # Plan para continuar: fase A2 (dos PCs y seguridad) y después B (respaldos)
 
-> **Para el próximo chat:** lee este archivo completo antes de tocar código. Resume el estado al cierre de A1 (22 dic 2026, commit `ae97249`, rama `cimientos/fase-a`) y deja A2 lista para implementar. Primero haz al usuario las preguntas de la sección 5.
+> **Para el próximo chat:** lee este archivo completo antes de tocar código. A1 terminó el 22 dic 2026 (commit `ae97249`). **A2 quedó implementada el mismo día** en la rama `cimientos/fase-a` y espera la Revisión 2 del usuario (ver sección 2.1). Lo siguiente es la fase B (sección 6).
 
 ---
 
@@ -16,7 +16,7 @@
 - **A quién va dirigido:** los técnicos son personas mayores y el mostrador es rápido. Texto y botones grandes, una acción principal por pantalla, mensajes que digan exactamente qué falta, nada escondido en clic derecho o doble clic.
 - Al terminar cada sub-fase, avísale y espera su revisión ("Revisión 2", "Revisión 3").
 
-## 2. Estado actual (A1 terminada)
+## 2. Estado al cierre de A1
 
 ### Arquitectura
 ```
@@ -56,6 +56,8 @@ renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto) 
 | `npx eslint server src/main src/preload src/renderer/src/pages src/renderer/src/components/{common,layout,settings} src/renderer/src/hooks src/renderer/src/lib scripts` | lint. Los errores que quedan en `components/ui/*` (shadcn) ya existían |
 | `npm run db:migrate` / `npm run db:seed` | migración nueva / datos de prueba (el seed solo corre sobre `.dev-data`) |
 | `npm run e2e -- scripts/e2e/flujos/a1-papelera.mjs` | prueba de punta a punta con la app real (ventana invisible) |
+| `npx electron-vite build && node scripts/e2e/dos-pcs.mjs` | principal + secundaria a la vez en la Mac |
+| `d=$(mktemp -d) && MODE=setup DATA_DIR=$d node scripts/e2e/driver.mjs scripts/e2e/flujos/a2-asistente-principal.mjs` | asistente en una instalación nueva |
 | `CSC_IDENTITY_AUTO_DISCOVERY=false npm run build:unpack` | app empacada en `dist/` para probar |
 
 **Driver e2e:** [scripts/e2e/driver.mjs](../scripts/e2e/driver.mjs). Las opciones están en el encabezado del archivo.
@@ -71,6 +73,24 @@ renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto) 
 5. **El puente recibe el body como texto JSON** (`JSON.stringify`), no como objeto.
 6. **Candado de instancia única:** va por carpeta de userData. Dos instancias en la misma Mac necesitan `--user-data-dir` distinto; el driver lo pasa con `USER_DATA`.
 7. **Dependencias:** las de la interfaz van en `devDependencies`, porque Vite las empaqueta. En `dependencies` solo va lo que usan main o el servidor.
+8. **El Node de Electron (BoringSSL) no acepta un certificado autofirmado como `ca` si no está marcado como CA.** Da "unable to verify the first certificate" aunque en vitest (Node normal) funcione. Por eso `CERT_OPTIONS` lleva `basicConstraints cA: true`. Prueba cualquier cambio de TLS con la app real (`dos-pcs.mjs`), no solo con vitest.
+9. **Prisma `$extends`:** el cliente exportado ya es el extendido; el tipo `Tx` sale de él. Las escrituras que NO deben recargar pantallas (como `last_seen_at`) van con `$executeRaw`.
+10. **Las recargas en vivo no ponen `loading`:** si no, la lista parpadea con "Cargando…" cada vez que la otra PC guarda.
+
+## 2.1 Estado de A2 (implementada, falta Revisión 2)
+
+Lo de la sección 4 está hecho, con estas diferencias:
+- **Código de recuperación de prueba:** `CHENT-AAAAA-BBBBB-CCCCC` (el `PRUEB-…` del plan tenía una U, que no existe en Crockford). PIN de prueba `1234`. `npm run db:seed` también crea `.dev-data/config.json` como principal "Taller".
+- **Archivos nuevos (main):** `config.ts` (config.json atómico + secretos con `safeStorage` en `secretos.bin`), `tls.ts` (certificado EC de 20 años, llave cifrada en `tls/key.bin`), `app-controller.ts` (decide principal/secundaria/asistente), `targets/{local,remote,sse,types}.ts` (la interfaz `ApiTarget`), `discovery.ts` (UDP), `pairing.ts`, `recovery-label.ts` (etiqueta DYMO y PDF).
+- **Archivos nuevos (servidor):** `lan.ts` (HTTPS + UDP; recibe el certificado por `postMessage` de main, no por variables de entorno), `lib/changes.ts` + extensión de Prisma en `lib/prisma.ts`, `lib/secret-hash.ts` (scrypt y código Crockford), `services/{admin,pairing,events,lan-info,device-name}.ts`, controladores `setup`, `admin`, `devices`. `createApp({ auth, scope: 'local' | 'lan' })`: `/setup/*` solo existe en local y `/pair` solo en la red.
+- **Pantalla:** `pages/Setup.tsx`, `components/admin/{PinPad,PinProvider,admin-context}`, `components/layout/SystemProvider.tsx` + `lib/system.ts` (`useSystem`, `useServerEvent`, `useLiveRefresh`), tarjetas `DevicesCard`, `SecurityCard`, `HistoryCard`; la Papelera tiene "Vaciar lo de más de 30 días".
+- **Sin conexión:** la pantalla se atenúa y no acepta clics (`fieldset[data-offline]` en `main.css`); al reconectar se manda un aviso `changes: ['*']` y cada pantalla recarga sus datos **sin perder lo que se escribía** (no se remonta nada).
+- **Desenlazar esta PC (secundaria):** con conexión pide PIN y avisa a la principal; sin conexión o ya desenlazada se permite sin PIN, para poder enlazarla de nuevo (por ejemplo, si la principal se reinstaló y cambió de certificado).
+- **Fuses** activos y comprobados con la app empacada. El NSIS agrega la regla del firewall, pero `netsh` necesita administrador: con la instalación por usuario de hoy puede fallar sin avisar (Windows preguntará la primera vez). **Decidir en D** si se instala por máquina.
+
+**Pruebas:** `npm test` (35), `node scripts/e2e/dos-pcs.mjs` (enlace, nota en vivo, apagón, reconexión, desenlace, puertos), `a2-asistente-principal.mjs` (instalación nueva), `arranque-fallido.mjs` y `empacada.mjs` (con fuses).
+
+**Pendiente de probar con el usuario (Revisión 2):** imprimir la etiqueta en la DYMO real (3.5" × 1.125", diálogo del sistema) y ver las dos instancias en la Mac.
 
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
@@ -88,6 +108,7 @@ renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto) 
   - vaciar la Papelera;
   - cambiar el PIN.
 - **Sin PIN:** borrar notas y clientes, y todo lo del uso diario. Cualquiera puede hacerlo porque va a la Papelera.
+- **Respuestas de la sección 5 (22 dic):** la principal es **"Taller"** y la secundaria **"Mostrador"**; PIN de **4 dígitos**; vaciar la Papelera borra **solo lo de más de 30 días**; la impresora es una **DYMO LabelWriter 450 Turbo con etiquetas 30252 de 1-1/8" × 3-1/2"** (no hay impresora carta); **no hay segunda computadora** por ahora: la prueba en red real queda para D.
 
 ## 4. Fase A2: dos PCs y seguridad
 
