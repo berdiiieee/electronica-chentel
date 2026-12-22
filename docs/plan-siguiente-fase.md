@@ -1,8 +1,8 @@
-# Plan para continuar: fase C (rediseño de notas, etiqueta DYMO, varios aparatos por nota, Clientes/Productos/Partes)
+# Plan para continuar: revisiones con el usuario, juntar ramas y fase D (Windows)
 
-> **Para el próximo chat:** lee este archivo completo antes de tocar código. **La fase C ya está hecha** (sección 2.3) en la rama `rediseno/fase-c` y espera la **Revisión 4** con el usuario. Después sigue D (sección 8).
+> **Para el próximo chat:** lee este archivo completo antes de tocar código. **Empieza por la sección 8** ("Lo que sigue"): ahí está el orden de trabajo, las listas de revisión, las preguntas para el usuario y el plan detallado de la fase D. Las secciones 2 a 7 son la historia y la referencia de A1, A2, B y C (arquitectura, trampas, decisiones ya tomadas): no vuelvas a preguntar lo que ya está decidido ahí.
 >
-> Historia: A1 (`ae97249`), A2 (`cd16bd6`) y B (`e1ff25f`) quedaron hechas el 22 dic 2026 en la rama `cimientos/fase-a`; C (`ecac55f`…`6541de2`) en `rediseno/fase-c`, que sale de `cimientos/fase-a`. Nada tiene push ni está junto con `main`. A2 espera la Revisión 2 (DYMO real) y B la Revisión 3 (respaldar y recuperar a mano); ver secciones 2.1 y 2.2. Las secciones 4, 5 y 6 son el plan original de A2 y B: ya están hechas y quedan como referencia.
+> Historia: A1 (`ae97249`), A2 (`cd16bd6`) y B (`e1ff25f`) se hicieron el 22 dic 2026 en la rama `cimientos/fase-a`; C (`ecac55f`…`150cf1e`) en `rediseno/fase-c`, que sale de `cimientos/fase-a` y **ya contiene todo** (también `rediseno/fase-1`, `master` y `origin/main`). Nada tiene push: son 15 commits locales encima de `origin/main`.
 
 ---
 
@@ -118,7 +118,7 @@ Lo de la sección 6 está hecho, con estas diferencias y detalles:
 
 ## 2.3 Estado de C (implementada, falta Revisión 4)
 
-Rama `rediseno/fase-c`. Commits: `6d20466` plan · `ecac55f` C1 (varios aparatos en la base y el servidor) · `8b5999d` C2 (pantallas de notas y etiqueta DYMO) · `6f342aa` C3 (Clientes) · `0b66a6c` C4 (Productos y Partes) · `6541de2` prueba de "versiones distintas".
+Rama `rediseno/fase-c`. Commits: `6d20466` plan · `ecac55f` C1 (varios aparatos en la base y el servidor) · `8b5999d` C2 (pantallas de notas y etiqueta DYMO) · `6f342aa` C3 (Clientes) · `0b66a6c` C4 (Productos y Partes) · `6541de2` prueba de "versiones distintas" · `2c08323` plan · `6bac680` sin agregar aparatos a una nota hecha + WhatsApp de listo por aparato · `dcf44cc` "Entregar todo" + WhatsApp de entregado por aparato · `150cf1e` entregar no vuelve a pedir el costo.
 
 Lo de la sección 7 está hecho, con estas diferencias y detalles:
 - **Base:** tabla `note_items` (migración `20261222230000_note_items`, copia cada nota vieja como aparato `A`, con su garantía y su cadena de garantías). El estado de la nota se calcula en `server/src/lib/note-status.ts` (`summarizeNoteStatus`). Se quitó el campo `notes` de la nota: las notas van por aparato.
@@ -485,12 +485,111 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
 - Revisa las capturas tú mismo antes de entregar (como en A2/B).
 - **Revisión 4 con el usuario:** recorrer las pantallas nuevas en la Mac, imprimir una etiqueta en la DYMO real e intentar una nota con 2 aparatos de punta a punta.
 
-## 8. Más adelante
+## 8. Lo que sigue (empieza aquí)
 
-- **D (Windows):**
-  - Instalador en GitHub Actions (necesita push: preguntar).
-  - Actualizaciones automáticas (que actualicen las dos PCs; ver lo de versiones en 7.2).
-  - Prueba en Windows real (firewall y red privada) y con las dos PCs de verdad.
-  - Incluir solo el motor de Prisma de cada sistema (hoy van los dos, unos 20 MB de más).
-  - Considerar instalación por máquina, por usuarios de Windows con acentos en el nombre (y para que funcione la regla del firewall).
-- **Funciones de negocio por preguntar:** anticipos, fotos al recibir, equipos no recogidos, corte del día, ligar partes a reparaciones.
+Estado al 22 dic 2026: A1, A2, B y C están **hechas y probadas en la Mac** (97 pruebas vitest, e2e con la app real). Falta lo que solo puede hacer el usuario (revisiones a mano), juntar las ramas y la fase D.
+
+**Orden de trabajo:**
+1. **Revisiones 2, 3 y 4 con el usuario** (8.1). Corregir lo que salga.
+2. **Juntar ramas** en `main` y, si el usuario lo autoriza, **subir a GitHub** (8.2).
+3. **Preguntas de D** (8.3), con `AskUserQuestion`, antes de escribir código de D.
+4. **Fase D** (8.4), en sub-fases con su revisión cada una.
+5. Después: funciones de negocio por preguntar (8.5).
+
+**Reglas que siguen valiendo** (sección 1): todo en español; preguntar seguido; **nunca push sin que lo pida**; **pregunta antes de cada commit** (el permiso de "commits sin preguntar" fue solo para la rama de C); nunca WhatsApp reales en pruebas; nunca subir `.env`, `.dev-data/`, `dist/`.
+
+### 8.1 Revisiones con el usuario (2, 3 y 4)
+
+Se acumularon tres revisiones. Hazlas en una sola sesión con el usuario, en la Mac, con `npm run dev` (datos de prueba: `npm run db:seed`; PIN `1234`; código de recuperación `CHENT-AAAAA-BBBBB-CCCCC`). Pregúntale primero **si tiene la DYMO conectada a la Mac**: si la DYMO solo está en el taller (Windows), lo de imprimir se pasa a la prueba en Windows de D (8.4, D4) y lo demás se revisa en la Mac.
+
+Anota lo que pida cambiar; cada corrección va con su prueba (vitest o e2e) y su commit (preguntando).
+
+**Ojo con WhatsApp en la revisión:** `.dev-data/` tiene una sesión de WhatsApp vinculada. Los clientes del seed tienen teléfonos imposibles (`000…`), pero si el usuario crea un cliente con un número real, el aviso **sí se manda**. Díselo antes de empezar (o desvincula WhatsApp en Configuración, con PIN, si prefiere).
+
+**Revisión 2 — dos PCs y etiqueta de recuperación (A2):**
+- [ ] Imprimir la **etiqueta de recuperación** en la DYMO. El código solo se ve cuando se crea (se guarda cifrado), así que se imprime en el **asistente de una instalación nueva** (carpeta de datos vacía: `d=$(mktemp -d) && CHENTEL_DATA_DIR=$d npm run dev`) o con **"Etiqueta nueva"** en la tarjeta de Respaldos (ojo: cambia el código; en `.dev-data` da igual). Usa el diálogo del sistema a propósito, porque es un secreto. Revisar tamaño 3.5" × 1.125", que el código se lea bien y que no se corte.
+- [ ] Ver las dos instancias en la Mac (`npx electron-vite build && node scripts/e2e/dos-pcs.mjs` deja capturas; o abrir dos a mano con `USER_DATA`/`DATA_DIR`/`CDP_PORT` distintos): enlazar con código, nota en vivo, apagar la principal (aviso "Sin conexión"), reconexión sola.
+
+**Revisión 3 — respaldos (B):** seguir a mano lo que hace `scripts/e2e/respaldo-restaurar.mjs`:
+- [ ] Activar respaldos (contraseña ≥ 8) y **guardar la etiqueta impresa**.
+- [ ] "Respaldar ahora" y ver el archivo en `Documentos/Respaldos Chentel`.
+- [ ] Hacer un cambio, **restaurar** el respaldo y ver que regresó lo anterior.
+- [ ] "Recuperar en una PC nueva" (asistente, opción Recuperar) con la etiqueta impresa: en la Mac se simula con una carpeta vacía (`d=$(mktemp -d) && CHENTEL_DATA_DIR=$d npm run dev`) y el archivo de respaldo.
+
+**Revisión 4 — pantallas nuevas (C):**
+- [ ] **Nueva nota con 2 aparatos** de punta a punta: guardar → imprimir etiquetas (o PDF) → marcar A listo con costo → "Avisar que está listo" (ver el texto en Mensajes de la nota) → entregar solo A → la nota sigue "En taller" → B listo → **"Entregar todo"** / entregar B → pasa a "Entregados".
+- [ ] **Etiqueta del aparato en la DYMO:** Configuración → "Impresora de etiquetas" → elegir la DYMO → "Imprimir prueba"; luego desde una nota. Revisar que el ID sea lo más grande, después el teléfono, y que nada se corte.
+- [ ] Lista de notas: pestañas, conteos, buscar `1012-B`, "Cargar más", días en el taller (más de 15: negritas + reloj, sin color).
+- [ ] Detalle: ya **no** existe "Agregar otro aparato" (decisión del usuario); "No tiene arreglo"; garantía de un aparato entregado; el costo no se vuelve a pedir al entregar.
+- [ ] Clientes y ficha del cliente; "Nueva nota para este cliente".
+- [ ] Mis productos (pestañas, Vender con fecha y ganancia, Mandar a partes, Regresar de partes, Editar no revive) y Partes (agrupadas, "Usé 1", "Compré más", Agotadas).
+- [ ] Configuración → Mensajes: los tres textos con el ejemplo de dos aparatos.
+
+### 8.2 Juntar ramas y subir a GitHub
+
+- `rediseno/fase-c` contiene todo. Propuesta para el usuario: **fast-forward de `main` a `rediseno/fase-c`** (la rama local se llama `master` y apunta a lo mismo que `origin/main`; crear `main` local o renombrar `master` → `main`, preguntando). Las ramas viejas (`cimientos/fase-a`, `rediseno/fase-1`, `rediseno/fase-c`) se pueden borrar después, preguntando.
+- **Antes del primer push (el repo es PÚBLICO):**
+  - `git ls-files | grep -E "dev-data|\.env|wa-auth|\.db$|dist/"` → solo debe salir `.env.example`.
+  - `git log --all --oneline -- .env server/.env .dev-data` → vacío (ya se revisó el 22 dic: limpio).
+  - Revisar que los documentos no tengan datos personales reales (teléfonos de prueba son `000…`).
+- **Push solo si el usuario lo pide.** Es necesario para D (GitHub Actions y Releases), así que la pregunta es inevitable: explícale que el código queda público (ya lo es lo de `origin/main`).
+
+### 8.3 Preguntas para el usuario antes de D
+
+Hazlas con opciones (y una recomendación) antes de escribir código de D:
+
+1. **¿Tiene una PC con Windows para probar?** ¿Cuándo? ¿Las dos del taller (Taller y Mostrador) o solo una? ¿Qué Windows (10/11)? ¿El usuario de Windows tiene acentos en el nombre (p. ej. "José")? ¿Es administrador?
+2. **Instalación por máquina o por usuario** (recomendado: **por máquina**):
+   - Por máquina: pide permiso de administrador una vez al instalar (y en cada actualización), queda en `Program Files` y la **regla del firewall sí se crea** (hoy `netsh` falla sin avisar en la instalación por usuario).
+   - Por usuario: no pide administrador, pero Windows muestra su propio aviso del firewall la primera vez y, si el usuario no es administrador, la otra PC no podrá conectarse.
+   - Ojo: los datos siguen en el `AppData` de cada usuario de Windows; si en el taller entran con usuarios distintos, cada uno vería otra base. Preguntar si usan un solo usuario de Windows.
+3. **Firma del instalador.** Sin certificado, Windows muestra "Windows protegió su PC / editor desconocido" (se instala con "Más información → Ejecutar de todas formas") y algunos antivirus desconfían. Opciones: (a) sin firma por ahora (gratis; recomendado para empezar si el usuario está de acuerdo), (b) certificado de firma de código (costo anual; investigar precios y requisitos al momento, no inventar cifras), (c) servicios de firma en la nube (investigar disponibilidad para México). Decide el usuario.
+4. **Actualizaciones:** ¿automáticas desde GitHub Releases (recomendado) o instalando a mano? ¿Se instalan al cerrar la app o con un botón "Reiniciar y actualizar"? (Nunca reiniciar sola a media atención.)
+5. **¿Quién publica una versión?** Propuesta: el usuario dice "saca la versión", se sube el número en `package.json`, se crea una etiqueta `v1.1.0`, GitHub Actions arma el instalador y deja un *release* en borrador; el usuario lo revisa y lo publica.
+6. **Mac:** ¿se necesita instalador de Mac o solo Windows? (Hoy se desarrolla en Mac; recomendado: solo Windows en Actions.)
+
+Guarda las respuestas en la memoria del proyecto y en la sección 3 de este archivo.
+
+### 8.4 Fase D (Windows): plan detallado
+
+Rama nueva (p. ej. `windows/fase-d`) desde `main` ya juntado. Sub-fases con revisión del usuario al final de cada una.
+
+**D1 — Instalador de Windows en GitHub Actions**
+- `.github/workflows/windows.yml`: `runs-on: windows-latest`, Node de la misma versión mayor que se usa aquí, `npm ci`, `npm test`, `npm run typecheck`, `npm run build:win`, subir `dist/*.exe` como *artifact*. Disparo: manual (`workflow_dispatch`) y al empujar etiquetas `v*`.
+- `postinstall` corre `electron-builder install-app-deps && prisma generate`: en el runner de Windows eso compila/baja lo nativo de Windows. Revisa que `npm ci` no necesite `.env` (Prisma generate no lo necesita; `migrate`/`seed` sí, y no se usan en CI).
+- **Solo el motor de Prisma de cada sistema** (hoy van ~20 MB de más): en `electron-builder.yml`, filtros por plataforma, p. ej. en `win.files`: `'!node_modules/.prisma/client/libquery_engine-darwin*'`, y en `mac.files`: `'!node_modules/.prisma/client/query_engine-windows*'`. Comprobar con la app empacada (`empacada.mjs` en Mac; en Windows, abrir el instalador real).
+- Decisión de 8.3 sobre **por máquina**: `nsis.perMachine: true` (y revisar `build/installer.nsh`: la regla de firewall usa `$INSTDIR\chentel.exe`, `profile=private`).
+- Si hay certificado: configurar la firma con secretos del repo (nunca en el código).
+- Prueba: el *artifact* se baja y se instala en la PC de Windows (D4).
+
+**D2 — Actualizaciones automáticas (las dos PCs)**
+- `electron-updater` (va en `dependencies`, porque lo usa main). En `electron-builder.yml`: `publish: { provider: github, owner: berdiiieee, repo: electronica-chentel }` (repo público: bajar no necesita token; publicar desde Actions usa `GITHUB_TOKEN`).
+- Workflow de *release*: con la etiqueta `v*`, `electron-builder --win --publish always` deja un release **en borrador** con `latest.yml` y el `.exe`.
+- En main (`src/main/updater.ts`): revisar al abrir y cada pocas horas; bajar en segundo plano; avisar en la interfaz ("Hay una versión nueva: se instala al cerrar" + botón "Reiniciar y actualizar"). Nunca reiniciar solo. Registrar en el log.
+- **Dos PCs y versiones** (ya existe la pantalla "Las dos PCs tienen versiones distintas", `SystemGate.tsx`, y la comparación en `targets/remote.ts`):
+  - Si la secundaria quedó **atrás**: en esa pantalla, botón **"Actualizar esta PC"** que use el actualizador.
+  - Si la secundaria quedó **adelante**: el texto debe decir "Actualiza la PC Taller".
+  - La principal migra la base al abrir (con copia `antes-de-<migración>.db`); las migraciones solo van hacia adelante: una versión vieja no debe abrir una base nueva (revisar que el migrador lo impida con un mensaje claro y probarlo).
+- Pruebas: vitest de la lógica de "quién va adelante"; e2e con `CHENTEL_E2E_FAKE_VERSION` (ya existe) para los dos sentidos; prueba real publicando una versión de prueba (preguntar antes: un release en un repo público es visible).
+
+**D3 — Detalles de Windows**
+- **Red "Pública"**: la regla del firewall solo aplica a redes privadas. En la principal, detectar el perfil de red (p. ej. `Get-NetConnectionProfile` por PowerShell desde main) y, si es Pública, mostrar en Configuración → PCs enlazadas cómo cambiarla a Privada (texto simple, con pasos de Windows 10/11).
+- **Usuarios con acentos**: probar la base, el motor de Prisma, los respaldos y los logs con una ruta de datos con acentos (`CHENTEL_DATA_DIR="C:\Datos\José"` o un usuario de Windows "José").
+- **Impresión DYMO en Windows**: `print({ silent, deviceName })` con el nombre exacto que da Windows; tamaño de página en micras (3.5" × 1.125"); probar con y sin impresora elegida.
+- **WhatsApp en Windows** (Baileys): vincular con QR, mandar un mensaje **a un número del usuario, preguntando antes** (nunca a clientes reales en pruebas).
+- **Respaldos**: carpeta `Documentos\Respaldos Chentel` (con OneDrive, "Documentos" puede estar sincronizada: preguntar si eso le parece bien o si cambia la carpeta).
+- `safeStorage` en Windows usa DPAPI (ligado al usuario de Windows): si se reinstala Windows o cambia de usuario, la llave guardada se pierde y la tarjeta de Respaldos pide la contraseña o la etiqueta (ya implementado en B). Probarlo.
+
+**D4 — Prueba en Windows real con el usuario (Revisión 5)**
+- Instalar en la PC Taller → asistente como principal → folio inicial real → respaldos activados con etiqueta impresa en la DYMO.
+- Instalar en la PC Mostrador → enlazar por código (si la búsqueda automática no la encuentra, usar "O escribe la dirección de la PC principal").
+- Nota real con 2 aparatos desde Mostrador → aparece en Taller → etiquetas en la DYMO → listo → WhatsApp (a un número del usuario) → entregar.
+- Apagar Taller → Mostrador avisa y espera → prender → se reconecta. Copia diaria en Mostrador.
+- Restaurar un respaldo en Taller. Desinstalar y reinstalar (los datos deben quedarse en `AppData`; la regla del firewall se recrea).
+- Actualizar de una versión a la siguiente en las dos PCs (D2).
+- Revisar puertos abiertos (`netstat -ano | findstr 4780`) y que sin llave el canal de red responda 401.
+
+### 8.5 Después de D: funciones de negocio por preguntar
+
+No empezar sin preguntar al usuario qué quiere y cómo: anticipos, fotos al recibir, equipos no recogidos (aviso después de N días), corte del día, ligar partes a reparaciones (decidido: después de C), y si quiere un WhatsApp de "entregado" distinto para garantías.
+
