@@ -1,6 +1,6 @@
 # Plan para continuar: fase A2 (dos PCs y seguridad) y después B (respaldos)
 
-> **Para el próximo chat:** lee este archivo completo antes de tocar código. A1 terminó el 22 dic 2026 (commit `ae97249`). **A2 quedó implementada el mismo día** en la rama `cimientos/fase-a` y espera la Revisión 2 del usuario (ver sección 2.1). Lo siguiente es la fase B (sección 6).
+> **Para el próximo chat:** lee este archivo completo antes de tocar código. A1 terminó el 22 dic 2026 (commit `ae97249`). **A2 quedó implementada el mismo día** en la rama `cimientos/fase-a` y espera la Revisión 2 del usuario (ver sección 2.1). A2 se guardó en el commit `cd16bd6`. **B (respaldos) quedó implementada el mismo día** y espera la Revisión 3 (ver sección 2.2). Lo siguiente es C (sección 7).
 
 ---
 
@@ -51,13 +51,14 @@ renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto) 
 | Comando | Uso |
 |---|---|
 | `npm run dev` | App en desarrollo (datos en `.dev-data/`) |
-| `npm test` | vitest (14 pruebas en `server/test/`) |
+| `npm test` | vitest (52 pruebas en `server/test/`; nunca tocan `.dev-data`, ver trampa 11) |
 | `npm run typecheck` | tipos de main y renderer |
 | `npx eslint server src/main src/preload src/renderer/src/pages src/renderer/src/components/{common,layout,settings} src/renderer/src/hooks src/renderer/src/lib scripts` | lint. Los errores que quedan en `components/ui/*` (shadcn) ya existían |
 | `npm run db:migrate` / `npm run db:seed` | migración nueva / datos de prueba (el seed solo corre sobre `.dev-data`) |
 | `npm run e2e -- scripts/e2e/flujos/a1-papelera.mjs` | prueba de punta a punta con la app real (ventana invisible) |
 | `npx electron-vite build && node scripts/e2e/dos-pcs.mjs` | principal + secundaria a la vez en la Mac |
 | `d=$(mktemp -d) && MODE=setup DATA_DIR=$d node scripts/e2e/driver.mjs scripts/e2e/flujos/a2-asistente-principal.mjs` | asistente en una instalación nueva |
+| `npx electron-vite build && node scripts/e2e/respaldo-restaurar.mjs` | Revisión 3: activar respaldos, restaurar, y recuperar en una PC nueva con la etiqueta |
 | `CSC_IDENTITY_AUTO_DISCOVERY=false npm run build:unpack` | app empacada en `dist/` para probar |
 
 **Driver e2e:** [scripts/e2e/driver.mjs](../scripts/e2e/driver.mjs). Las opciones están en el encabezado del archivo.
@@ -76,6 +77,9 @@ renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto) 
 8. **El Node de Electron (BoringSSL) no acepta un certificado autofirmado como `ca` si no está marcado como CA.** Da "unable to verify the first certificate" aunque en vitest (Node normal) funcione. Por eso `CERT_OPTIONS` lleva `basicConstraints cA: true`. Prueba cualquier cambio de TLS con la app real (`dos-pcs.mjs`), no solo con vitest.
 9. **Prisma `$extends`:** el cliente exportado ya es el extendido; el tipo `Tx` sale de él. Las escrituras que NO deben recargar pantallas (como `last_seen_at`) van con `$executeRaw`.
 10. **Las recargas en vivo no ponen `loading`:** si no, la lista parpadea con "Cargando…" cada vez que la otra PC guarda.
+11. **Pruebas y base de desarrollo:** un `import` de nivel superior de un servicio que usa Prisma crea el cliente con la URL de `.env` (`.dev-data`) antes de que el helper ponga la suya. Ya pasó una vez y escribió en `.dev-data`. Ahora `vitest.config.ts` pone una URL que no existe como protección. En las pruebas, importa los servicios con `await import()` después de `startTestServer()`, y lo que no usa la base va en módulos aparte (`lib/backup-retention.ts`, `lib/backup-names.ts`).
+12. **Mac en desarrollo, app empacada y Llavero:** la app empacada tiene otra firma que el Electron de desarrollo, así que macOS pregunta por el Llavero ("Electronica Chentel Safe Storage") y la ventana se queda esperando. En las pruebas con la empacada hay que dar "Permitir siempre". En Windows (DPAPI) no pasa.
+13. **Ventanas de "Elegir archivo/carpeta" en e2e:** no se pueden manejar por CDP. Con `CHENTEL_E2E=1` (solo sin empacar) se pueden contestar con `CHENTEL_E2E_PICK_FILE` / `CHENTEL_E2E_PICK_FOLDER` ([api-bridge.ts](../src/main/api-bridge.ts)).
 
 ## 2.1 Estado de A2 (implementada, falta Revisión 2)
 
@@ -91,6 +95,24 @@ Lo de la sección 4 está hecho, con estas diferencias:
 **Pruebas:** `npm test` (35), `node scripts/e2e/dos-pcs.mjs` (enlace, nota en vivo, apagón, reconexión, desenlace, puertos), `a2-asistente-principal.mjs` (instalación nueva), `arranque-fallido.mjs` y `empacada.mjs` (con fuses).
 
 **Pendiente de probar con el usuario (Revisión 2):** imprimir la etiqueta en la DYMO real (3.5" × 1.125", diálogo del sistema) y ver las dos instancias en la Mac.
+
+## 2.2 Estado de B (implementada, falta Revisión 3)
+
+Lo de la sección 6 está hecho, con estas diferencias y detalles:
+- **Formato** en [server/src/lib/backup-format.ts](../server/src/lib/backup-format.ts) (lo usan el servidor y main). `"CHBK"` + versión + encabezado JSON (es el AAD de GCM: si alguien lo cambia, no abre) + IV + tag + datos.
+- **Llave guardada en la PC:** el servidor manda `backup-key-new` a main y main la guarda en `secretos.bin` (`backupKey`); al arrancar main se la pasa (`backup-key`). Si se pierde (perfil de Windows nuevo), la tarjeta pide la contraseña o la etiqueta (`POST /backup/unlock`).
+- **Retención:** además de 14/8/12, se queda **todo lo de las últimas 48 h**. Dos respaldos en el mismo segundo no se pisan (sufijo `-2`).
+- **Antes de migrar** sigue la copia simple de A1 (`antes-de-<migración>.db`, sin cifrar, junto a la base). **Antes de restaurar**, la base actual se copia a `antes-de-restaurar/` (también sin cifrar, en la carpeta de datos).
+- **Activar después** (instalaciones que ya existían): la tarjeta pide contraseña ×2 + el código de la etiqueta actual; el servidor **revisa que sea el de la etiqueta** (así una sola etiqueta sirve para PIN y respaldos).
+- **Etiqueta nueva:** en la tarjeta de Respaldos. Cambia el código del PIN y de los respaldos nuevos; los viejos se siguen abriendo con la etiqueta anterior.
+- **Restaurar en la principal:** pide PIN antes de empezar → lista de la carpeta (o "Elegir otro archivo") → contraseña o etiqueta → resumen revisado → confirmar. Main detiene el servidor, cambia la base y arranca de nuevo; la otra PC ve "Reconectando" unos segundos. **Restaurar en una PC nueva** (opción 3 del asistente): queda como principal con el PIN y la contraseña del respaldo; la otra PC hay que enlazarla otra vez (el certificado es nuevo).
+- **Copia diaria de la secundaria:** `SecondaryCopier` en main, cada 20 h, guarda las últimas 7 en su `Documentos\Respaldos Chentel`, y le avisa a la principal ("Copia en la otra PC" en la tarjeta). Botón "Copiar ahora".
+- **Aviso arriba:** en la principal, si no están activados, si la llave falta, si la carpeta falla o si pasaron más de 26 h; en la secundaria, solo lo de las 26 h.
+- **Archivos:** servidor `services/backup.ts`, `controllers/backup.ts`, `routes/backup.ts`, `lib/backup-*.ts`; main `restore.ts`, `secondary-copy.ts`; pantalla `components/backup/*`, `settings/BackupsCard.tsx`, paso "respaldo" y opción "Recuperar" en `pages/Setup.tsx`.
+
+**Pruebas:** `npm test` (52: formato, retención, contraseña/etiqueta, llave perdida, activar después), `respaldo-restaurar.mjs` (Revisión 3 completa en la Mac), `dos-pcs.mjs` (ahora también la copia de la secundaria), `a2-asistente-principal.mjs` (con el paso de respaldos).
+
+**Pendiente de probar con el usuario (Revisión 3):** lo de `respaldo-restaurar.mjs` a mano, con la etiqueta impresa de verdad. En la Mac, si se prueba la empacada, macOS pregunta por el Llavero (trampa 12).
 
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
@@ -109,6 +131,7 @@ Lo de la sección 4 está hecho, con estas diferencias:
   - cambiar el PIN.
 - **Sin PIN:** borrar notas y clientes, y todo lo del uso diario. Cualquiera puede hacerlo porque va a la Papelera.
 - **Respuestas de la sección 5 (22 dic):** la principal es **"Taller"** y la secundaria **"Mostrador"**; PIN de **4 dígitos**; vaciar la Papelera borra **solo lo de más de 30 días**; la impresora es una **DYMO LabelWriter 450 Turbo con etiquetas 30252 de 1-1/8" × 3-1/2"** (no hay impresora carta); **no hay segunda computadora** por ahora: la prueba en red real queda para D.
+- **Respuestas de B (22 dic):** los respaldos van **solo en Documentos de la PC** (`Documentos\Respaldos Chentel`, se puede cambiar la carpeta), más la copia diaria en la otra PC; contraseña de respaldos de **mínimo 8 caracteres**.
 
 ## 4. Fase A2: dos PCs y seguridad
 

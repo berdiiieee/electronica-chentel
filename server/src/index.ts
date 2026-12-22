@@ -42,6 +42,7 @@ async function main(): Promise<void> {
   const { requireApiToken } = await import('./middleware/auth')
   const { setPrincipalName, getPrincipalName } = await import('./services/device-name')
   const { startLan } = await import('./lan')
+  const backup = await import('./services/backup')
 
   await bootstrapDatabase()
   setPrincipalName(config.deviceName)
@@ -55,6 +56,14 @@ async function main(): Promise<void> {
   const port = (server.address() as AddressInfo).port
   console.log(`[server] Escuchando en ${config.host}:${port}`)
   send({ type: 'ready', port })
+
+  backup.configureBackups({
+    dataDir: config.dataDir,
+    defaultFolder: process.env.CHENTEL_BACKUP_DEFAULT_DIR || path.join(config.dataDir, 'respaldos'),
+    // La llave nueva la guarda main con la protección del sistema
+    onNewKey: (key) => send({ type: 'backup-key-new', key: key.toString('base64') })
+  })
+  backup.startScheduler(Number(process.env.CHENTEL_BACKUP_INITIAL_DELAY_MS ?? 60_000))
 
   whatsappService.configure(path.join(config.dataDir, 'wa-auth'))
   messageQueue.configure(resolveLogoPath(config.resourcesDir))
@@ -87,6 +96,8 @@ async function main(): Promise<void> {
     console.log('[server] Cerrando…')
     messageQueue.stop()
     whatsappService.stop()
+    backup.stopScheduler()
+    await backup.backupOnShutdown().catch((err) => console.error('[respaldo] Al cerrar:', err))
     await lan?.close().catch(() => undefined)
     const closed = new Promise<void>((resolve) => server.close(() => resolve()))
     server.closeAllConnections()
@@ -117,6 +128,7 @@ async function main(): Promise<void> {
       })
     }
     if (data?.type === 'device-name' && data.name) setPrincipalName(data.name)
+    if (data?.type === 'backup-key' && data.key) backup.setDataKey(Buffer.from(data.key, 'base64'))
   })
   process.on('SIGTERM', () => void shutdown())
   process.on('SIGINT', () => void shutdown())

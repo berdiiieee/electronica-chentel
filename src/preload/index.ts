@@ -14,7 +14,22 @@ export interface AppInfo {
   principal: { name: string; host: string } | null
   lan: { ready: boolean; port: number; error?: string } | null
   addresses: string[]
+  backupDir: string
+  secondaryCopy: { lastAt: string; file: string } | null
 }
+
+export interface BackupInfo {
+  file: string
+  name: string
+  createdAt: string
+  device: string
+  businessName: string
+  notes: number
+  clients: number
+  lastFolio: string | null
+}
+
+type InspectResult = { ok: true; info: BackupInfo } | { ok: false; error: string }
 
 export interface BridgeResponse {
   ok: boolean
@@ -75,7 +90,33 @@ const chentel = {
   printRecovery: (code: string, businessName: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('chentel:print-recovery', code, businessName),
   saveRecoveryPdf: (code: string, businessName: string): Promise<{ ok: boolean; path?: string }> =>
-    ipcRenderer.invoke('chentel:save-recovery-pdf', code, businessName)
+    ipcRenderer.invoke('chentel:save-recovery-pdf', code, businessName),
+
+  chooseFolder: (defaultPath?: string): Promise<string | null> =>
+    ipcRenderer.invoke('chentel:choose-folder', defaultPath),
+  openFolder: (folder: string): Promise<boolean> =>
+    ipcRenderer.invoke('chentel:open-folder', folder),
+  pickBackupFile: (defaultPath?: string): Promise<InspectResult | null> =>
+    ipcRenderer.invoke('chentel:backup-pick-file', defaultPath),
+  inspectBackup: (folder: string, name: string): Promise<InspectResult> =>
+    ipcRenderer.invoke('chentel:backup-inspect', folder, name),
+  unlockBackup: (
+    file: string,
+    secret: string
+  ): Promise<
+    | {
+        ok: true
+        summary: { notes: number; clients: number; lastFolio: string | null; info: BackupInfo }
+      }
+    | { ok: false; error: string }
+  > => ipcRenderer.invoke('chentel:backup-unlock', file, secret),
+  restoreBackup: (
+    deviceName?: string
+  ): Promise<
+    { ok: true; savedCopy: string | null } | { ok: false; error: string; code?: string }
+  > => ipcRenderer.invoke('chentel:backup-restore', deviceName),
+  copyBackupNow: (): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('chentel:copy-backup-now')
 }
 
 export type ChentelBridge = typeof chentel

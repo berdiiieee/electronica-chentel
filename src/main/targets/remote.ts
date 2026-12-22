@@ -1,3 +1,5 @@
+import fs from 'fs'
+import path from 'path'
 import https from 'https'
 import type { ClientRequest } from 'http'
 import { EventEmitter } from 'events'
@@ -182,6 +184,64 @@ export class RemotePrincipalTarget extends EventEmitter implements ApiTarget {
     } catch (err) {
       log.warn('[red] Búsqueda en red falló:', err instanceof Error ? err.message : err)
     }
+  }
+
+  /**
+   * Baja un archivo (por ejemplo el respaldo) a `folder`. Si `exists(nombre)`
+   * dice que ya está, no lo vuelve a bajar. Devuelve null si no hay nada (404).
+   */
+  download(
+    apiPath: string,
+    folder: string,
+    exists: (name: string) => boolean
+  ): Promise<{ name: string; size: number; downloaded: boolean } | null> {
+    return new Promise((resolve, reject) => {
+      const r = https.request(
+        {
+          host: this.link.host,
+          port: this.link.port,
+          path: `/api${apiPath}`,
+          method: 'GET',
+          agent: this.agent,
+          timeout: 120_000,
+          headers: { Authorization: `Bearer ${this.token}` }
+        },
+        (res) => {
+          if (res.statusCode === 404) {
+            res.resume()
+            return resolve(null)
+          }
+          const name = String(res.headers['x-backup-name'] ?? '')
+          if (res.statusCode !== 200 || !/^chentel-[\w-]+\.chbk$/.test(name)) {
+            res.resume()
+            return reject(new Error(`Respuesta ${res.statusCode}`))
+          }
+          if (exists(name)) {
+            res.destroy()
+            return resolve({ name, size: 0, downloaded: false })
+          }
+          const dest = path.join(folder, name)
+          const tmp = `${dest}.tmp`
+          const out = fs.createWriteStream(tmp)
+          let size = 0
+          res.on('data', (d: Buffer) => (size += d.length))
+          res.pipe(out)
+          out.on('finish', () => {
+            fs.renameSync(tmp, dest)
+            resolve({ name, size, downloaded: true })
+          })
+          const fail = (err: Error): void => {
+            fs.rmSync(tmp, { force: true })
+            reject(err)
+          }
+          res.on('error', fail)
+          out.on('error', fail)
+        }
+      )
+      r.on('timeout', () => r.destroy(new Error('timeout')))
+      r.on('error', reject)
+      r.end()
+    })
   }
 
   request(req: BridgeRequest): Promise<BridgeResponse> {

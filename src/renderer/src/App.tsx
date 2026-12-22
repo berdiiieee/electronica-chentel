@@ -2,6 +2,7 @@ import { useEffect, type ReactElement } from 'react'
 import { createHashRouter, RouterProvider, Navigate, Outlet, useNavigate } from 'react-router-dom'
 import { Sidebar } from './components/layout/Sidebar'
 import { Header } from './components/layout/Header'
+import { BackupBanner } from '@/components/backup/BackupBanner'
 import Clients from './pages/Clients'
 import Notes from './pages/Notes'
 import NoteForm from './pages/NoteForm'
@@ -34,6 +35,7 @@ function Layout(): ReactElement {
       <Sidebar />
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header />
+        <BackupBanner />
         <main className="flex flex-1 overflow-auto bg-background">
           <Outlet />
           <Toaster />

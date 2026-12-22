@@ -28,7 +28,12 @@ const ACTION_LABELS: Record<string, string> = {
   'pairing-code': 'Pidió código de enlace',
   'device-pair': 'Enlazó una PC',
   'device-unlink': 'Desenlazó una PC',
-  'whatsapp-unlink': 'Desvinculó WhatsApp'
+  'whatsapp-unlink': 'Desvinculó WhatsApp',
+  'backup-setup': 'Activó los respaldos',
+  'backup-folder': 'Cambió la carpeta de respaldos',
+  'backup-password': 'Cambió la contraseña de respaldos',
+  'backup-restore': 'Restauró un respaldo',
+  'recovery-new': 'Hizo una etiqueta de recuperación nueva'
 }
 
 const FILTERS = [
@@ -43,7 +48,7 @@ function matches(entry: AuditEntry, filter: Filter): boolean {
   if (filter === 'all') return true
   if (filter === 'notes') return entry.entity === 'note'
   if (filter === 'trash') return ['delete', 'restore', 'trash-empty'].includes(entry.action)
-  return ['system', 'device', 'whatsapp', 'settings'].includes(entry.entity)
+  return ['system', 'device', 'whatsapp', 'settings', 'backup'].includes(entry.entity)
 }
 
 /** Últimas 200 acciones importantes: qué pasó, en qué PC y cuándo. */

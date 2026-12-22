@@ -294,3 +294,22 @@ model Device {
 
   @@map("devices")
 }
+
+/// Cada respaldo que se hizo (o que falló), y las copias que bajó la otra PC
+model BackupLog {
+  id        String   @id @default(cuid())
+  /// auto | manual | shutdown | setup | remote-copy
+  kind      String
+  file      String?
+  sizeBytes Int?     @map("size_bytes")
+  notes     Int?
+  ok        Boolean
+  /// Se descifró y se revisó la copia (PRAGMA integrity_check)
+  verified  Boolean  @default(false)
+  error     String?
+  device    String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("backup_log")
+}

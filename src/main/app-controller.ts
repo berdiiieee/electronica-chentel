@@ -10,7 +10,16 @@ import { RemotePrincipalTarget } from './targets/remote'
 import type { ApiTarget, BridgeRequest, BridgeResponse, ConnectionState } from './targets/types'
 import { discoverPrincipals, DISCOVERY_PORT, type FoundPrincipal } from './discovery'
 import { pairWithPrincipal } from './pairing'
+import { SecondaryCopier } from './secondary-copy'
+import {
+  inspectBackup,
+  swapDatabase,
+  unlockBackup,
+  type BackupInfo,
+  type PendingRestore
+} from './restore'
 import log from './logger'
+import path from 'path'
 
 export const LAN_PORT = Number(process.env.CHENTEL_LAN_PORT) || 47800
 
@@ -22,6 +31,10 @@ export interface AppInfo {
   lan: { ready: boolean; port: number; error?: string } | null
   /** Solo principal: sus direcciones en la red del local (para escribirlas a mano) */
   addresses: string[]
+  /** Principal: carpeta de respaldos por defecto. Secundaria: carpeta de su copia diaria */
+  backupDir: string
+  /** Solo secundaria: última copia del respaldo de la principal */
+  secondaryCopy: { lastAt: string; file: string } | null
 }
 
 function localAddresses(): string[] {
@@ -44,6 +57,8 @@ export class AppController extends EventEmitter {
   private target: ApiTarget | null = null
   private tls: TlsMaterial | null = null
   private lan: AppInfo['lan'] = null
+  private copier: SecondaryCopier | null = null
+  private pendingRestore: PendingRestore | null = null
 
   constructor(private paths: AppPaths) {
     super()
@@ -58,7 +73,9 @@ export class AppController extends EventEmitter {
         ? { name: this.config.principal.name, host: this.config.principal.host }
         : null,
       lan: this.lan,
-      addresses: this.config.mode === 'principal' ? localAddresses() : []
+      addresses: this.config.mode === 'principal' ? localAddresses() : [],
+      backupDir: this.paths.backupDir,
+      secondaryCopy: this.config.secondaryCopy ?? null
     }
   }
 
@@ -73,6 +90,7 @@ export class AppController extends EventEmitter {
   }
 
   async stop(): Promise<void> {
+    this.copier?.stop()
     await this.target?.stop()
   }
 
@@ -115,6 +133,7 @@ export class AppController extends EventEmitter {
       CHENTEL_HOST: '127.0.0.1',
       CHENTEL_PORT: '0',
       ...(this.config.deviceName ? { CHENTEL_DEVICE_NAME: this.config.deviceName } : {}),
+      CHENTEL_BACKUP_DEFAULT_DIR: this.paths.backupDir,
       ...prismaEngineEnv()
     })
     server.on('lan', (msg: { type: string; port?: number; message?: string }) => {
@@ -125,7 +144,32 @@ export class AppController extends EventEmitter {
       if (!this.lan.ready) log.error(`[lan] ${msg.message}`)
       this.emit('info', this.info())
     })
-    this.attach(new LocalServerTarget(server, (s) => void this.openLan(s)))
+    server.on('server-message', (msg: { type: string; key?: string }) => {
+      if (msg.type === 'backup-key-new' && msg.key) {
+        try {
+          writeSecret(this.paths.dataDir, 'backupKey', msg.key)
+          log.info('[respaldo] Llave de respaldos guardada en esta PC')
+        } catch (err) {
+          log.error('[respaldo] No se pudo guardar la llave de respaldos:', err)
+        }
+      }
+    })
+    this.attach(
+      new LocalServerTarget(server, (s) => {
+        this.sendBackupKey(s)
+        void this.openLan(s)
+      })
+    )
+  }
+
+  /** Cada vez que el servidor arranca se le pasa la llave de respaldos (si ya hay). */
+  private sendBackupKey(server: ServerManager): void {
+    try {
+      const key = readSecret(this.paths.dataDir, 'backupKey')
+      if (key) server.postMessage({ type: 'backup-key', key })
+    } catch (err) {
+      log.error('[respaldo] No se pudo leer la llave de respaldos:', err)
+    }
   }
 
   /** Cada vez que el servidor arranca (o se reinicia) se le pasa el certificado. */
@@ -175,14 +219,31 @@ export class AppController extends EventEmitter {
       this.emit('info', this.info())
       return
     }
-    this.attach(
-      new RemotePrincipalTarget(link, token, (host, port) => {
-        if (!this.config.principal) return
-        this.config.principal = { ...this.config.principal, host, port }
+    const remote = new RemotePrincipalTarget(link, token, (host, port) => {
+      if (!this.config.principal) return
+      this.config.principal = { ...this.config.principal, host, port }
+      writeConfig(this.paths.configPath, this.config)
+      this.emit('info', this.info())
+    })
+    this.attach(remote)
+    this.copier = new SecondaryCopier(
+      remote,
+      this.paths.backupDir,
+      () => this.config.secondaryCopy,
+      (last) => {
+        this.config.secondaryCopy = last
         writeConfig(this.paths.configPath, this.config)
         this.emit('info', this.info())
-      })
+      }
     )
+    this.copier.start()
+  }
+
+  /** Secundaria: bajar ya la copia del respaldo de la principal. */
+  async copyBackupNow(): Promise<{ ok: boolean; error?: string }> {
+    if (!this.copier) return { ok: false, error: 'Esta PC no es la secundaria.' }
+    const error = await this.copier.maybeCopy(true)
+    return error ? { ok: false, error } : { ok: true }
   }
 
   discover(): Promise<FoundPrincipal[]> {
@@ -250,6 +311,8 @@ export class AppController extends EventEmitter {
       const currentId = (list.data as { currentId?: string } | null)?.currentId
       if (currentId) await this.target.request({ method: 'DELETE', path: `/devices/${currentId}` })
     }
+    this.copier?.stop()
+    this.copier = null
     await this.target.stop()
     this.target = null
     writeSecret(this.paths.dataDir, 'deviceToken', null)
@@ -260,7 +323,82 @@ export class AppController extends EventEmitter {
     this.emit('info', this.info())
     return { ok: true }
   }
+
+  /* ----------------------------- restaurar ----------------------------- */
+
+  inspectBackup(file: string): BackupInfo {
+    return inspectBackup(file)
+  }
+
+  /** Abre el respaldo con la contraseña o el código y lo revisa (aún no cambia nada). */
+  async unlockBackup(
+    file: string,
+    secret: string
+  ): Promise<PendingRestore['summary'] & { info: BackupInfo }> {
+    if (this.config.mode === 'secundaria')
+      throw new Error('Los respaldos se restauran en la PC principal.')
+    this.pendingRestore = await unlockBackup(file, secret, path.join(this.paths.dataDir, 'tmp'))
+    return { ...this.pendingRestore.summary, info: this.pendingRestore.info }
+  }
+
+  /**
+   * Reemplaza la base con el respaldo ya abierto. En una PC principal que ya
+   * trabaja pide el PIN (lo revisa el servidor). En una PC nueva (asistente) la
+   * deja como principal con el nombre dado.
+   */
+  async applyRestore(deviceName?: string): Promise<RestoreResult> {
+    const pending = this.pendingRestore
+    if (!pending)
+      return { ok: false, error: 'Primero abre el respaldo con la contraseña o el código.' }
+    if (this.config.mode === 'secundaria')
+      return { ok: false, error: 'Los respaldos se restauran en la PC principal.' }
+
+    if (this.config.mode === 'principal') {
+      const check = await this.request({ method: 'POST', path: '/admin/check' })
+      if (!check.ok) {
+        const data = check.data as { error?: string; code?: string } | null
+        return {
+          ok: false,
+          error: data?.error ?? 'Se necesita el PIN del encargado.',
+          code: data?.code
+        }
+      }
+      log.info(`[restaurar] Deteniendo el sistema para restaurar ${pending.info.name}`)
+      await this.target?.stop()
+      this.target = null
+    } else {
+      this.config = { mode: 'principal', deviceName: cleanName(deviceName ?? '', 'Taller') }
+    }
+
+    let savedCopy: string | null
+    try {
+      savedCopy = swapDatabase(pending, this.paths.dbPath, this.paths.dataDir)
+      writeSecret(this.paths.dataDir, 'backupKey', pending.dek.toString('base64'))
+    } catch (err) {
+      log.error('[restaurar] Falló:', err)
+      if (this.config.mode === 'principal' && !this.target) this.startPrincipal()
+      return { ok: false, error: err instanceof Error ? err.message : 'No se pudo restaurar.' }
+    }
+    writeConfig(this.paths.configPath, this.config)
+    this.pendingRestore = null
+    log.info(
+      `[restaurar] Base reemplazada con ${pending.info.name}${savedCopy ? `; la anterior quedó en ${savedCopy}` : ''}`
+    )
+    this.startPrincipal()
+    void waitForState(this, (s) => s.status === 'ready').then(() =>
+      this.request({
+        method: 'POST',
+        path: '/backup/restored',
+        body: JSON.stringify({ file: pending.info.name, createdAt: pending.info.createdAt })
+      })
+    )
+    return { ok: true, savedCopy }
+  }
 }
+
+export type RestoreResult =
+  | { ok: true; savedCopy: string | null }
+  | { ok: false; error: string; code?: string }
 
 function cleanName(name: string, fallback: string): string {
   const clean = String(name ?? '')

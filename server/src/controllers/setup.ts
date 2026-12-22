@@ -9,6 +9,7 @@ import { TICKET_COUNTER, formatTicket } from '../services/ticket'
 import { audit } from '../services/audit'
 import { deviceOf } from '../middleware/auth'
 import { normalizeRecoveryCode } from '../lib/secret-hash'
+import { runBackup, setupBackups } from '../services/backup'
 
 export async function isSetupDone(): Promise<boolean> {
   return (await getInternal('setupDone')) !== null
@@ -31,7 +32,9 @@ const initSchema = z.object({
     .max(999_999, 'El folio inicial es demasiado grande'),
   recoveryCode: z
     .string({ required_error: 'Falta el código de recuperación' })
-    .refine((v) => normalizeRecoveryCode(v) !== null, 'El código de recuperación no es válido')
+    .refine((v) => normalizeRecoveryCode(v) !== null, 'El código de recuperación no es válido'),
+  /** Respaldos (opcional): contraseña y carpeta */
+  backup: z.object({ password: z.string(), folder: z.string().optional() }).optional()
 })
 
 /**
@@ -42,6 +45,10 @@ export async function setupInitHandler(req: Request, res: Response): Promise<voi
   if (await isSetupDone()) throw conflict('La configuración inicial ya se hizo.')
   const data = parse(initSchema, req.body)
 
+  // Lo que puede fallar por datos del usuario va primero, antes de guardar nada
+  if (data.backup) {
+    await setupBackups({ ...data.backup, recoveryCode: data.recoveryCode })
+  }
   await setPin(data.pin)
   await setRecoveryCode(data.recoveryCode)
   await updateSettings({ businessName: data.businessName })
@@ -64,5 +71,6 @@ export async function setupInitHandler(req: Request, res: Response): Promise<voi
     summary: `Configuración inicial: ${data.businessName}${folioNote}`,
     device: deviceOf(req)
   })
+  if (data.backup) void runBackup('setup')
   res.status(201).json({ setupDone: true })
 }

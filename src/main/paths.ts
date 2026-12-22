@@ -16,6 +16,8 @@ export interface AppPaths {
   migrationsDir: string
   resourcesDir: string
   serverEntry: string
+  /** Carpeta de respaldos por defecto: Documentos\Respaldos Chentel en la instalada */
+  backupDir: string
 }
 
 export function resolvePaths(): AppPaths {
@@ -34,7 +36,13 @@ export function resolvePaths(): AppPaths {
       ? path.join(process.resourcesPath, 'migrations')
       : path.join(projectRoot, 'server', 'prisma', 'migrations'),
     resourcesDir: packaged ? process.resourcesPath : path.join(projectRoot, 'resources'),
-    serverEntry: path.join(__dirname, 'server.js')
+    serverEntry: path.join(__dirname, 'server.js'),
+    // En desarrollo y pruebas nunca se escribe en los Documentos reales
+    backupDir:
+      process.env.CHENTEL_BACKUP_DIR ??
+      (packaged
+        ? path.join(app.getPath('documents'), 'Respaldos Chentel')
+        : path.join(dataDir, 'respaldos'))
   }
   fs.mkdirSync(paths.dataDir, { recursive: true })
   fs.mkdirSync(paths.logsDir, { recursive: true })

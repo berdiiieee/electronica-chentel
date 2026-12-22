@@ -20,6 +20,8 @@ export interface AppConfig {
   mode?: 'principal' | 'secundaria'
   deviceName?: string
   principal?: PrincipalLink
+  /** PC secundaria: su copia diaria del respaldo de la principal */
+  secondaryCopy?: { lastAt: string; file: string }
 }
 
 export function readConfig(configPath: string): AppConfig {
@@ -69,7 +71,8 @@ export function decryptFromFile(file: string): string | null {
   return safeStorage.decryptString(fs.readFileSync(file))
 }
 
-type Secrets = Partial<Record<'deviceToken', string>>
+/** deviceToken: llave de la PC secundaria. backupKey: llave de datos de los respaldos (base64). */
+type Secrets = Partial<Record<'deviceToken' | 'backupKey', string>>
 
 function secretsPath(dataDir: string): string {
   return path.join(dataDir, 'secretos.bin')

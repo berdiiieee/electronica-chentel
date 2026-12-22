@@ -16,6 +16,8 @@ export interface TestServer {
   dir: string
   dbPath: string
   token: string
+  /** Llaves de respaldo que el servidor pidió guardar (en la app las guarda main) */
+  backupKeys: Buffer[]
   /** SQL directo por Prisma (nunca abrir la base con otra copia de SQLite mientras Prisma está conectado) */
   sql: <T = unknown>(query: string, ...params: unknown[]) => Promise<T[]>
   exec: (statement: string, ...params: unknown[]) => Promise<void>
@@ -25,6 +27,8 @@ export interface TestServer {
     body?: unknown,
     token?: string | null
   ) => Promise<{ status: number; data: T }>
+  /** Respuesta sin convertir (para descargas) */
+  raw: (method: string, url: string) => Promise<Response>
   close: () => Promise<void>
 }
 
@@ -43,7 +47,16 @@ export async function startTestServer(): Promise<TestServer> {
   const { bootstrapDatabase } = await import('../src/db/bootstrap')
   const { createApp } = await import('../src/app')
   const { requireApiToken } = await import('../src/middleware/auth')
+  const { configureBackups } = await import('../src/services/backup')
+  const { setPrincipalName } = await import('../src/services/device-name')
+  setPrincipalName('PC-PRUEBA')
   await bootstrapDatabase()
+  const backupKeys: Buffer[] = []
+  configureBackups({
+    dataDir: dir,
+    defaultFolder: path.join(dir, 'respaldos'),
+    onNewKey: (key) => backupKeys.push(key)
+  })
 
   const token = 'token-de-prueba'
   const server: Server = createApp({
@@ -57,6 +70,7 @@ export async function startTestServer(): Promise<TestServer> {
     dir,
     dbPath,
     token,
+    backupKeys,
     sql: (query, ...params) => prisma.$queryRawUnsafe(query, ...params),
     async exec(statement, ...params) {
       await prisma.$executeRawUnsafe(statement, ...params)
@@ -73,6 +87,8 @@ export async function startTestServer(): Promise<TestServer> {
       const text = await res.text()
       return { status: res.status, data: text ? JSON.parse(text) : null }
     },
+    raw: (method, url) =>
+      fetch(base + url, { method, headers: { Authorization: `Bearer ${token}` } }),
     async close() {
       server.closeAllConnections()
       await new Promise((r) => server.close(r))

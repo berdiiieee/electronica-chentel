@@ -196,6 +196,35 @@ try {
     30000
   )
   check((await P.api('POST', '/admin/unlock', { pin: '1234' })).ok, 'PIN aceptado en la principal')
+
+  // 4b. Respaldos: la principal respalda y la secundaria guarda su copia
+  const setup = await P.api('POST', '/backup/setup', {
+    password: 'contraseña-del-taller',
+    recoveryCode: 'CHENT-AAAAA-BBBBB-CCCCC'
+  })
+  check(setup.status === 201, 'respaldos activados en la principal')
+  await S.js(`location.hash = '#/settings'`)
+  await S.waitFor(
+    `document.body.innerText.includes('Esta PC guarda una copia cada día')`,
+    'tarjeta de respaldos en la secundaria'
+  )
+  await S.js(`document.getElementById('respaldos').scrollIntoView()`)
+  await S.clickText('Copiar ahora')
+  await S.waitFor(
+    `document.body.innerText.includes('Copia guardada en esta PC')`,
+    'copia en la secundaria',
+    20000
+  )
+  const copies = fs.readdirSync(path.join(sData, 'respaldos')).filter((f) => f.endsWith('.chbk'))
+  check(copies.length === 1, `la secundaria guardó su copia (${copies[0]})`)
+  await S.waitFor(
+    `!document.body.innerText.match(/Copia en esta PC\s*Todavía no hay/)`,
+    'fecha de la copia en pantalla'
+  )
+  await S.shot('4b-copia')
+  const status = await P.api('GET', '/backup/status')
+  check(status.data.remoteCopy?.device === 'Mostrador', 'la principal sabe que Mostrador tiene copia')
+
   const devices = await P.api('GET', '/devices')
   const mostrador = devices.data.devices.find((d) => d.name === 'Mostrador')
   check(

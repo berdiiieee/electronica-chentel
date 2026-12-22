@@ -12,6 +12,7 @@ import trashRouter from './routes/trash'
 import settingsRouter from './routes/settings'
 import adminRouter from './routes/admin'
 import devicesRouter from './routes/devices'
+import backupRouter from './routes/backup'
 import { errorHandler } from './middleware/error-handler'
 import { setupInitHandler, setupStatusHandler } from './controllers/setup'
 import { pairHandler } from './controllers/devices'
@@ -60,6 +61,7 @@ export function createApp(opts: { auth: RequestHandler; scope: 'local' | 'lan' }
   app.use('/api/settings', settingsRouter)
   app.use('/api/admin', adminRouter)
   app.use('/api/devices', devicesRouter)
+  app.use('/api/backup', backupRouter)
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Ruta no encontrada' })

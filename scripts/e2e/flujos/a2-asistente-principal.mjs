@@ -35,6 +35,19 @@ export default async ({ js, sleep, shot, type, key, clickText, waitFor, api }) =
   await waitFor(`document.body.innerText.includes('ID-0500')`, 'vista previa del folio')
   check(true, 'muestra "La primera nota será ID-0500"')
   await key('Enter')
+  await waitFor(`!!document.querySelector('#setup-backup-pass')`, 'paso contraseña de respaldos')
+  await type('#setup-backup-pass', 'corta')
+  await waitFor(`document.body.innerText.includes('Le faltan 3 caracteres')`, 'aviso de mínimo 8')
+  check(true, 'avisa cuántos caracteres le faltan a la contraseña')
+  await type('#setup-backup-pass', '-segura')
+  await type('#setup-backup-pass2', 'corta-segurx')
+  await waitFor(`document.body.innerText.includes('no son iguales')`, 'avisa si no coinciden')
+  await js(
+    `(() => { const i = document.querySelector('#setup-backup-pass2'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, ''); i.dispatchEvent(new Event('input', { bubbles: true })) })()`
+  )
+  await type('#setup-backup-pass2', 'corta-segura')
+  await shot('a2-respaldo')
+  await clickText('Siguiente')
   await waitFor(
     `document.querySelector('[aria-label="Código de recuperación"]')?.textContent.length > 20`,
     'código'
@@ -57,6 +70,12 @@ export default async ({ js, sleep, shot, type, key, clickText, waitFor, api }) =
   const settings = await api('GET', '/settings')
   check(settings.data.businessName === 'Taller de Prueba', 'guardó el nombre del taller')
   check((await api('POST', '/admin/unlock', { pin: '2468' })).ok, 'el PIN elegido funciona')
+  await waitFor(
+    `window.chentel.request('GET', '/backup/status').then(r => r.data.lastOk?.verified === true)`,
+    'primer respaldo',
+    20000
+  )
+  check(true, 'la configuración hizo el primer respaldo y lo revisó')
   const client = await api('POST', '/clients', { name: 'Cliente Prueba', phone: '0000009001' })
   const note = await api('POST', '/service-notes', {
     clientId: client.data.id,

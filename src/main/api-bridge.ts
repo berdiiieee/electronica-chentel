@@ -1,4 +1,6 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import fs from 'fs'
+import path from 'path'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AppController } from './app-controller'
 import type { BridgeRequest } from './targets/types'
 import { PairError } from './pairing'
@@ -102,7 +104,93 @@ export function registerApiBridge(controller: AppController): void {
     }
   })
 
+  /* ----------------------------- respaldos ----------------------------- */
+
+  ipcMain.handle('chentel:choose-folder', async (e, defaultPath?: string) => {
+    const fake = e2eDialogAnswer('FOLDER')
+    if (fake) return fake
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Carpeta de respaldos',
+      defaultPath: typeof defaultPath === 'string' ? defaultPath : undefined,
+      properties: ['openDirectory', 'createDirectory']
+    }
+    const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    return r.canceled ? null : (r.filePaths[0] ?? null)
+  })
+
+  ipcMain.handle('chentel:open-folder', async (_e, folder: string) => {
+    if (typeof folder !== 'string' || !path.isAbsolute(folder) || !fs.existsSync(folder))
+      return false
+    if (!fs.statSync(folder).isDirectory()) return false
+    return (await shell.openPath(folder)) === ''
+  })
+
+  const inspect = (
+    file: string
+  ):
+    | { ok: true; info: ReturnType<AppController['inspectBackup']> }
+    | { ok: false; error: string } => {
+    try {
+      return { ok: true, info: controller.inspectBackup(file) }
+    } catch (err) {
+      return { ok: false, error: errorMessage(err, 'No se pudo leer el respaldo.') }
+    }
+  }
+
+  /** Elegir un archivo .chbk con el diálogo del sistema. */
+  ipcMain.handle('chentel:backup-pick-file', async (e, defaultPath?: string) => {
+    const fake = e2eDialogAnswer('FILE')
+    if (fake) return inspect(fake)
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Elegir el respaldo',
+      defaultPath: typeof defaultPath === 'string' ? defaultPath : undefined,
+      filters: [{ name: 'Respaldo de Electrónica Chentel', extensions: ['chbk'] }],
+      properties: ['openFile']
+    }
+    const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    if (r.canceled || !r.filePaths[0]) return null
+    return inspect(r.filePaths[0])
+  })
+
+  /** Un respaldo de la carpeta de la principal (por nombre, nunca una ruta cualquiera). */
+  ipcMain.handle('chentel:backup-inspect', (_e, folder: string, name: string) => {
+    if (
+      typeof folder !== 'string' ||
+      !path.isAbsolute(folder) ||
+      !/^chentel-[\w-]+\.chbk$/.test(String(name))
+    ) {
+      return { ok: false, error: 'Respaldo inválido' }
+    }
+    return inspect(path.join(folder, name))
+  })
+
+  ipcMain.handle('chentel:backup-unlock', async (_e, file: string, secret: string) => {
+    try {
+      const summary = await controller.unlockBackup(String(file ?? ''), String(secret ?? ''))
+      return { ok: true, summary }
+    } catch (err) {
+      return { ok: false, error: errorMessage(err, 'No se pudo abrir el respaldo.') }
+    }
+  })
+
+  ipcMain.handle('chentel:backup-restore', (_e, deviceName?: string) =>
+    controller.applyRestore(typeof deviceName === 'string' ? deviceName : undefined)
+  )
+
+  ipcMain.handle('chentel:copy-backup-now', () => controller.copyBackupNow())
+
   controller.on('state', (state) => broadcast('chentel:connection', state))
   controller.on('event', (event) => broadcast('chentel:event', event))
   controller.on('info', (info) => broadcast('chentel:app-info', info))
+}
+
+/**
+ * Solo en las pruebas automáticas (nunca en la app instalada): la ventana de
+ * "Elegir archivo/carpeta" del sistema no se puede manejar desde la prueba.
+ */
+function e2eDialogAnswer(kind: 'FILE' | 'FOLDER'): string | null {
+  if (process.env.CHENTEL_E2E !== '1' || app.isPackaged) return null
+  return process.env[`CHENTEL_E2E_PICK_${kind}`] || null
 }

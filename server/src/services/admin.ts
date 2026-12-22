@@ -101,6 +101,14 @@ export async function setRecoveryCode(code: string): Promise<void> {
   await setInternal(RECOVERY_KEY, await hashSecret(normalized))
 }
 
+/** ¿Este es el código de la etiqueta de recuperación guardada? (sin contar intentos) */
+export async function isRecoveryCode(code: string): Promise<boolean> {
+  const stored = await getInternal<StoredHash>(RECOVERY_KEY)
+  const normalized = normalizeRecoveryCode(code)
+  if (!stored || !normalized) return false
+  return verifySecret(normalized, stored)
+}
+
 /** Revisa el PIN y, si es correcto, da permiso de encargado a esa PC. */
 export async function unlockWithPin(deviceKey: string, pin: string): Promise<number> {
   assertNotLocked()

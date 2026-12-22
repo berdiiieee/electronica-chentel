@@ -73,6 +73,10 @@ export class ServerManager extends EventEmitter {
         this.emit('lan', msg)
         return
       }
+      if (msg?.type && msg.type !== 'ready' && msg.type !== 'fatal') {
+        this.emit('server-message', msg)
+        return
+      }
       if (msg?.type === 'ready' && msg.port) {
         if (this.startTimer) clearTimeout(this.startTimer)
         log.info(`[server] Listo en el puerto ${msg.port}`)
@@ -160,11 +164,12 @@ export class ServerManager extends EventEmitter {
     const child = this.child
     if (!child) return
     await new Promise<void>((resolve) => {
+      // Hasta 20 s para el respaldo de cierre, más el cierre de la base
       const timer = setTimeout(() => {
         log.warn('[server] No cerró a tiempo; se fuerza')
         child.kill()
         resolve()
-      }, 8000)
+      }, 30_000)
       child.once('exit', () => {
         clearTimeout(timer)
         resolve()

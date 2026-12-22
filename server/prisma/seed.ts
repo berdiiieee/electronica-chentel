@@ -268,6 +268,8 @@ async function main(): Promise<void> {
   await prisma.auditLog.deleteMany()
   await prisma.counter.deleteMany()
   await prisma.device.deleteMany()
+  await prisma.backupLog.deleteMany()
+  await prisma.setting.deleteMany({ where: { key: { startsWith: 'internal.backup' } } })
 
   // El catálogo de aparatos lo carga la app al arrancar (server/src/db/bootstrap.ts)
   const { bootstrapDatabase } = await import('../src/db/bootstrap')

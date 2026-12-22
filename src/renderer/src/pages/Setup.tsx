@@ -3,10 +3,9 @@ import {
   ArrowLeft,
   ArchiveRestore,
   Check,
-  FileDown,
+  FolderOpen,
   Loader2,
   Monitor,
-  Printer,
   RefreshCw,
   Server,
   Wifi,
@@ -17,6 +16,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { PinPad } from '@/components/admin/PinPad'
 import { api } from '@/lib/api'
+import { PasswordInput } from '@/components/backup/PasswordInput'
+import { RecoveryLabel } from '@/components/backup/RecoveryLabel'
+import { matchesLastGroup } from '@/lib/recovery'
+import { RestoreFlow } from '@/components/backup/RestoreFlow'
 import { cn } from '@/lib/utils'
 
 type FoundPrincipal = Awaited<ReturnType<typeof window.chentel.discover>>[number]
@@ -30,7 +33,7 @@ export default function Setup({
   resume = false,
   onDone
 }: Readonly<{ resume?: boolean; onDone: () => void }>): ReactElement {
-  const [path, setPath] = useState<'choose' | 'principal' | 'secundaria'>(
+  const [path, setPath] = useState<'choose' | 'principal' | 'secundaria' | 'restaurar'>(
     resume ? 'principal' : 'choose'
   )
 
@@ -53,6 +56,7 @@ export default function Setup({
           <PrincipalWizard resume={resume} onBack={() => setPath('choose')} onDone={onDone} />
         )}
         {path === 'secundaria' && <SecondaryWizard onBack={() => setPath('choose')} />}
+        {path === 'restaurar' && <RestoreWizard onBack={() => setPath('choose')} onDone={onDone} />}
       </main>
     </div>
   )
@@ -62,7 +66,7 @@ export default function Setup({
 
 function Choose({
   onPick
-}: Readonly<{ onPick: (p: 'principal' | 'secundaria') => void }>): ReactElement {
+}: Readonly<{ onPick: (p: 'principal' | 'secundaria' | 'restaurar') => void }>): ReactElement {
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -86,8 +90,8 @@ function Choose({
       <BigChoice
         icon={ArchiveRestore}
         title="Recuperar desde un respaldo"
-        description="Disponible pronto."
-        disabled
+        description="Esta PC nueva o reinstalada se vuelve la principal con la información de un respaldo. Necesitas el archivo del respaldo y la contraseña o la etiqueta de recuperación."
+        onClick={() => onPick('restaurar')}
       />
     </div>
   )
@@ -147,9 +151,11 @@ function StepFrame({
             <ArrowLeft aria-hidden /> Atrás
           </Button>
         )}
-        <span className="ml-auto text-base font-semibold text-muted-foreground">
-          Paso {step} de {total}
-        </span>
+        {total > 1 && (
+          <span className="ml-auto text-base font-semibold text-muted-foreground">
+            Paso {step} de {total}
+          </span>
+        )}
       </div>
       <div>
         <h1 className="text-3xl font-bold">{title}</h1>
@@ -221,9 +227,9 @@ function PrincipalWizard({
   onDone
 }: Readonly<{ resume: boolean; onBack: () => void; onDone: () => void }>): ReactElement {
   const steps = resume
-    ? (['taller', 'pin', 'folio', 'codigo'] as const)
-    : (['taller', 'pc', 'pin', 'folio', 'codigo'] as const)
-  type StepName = 'taller' | 'pc' | 'pin' | 'folio' | 'codigo'
+    ? (['taller', 'pin', 'folio', 'respaldo', 'codigo'] as const)
+    : (['taller', 'pc', 'pin', 'folio', 'respaldo', 'codigo'] as const)
+  type StepName = 'taller' | 'pc' | 'pin' | 'folio' | 'respaldo' | 'codigo'
   const [index, setIndex] = useState(0)
   const step: StepName = steps[index]
   const [businessName, setBusinessName] = useState('Electrónica Chentel')
@@ -236,7 +242,14 @@ function PrincipalWizard({
   const [lastFive, setLastFive] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [printNote, setPrintNote] = useState<string | null>(null)
+  const [backupPassword, setBackupPassword] = useState('')
+  const [backupPassword2, setBackupPassword2] = useState('')
+  const [backupFolder, setBackupFolder] = useState<string | null>(null)
+  const [defaultFolder, setDefaultFolder] = useState('')
+
+  useEffect(() => {
+    void window.chentel.getAppInfo().then((info) => setDefaultFolder(info.backupDir))
+  }, [])
 
   const total = steps.length
   const next = (): void => {
@@ -255,10 +268,10 @@ function PrincipalWizard({
 
   const folioNumber = Number(folio)
   const folioValid = Number.isInteger(folioNumber) && folioNumber >= 1 && folioNumber <= 999_999
-  const lastGroup = code?.split('-').pop() ?? ''
-  const confirmOk =
-    lastFive.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1') ===
-    lastGroup
+  const confirmOk = matchesLastGroup(code, lastFive)
+  const passwordShort = backupPassword.length > 0 && backupPassword.length < 8
+  const passwordsDiffer = backupPassword2.length > 0 && backupPassword !== backupPassword2
+  const passwordOk = backupPassword.length >= 8 && backupPassword === backupPassword2
 
   async function finish(): Promise<void> {
     if (!code) return
@@ -271,7 +284,13 @@ function PrincipalWizard({
       }
       await api('/setup/init', {
         method: 'POST',
-        body: JSON.stringify({ businessName, pin, firstFolio: folioNumber, recoveryCode: code })
+        body: JSON.stringify({
+          businessName,
+          pin,
+          firstFolio: folioNumber,
+          recoveryCode: code,
+          backup: { password: backupPassword, folder: backupFolder ?? undefined }
+        })
       })
       onDone()
     } catch (err) {
@@ -279,20 +298,6 @@ function PrincipalWizard({
     } finally {
       setBusy(false)
     }
-  }
-
-  async function print(): Promise<void> {
-    if (!code) return
-    setPrintNote(null)
-    const r = await window.chentel.printRecovery(code, businessName)
-    if (r.ok) setPrintNote('Se mandó a imprimir. Revisa que la etiqueta se lea bien.')
-    else if (r.error) setPrintNote(`No se pudo imprimir: ${r.error}`)
-  }
-
-  async function savePdf(): Promise<void> {
-    if (!code) return
-    const r = await window.chentel.saveRecoveryPdf(code, businessName)
-    if (r.ok) setPrintNote(`Guardado en ${r.path}. Imprímelo y bórralo de la computadora.`)
   }
 
   const n = index + 1
@@ -421,38 +426,83 @@ function PrincipalWizard({
     )
   }
 
+  if (step === 'respaldo') {
+    return (
+      <StepFrame
+        step={n}
+        total={total}
+        title="Contraseña de respaldos"
+        description="La información se respalda sola todos los días, guardada con candado. Para abrir un respaldo se necesita esta contraseña o la etiqueta de recuperación (el siguiente paso)."
+        onBack={back}
+      >
+        <form
+          className="flex flex-col gap-5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (passwordOk) next()
+          }}
+        >
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="setup-backup-pass">Contraseña (8 caracteres o más)</Label>
+            <PasswordInput
+              id="setup-backup-pass"
+              value={backupPassword}
+              onChange={setBackupPassword}
+              autoFocus
+            />
+            {passwordShort && (
+              <p className="text-base font-semibold text-destructive">
+                Le faltan {8 - backupPassword.length} caracteres.
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="setup-backup-pass2">Escríbela otra vez</Label>
+            <PasswordInput
+              id="setup-backup-pass2"
+              value={backupPassword2}
+              onChange={setBackupPassword2}
+            />
+            {passwordsDiffer && (
+              <p className="text-base font-semibold text-destructive">
+                Las dos contraseñas no son iguales.
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-2 rounded-xl bg-secondary px-5 py-4">
+            <span className="text-base text-muted-foreground">Los respaldos se guardan en:</span>
+            <span className="font-mono text-base break-all">{backupFolder ?? defaultFolder}</span>
+            <Button
+              type="button"
+              variant="outline"
+              className="self-start"
+              onClick={() =>
+                void window.chentel
+                  .chooseFolder(backupFolder ?? defaultFolder)
+                  .then((f) => f && setBackupFolder(f))
+              }
+            >
+              <FolderOpen aria-hidden /> Elegir otra carpeta
+            </Button>
+          </div>
+          <Button type="submit" size="lg" disabled={!passwordOk} className="self-start">
+            Siguiente
+          </Button>
+        </form>
+      </StepFrame>
+    )
+  }
+
   // Paso final: código de recuperación
   return (
     <StepFrame
       step={n}
       total={total}
       title="Etiqueta de recuperación"
-      description="Sirve si alguien olvida el PIN y, más adelante, para recuperar los respaldos. Imprímela y guárdala fuera del mostrador. Este código no se vuelve a mostrar."
+      description="Sirve si alguien olvida el PIN o la contraseña de respaldos. Imprímela y guárdala fuera del mostrador. Este código no se vuelve a mostrar."
       onBack={back}
     >
-      <div className="rounded-2xl border-2 border-dashed border-input bg-card px-6 py-6 text-center">
-        {code ? (
-          <p
-            className="font-mono text-4xl leading-snug font-bold tracking-widest"
-            aria-label="Código de recuperación"
-          >
-            {code.split('-').slice(0, 2).join('-')}
-            <br />
-            {code.split('-').slice(2).join('-')}
-          </p>
-        ) : (
-          <Loader2 className="mx-auto size-8 animate-spin text-primary" aria-hidden />
-        )}
-      </div>
-      <div className="flex flex-wrap gap-3">
-        <Button size="lg" onClick={() => void print()} disabled={!code}>
-          <Printer aria-hidden /> Imprimir etiqueta
-        </Button>
-        <Button size="lg" variant="outline" onClick={() => void savePdf()} disabled={!code}>
-          <FileDown aria-hidden /> Guardar como PDF
-        </Button>
-      </div>
-      {printNote && <p className="text-base text-muted-foreground">{printNote}</p>}
+      <RecoveryLabel code={code} businessName={businessName} />
 
       <form
         className="flex flex-col gap-4 border-t border-border pt-6"
@@ -486,6 +536,25 @@ function PrincipalWizard({
           {busy ? 'Preparando…' : 'Terminar'}
         </Button>
       </form>
+    </StepFrame>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+
+function RestoreWizard({
+  onBack,
+  onDone
+}: Readonly<{ onBack: () => void; onDone: () => void }>): ReactElement {
+  return (
+    <StepFrame
+      step={1}
+      total={1}
+      title="Recuperar desde un respaldo"
+      description="Busca el archivo del respaldo (termina en .chbk). Puede estar en una USB o en la carpeta Respaldos Chentel de la otra PC."
+      onBack={onBack}
+    >
+      <RestoreFlow wizard onCancel={onBack} onDone={onDone} />
     </StepFrame>
   )
 }

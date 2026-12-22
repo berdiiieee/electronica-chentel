@@ -15,14 +15,28 @@ import { TrashCard } from '@/components/settings/TrashCard'
 import { DevicesCard } from '@/components/settings/DevicesCard'
 import { SecurityCard } from '@/components/settings/SecurityCard'
 import { HistoryCard } from '@/components/settings/HistoryCard'
+import { BackupsCard } from '@/components/settings/BackupsCard'
+import { useLocation } from 'react-router-dom'
 
 export default function Settings(): ReactElement {
+  const location = useLocation()
+  const focus = (location.state as { focus?: string } | null)?.focus
+
+  // El aviso de respaldos lleva directo a su tarjeta
+  useEffect(() => {
+    if (focus)
+      document.getElementById(focus)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [focus, location.key])
+
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-8 py-6">
       <TechniciansCard />
       <MessagesCard />
       <FontSizeCard />
       <DevicesCard />
+      <div id="respaldos" className="scroll-mt-6">
+        <BackupsCard />
+      </div>
       <SecurityCard />
       <TrashCard />
       <HistoryCard />
