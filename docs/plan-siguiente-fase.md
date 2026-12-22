@@ -1,8 +1,8 @@
 # Plan para continuar: fase C (rediseño de notas, etiqueta DYMO, varios aparatos por nota, Clientes/Productos/Partes)
 
-> **Para el próximo chat:** lee este archivo completo antes de tocar código. **Lo que sigue es la fase C (sección 7)**: ya tiene todas las decisiones del usuario, así que se puede empezar sin preguntar lo básico (pero pregunta lo que surja, él lo pidió).
+> **Para el próximo chat:** lee este archivo completo antes de tocar código. **La fase C ya está hecha** (sección 2.3) en la rama `rediseno/fase-c` y espera la **Revisión 4** con el usuario. Después sigue D (sección 8).
 >
-> Historia: A1 (`ae97249`), A2 (`cd16bd6`) y B (`e1ff25f`) quedaron hechas el 22 dic 2026 en la rama `cimientos/fase-a` (sin push y sin juntar con `main`). A2 espera la Revisión 2 (DYMO real) y B la Revisión 3 (respaldar y recuperar a mano); ver secciones 2.1 y 2.2. Las secciones 4, 5 y 6 son el plan original de A2 y B: ya están hechas y quedan como referencia.
+> Historia: A1 (`ae97249`), A2 (`cd16bd6`) y B (`e1ff25f`) quedaron hechas el 22 dic 2026 en la rama `cimientos/fase-a`; C (`ecac55f`…`6541de2`) en `rediseno/fase-c`, que sale de `cimientos/fase-a`. Nada tiene push ni está junto con `main`. A2 espera la Revisión 2 (DYMO real) y B la Revisión 3 (respaldar y recuperar a mano); ver secciones 2.1 y 2.2. Las secciones 4, 5 y 6 son el plan original de A2 y B: ya están hechas y quedan como referencia.
 
 ---
 
@@ -53,11 +53,11 @@ renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto) 
 | Comando | Uso |
 |---|---|
 | `npm run dev` | App en desarrollo (datos en `.dev-data/`) |
-| `npm test` | vitest (52 pruebas en `server/test/`; nunca tocan `.dev-data`, ver trampa 11) |
+| `npm test` | vitest (94 pruebas en `server/test/`; nunca tocan `.dev-data`, ver trampa 11) |
 | `npm run typecheck` | tipos de main y renderer |
-| `npx eslint server src/main src/preload src/renderer/src/pages src/renderer/src/components/{common,layout,settings} src/renderer/src/hooks src/renderer/src/lib scripts` | lint. Los errores que quedan en `components/ui/*` (shadcn) ya existían |
+| `npm run lint` | lint. Los errores que quedan en `components/ui/*` (shadcn) ya existían |
 | `npm run db:migrate` / `npm run db:seed` | migración nueva / datos de prueba (el seed solo corre sobre `.dev-data`) |
-| `npm run e2e -- scripts/e2e/flujos/a1-papelera.mjs` | prueba de punta a punta con la app real (ventana invisible) |
+| `npm run e2e -- scripts/e2e/flujos/a1-papelera.mjs` | prueba de punta a punta con la app real (ventana invisible). Igual con `c-dos-aparatos`, `c-lista-clientes` y `c-productos-partes` |
 | `npx electron-vite build && node scripts/e2e/dos-pcs.mjs` | principal + secundaria a la vez en la Mac |
 | `d=$(mktemp -d) && MODE=setup DATA_DIR=$d node scripts/e2e/driver.mjs scripts/e2e/flujos/a2-asistente-principal.mjs` | asistente en una instalación nueva |
 | `npx electron-vite build && node scripts/e2e/respaldo-restaurar.mjs` | Revisión 3: activar respaldos, restaurar, y recuperar en una PC nueva con la etiqueta |
@@ -115,6 +115,30 @@ Lo de la sección 6 está hecho, con estas diferencias y detalles:
 **Pruebas:** `npm test` (52: formato, retención, contraseña/etiqueta, llave perdida, activar después), `respaldo-restaurar.mjs` (Revisión 3 completa en la Mac), `dos-pcs.mjs` (ahora también la copia de la secundaria), `a2-asistente-principal.mjs` (con el paso de respaldos).
 
 **Pendiente de probar con el usuario (Revisión 3):** lo de `respaldo-restaurar.mjs` a mano, con la etiqueta impresa de verdad. En la Mac, si se prueba la empacada, macOS pregunta por el Llavero (trampa 12).
+
+## 2.3 Estado de C (implementada, falta Revisión 4)
+
+Rama `rediseno/fase-c`. Commits: `6d20466` plan · `ecac55f` C1 (varios aparatos en la base y el servidor) · `8b5999d` C2 (pantallas de notas y etiqueta DYMO) · `6f342aa` C3 (Clientes) · `0b66a6c` C4 (Productos y Partes) · `6541de2` prueba de "versiones distintas".
+
+Lo de la sección 7 está hecho, con estas diferencias y detalles:
+- **Base:** tabla `note_items` (migración `20261222230000_note_items`, copia cada nota vieja como aparato `A`, con su garantía y su cadena de garantías). El estado de la nota se calcula en `server/src/lib/note-status.ts` (`summarizeNoteStatus`). Se quitó el campo `notes` de la nota: las notas van por aparato.
+- **"No tiene arreglo"** cuenta como "esperando que lo recojan" (la nota sale en "Listos para entregar") hasta que se devuelve; al devolverlo no lleva garantía.
+- **Búsqueda:** `1012-B` o `1012b` encuentran la nota; si el texto parece código de aparato no se busca por teléfono (si no, "1010-b" encontraba un teléfono con 1010).
+- **Lista:** recargar en vivo usa `through=<cursor>` para no perder lo cargado con "Cargar más". La pestaña elegida se recuerda (`chentel-notes-tab`).
+- **Días en el taller:** siempre "N días"; con más de 15, en negritas con un reloj, **sin color y sin la palabra "tardado"** (decisión del usuario).
+- **Etiqueta DYMO:** `src/main/device-label.ts` (una página por aparato, 3.5 × 1.125 in). La impresora se elige en Configuración ("Impresora de etiquetas"); sin elegir, sale el diálogo del sistema. "Guardar como PDF" para probar sin la DYMO.
+- **Versiones:** la secundaria compara versión y esquema con la principal (`/api/health`) y, si son distintos, muestra "Las dos PCs tienen versiones distintas" en vez de trabajar. En e2e se finge otra versión con `CHENTEL_E2E_FAKE_VERSION`.
+- **Productos:** "Editar" manda solo lo que cambió y el servidor rechaza cambiar la cantidad o poner "Vendido"/"En partes" por ahí. Acciones: Vender (precio, cantidad, fecha y ganancia), Ya está listo, Mandar a partes, **Regresar de partes** (`POST /products/:id/from-parts`; no regresa unidades cuyas partes ya se usaron). La pestaña inicial es "En venta".
+- **Partes:** agrupadas por nombre (sin importar acentos ni mayúsculas) con "Usé 1" (`POST /parts/:id/use`; descuenta primero las compradas) y "Compré más". "Agotada" sale de la cantidad (0 = agotada). Las partes hechas a mano siempre son "Comprada"; las que salieron de un producto no cambian de nombre.
+- **Componentes nuevos compartidos:** `common/StatusTabs`, `common/SearchBox`, `common/MoneyInput`, `common/menu.ts` (renglones del menú "Más").
+- **Seed:** ahora trae 4 productos (uno por pestaña) y 4 partes.
+
+**Pruebas:** `npm test` (94: además de las de B, varios aparatos, estado calculado, migración de datos viejos, búsqueda `1012-B`, Cargar más, productos y partes con errores en español). e2e nuevas: `c-dos-aparatos.mjs`, `c-lista-clientes.mjs`, `c-productos-partes.mjs`; `dos-pcs.mjs` ahora prueba "versiones distintas". Las viejas siguen pasando (`a1-papelera`, `dos-pcs`, `respaldo-restaurar`, `a2-asistente-principal`).
+
+**Pendiente con el usuario (Revisión 4):**
+- Imprimir en la **DYMO real** (Revisión 2 también lo esperaba) y elegirla en Configuración → Impresora de etiquetas.
+- Una nota con 2 aparatos de punta a punta en la Mac (recibir, etiquetas, listo, entregar uno y luego el otro).
+- Cómo debe decir el **WhatsApp de "ya está listo"** cuando se avisan varios aparatos juntos. Hoy sale: `Tu Celular Apple y Tele LG con falla: "Batería (Celular Apple), No enciende (Tele LG)" ya está listo…` (se lee raro). Preguntar si prefiere un renglón por aparato, como en el de "recibido" (`{aparatos}`).
 
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
