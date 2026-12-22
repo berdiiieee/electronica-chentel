@@ -1,6 +1,8 @@
-# Plan para continuar: fase A2 (dos PCs y seguridad) y después B (respaldos)
+# Plan para continuar: fase C (rediseño de notas, etiqueta DYMO, varios aparatos por nota, Clientes/Productos/Partes)
 
-> **Para el próximo chat:** lee este archivo completo antes de tocar código. A1 terminó el 22 dic 2026 (commit `ae97249`). **A2 quedó implementada el mismo día** en la rama `cimientos/fase-a` y espera la Revisión 2 del usuario (ver sección 2.1). A2 se guardó en el commit `cd16bd6`. **B (respaldos) quedó implementada el mismo día** y espera la Revisión 3 (ver sección 2.2). Lo siguiente es C (sección 7).
+> **Para el próximo chat:** lee este archivo completo antes de tocar código. **Lo que sigue es la fase C (sección 7)**: ya tiene todas las decisiones del usuario, así que se puede empezar sin preguntar lo básico (pero pregunta lo que surja, él lo pidió).
+>
+> Historia: A1 (`ae97249`), A2 (`cd16bd6`) y B (`e1ff25f`) quedaron hechas el 22 dic 2026 en la rama `cimientos/fase-a` (sin push y sin juntar con `main`). A2 espera la Revisión 2 (DYMO real) y B la Revisión 3 (respaldar y recuperar a mano); ver secciones 2.1 y 2.2. Las secciones 4, 5 y 6 son el plan original de A2 y B: ya están hechas y quedan como referencia.
 
 ---
 
@@ -304,16 +306,164 @@ Resumen del plan aprobado:
   - Aviso en toda la app si el último respaldo tiene más de 26 h o si la carpeta no está disponible.
 - **Revisión 3:** respaldar → borrar la base → recuperar en una carpeta nueva con la hoja → confirmar que todo regresó.
 
-## 7. Más adelante
+## 7. Fase C: plan detallado
 
-- **C (rediseño de pantallas que faltan):**
-  - Lista de notas, con paginación; hoy muestra las 300 más recientes.
-  - Detalle e impresión térmica.
-  - Clientes, Productos y Partes: pasar a zod y corregir el error de "Editar revive un producto".
+### 7.0 Decisiones del usuario para C (no volver a preguntar)
+
+De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
+- Monitor de **21–24" a 1080p**. Estilo **neutro + rojo Chentel** (ya hecho en Nueva nota y Configuración: copiar de ahí).
+- **Lista de notas: pestañas + renglones** (no la tabla de 9 columnas).
+- **Detalle de nota: un botón grande de "siguiente paso"** + menú "Más" para lo demás (hoy son 6 botones iguales en fila).
+- Registrar **quién recibió y quién reparó** (los campos `receivedBy`/`repairedBy` ya existen; falta "quién reparó" en la pantalla).
+- Estado **"No tiene arreglo"** (`unrepairable`, ya existe en `lib/status.ts`). No se pidió "En revisión".
+- **Impresión: SOLO la DYMO LabelWriter 450 Turbo** (etiquetas 30252, 1-1/8" × 3-1/2" = 28×89 mm). **No hay impresora térmica ni ticket para el cliente** (esto reemplaza lo de "térmica" del 19 dic). La etiqueta se imprime aparte y se pega al aparato para identificarlo como trabajo de un cliente.
+  - **Contenido:** "ELECTRÓNICA CHENTEL" arriba; el **ID es lo más grande**, **después el teléfono**; además nombre, aparato + marca, falla corta y fecha de entrada.
+  - **Cuándo:** botón grande **"Imprimir etiqueta"** en la pantalla de "Nota guardada" (acción principal) y en el detalle para reimprimir, con número de copias. No se imprime sola.
+- **Varios aparatos en una nota:** a veces un cliente deja 2 o más aparatos y hoy los meten en una sola nota como texto. El usuario eligió **"Una nota, varios aparatos"**:
+  - Un folio con varios aparatos dentro: **ID-1012-A, ID-1012-B**. Cada aparato tiene su marca, modelo, serie, falla, estado, técnico que reparó, trabajo realizado, costo y **su propia etiqueta**.
+  - El cliente recibe **un solo WhatsApp** de recibido que nombra todos los aparatos.
+  - **A veces se lleva uno y a veces los dos:** se debe poder entregar uno solo o todos juntos.
+- **Productos y Partes sí se usan los dos:** rediseño completo de las dos pantallas, con el arreglo del error que "revive" productos.
+- **Orden:** el usuario eligió **hacer toda la fase C y revisarla una sola vez al final** ("Revisión 4"). Aun así, haz commits por partes (pregunta antes de cada uno) para poder regresar.
+- Ligar partes a reparaciones: **después** de C (no entra).
+
+### 7.1 Rama y arranque
+
+- Sugerencia: rama nueva `rediseno/fase-c` a partir de `cimientos/fase-a` (pregúntale; `main` todavía no tiene A1–B).
+- Antes de empezar: `npm test`, `npm run typecheck` y `npx electron-vite build` deben pasar (52 pruebas al cierre de B).
+- `.dev-data` hoy **no tiene respaldos activados** (el seed los borra): la app muestra el aviso amarillo arriba. Es normal; para quitarlo, actívalos en Configuración con el código `CHENT-AAAAA-BBBBB-CCCCC` y PIN `1234`.
+
+### 7.2 Varios aparatos por nota (hacer PRIMERO: cambia la base y todo lo demás depende de esto)
+
+**Modelo de datos** (migración nueva con `npx prisma migrate dev`, dentro de `server/`):
+- Tabla nueva `note_items` (`NoteItem`): `id`, `noteId`, `letter` (`A`, `B`, …; única por nota), `position`, `deviceType`, `brand`, `model`, `serialNumber`, `defect`, `notes`, `estimatedCost`, `finalCost`, `status`, `rework`, `workDone`, `repairedById`, `deliveredAt`, `createdAt`, `updatedAt`.
+- `ServiceNote` se queda con lo de la nota completa: folio, cliente, fecha, `receivedById`, notas generales, `notifiedAt`, `searchText`, borrado (`deletedAt`), garantía (`originalNoteId`).
+- `ServiceNote.status` **se queda como resumen calculado** (para filtrar e indexar la lista), y se recalcula en la misma transacción cada vez que cambia un aparato:
+  - `pending` si algún aparato está en taller;
+  - `completed` ("Listo") si ninguno está en taller y queda alguno sin entregar;
+  - `delivered` cuando todos están entregados, cancelados o sin arreglo ya devuelto. Define bien este caso con pruebas.
+- **Migrar los datos que ya existen:** cada nota actual pasa a tener un aparato `A` con sus campos de hoy (`INSERT … SELECT`) y luego se quitan esas columnas de `service_notes`. Prisma en SQLite reconstruye la tabla: revisa el SQL generado, mantén los índices y cuida que la cadena de garantía y los mensajes de WhatsApp sigan ligados.
+- **Garantía por aparato:** `Warranty` pasa a colgar de `NoteItem`. La nota de garantía nueva guarda la nota original y qué aparato.
+- **El folio no cambia:** `ID-1012` es la nota y la letra es el aparato. **Si la nota tiene un solo aparato, la letra no se muestra** (la etiqueta dice `ID-1012`, como hoy). Con 2 o más, `ID-1012-A`, `ID-1012-B`.
+- La búsqueda (`searchText`) incluye los datos de todos los aparatos. Buscar `1012-B` o `1012b` debe encontrar la nota.
+
+**Servidor** (`controllers/service-notes.ts` ya usa zod):
+- `POST /service-notes` recibe `items: [...]` (1 a 10). Mantén por un tiempo la forma vieja de un solo aparato, o cambia todas las llamadas y pruebas de una vez (más limpio; lo prefiero).
+- Rutas por aparato: `PUT /service-notes/:id/items/:itemId` (estado, técnico que reparó, trabajo, costo), `POST /service-notes/:id/items` (agregar un aparato que se olvidó) y quitar un aparato (solo si no se ha entregado).
+- `POST /service-notes/:id/deliver` recibe `itemIds` (por defecto, todos los que estén listos). La garantía se crea por aparato entregado.
+- **WhatsApp:** las plantillas usan `{aparato}` y `{falla}`. Con varios aparatos:
+  - recibido: un solo mensaje con la lista ("1. Celular Apple, falla: batería · 2. Laptop HP, falla: no enciende");
+  - listo y entregado: nombran solo los aparatos de los que se avisa.
+
+  Agrega una variable `{aparatos}` (la lista) y revisa `MessagesCard` y los valores por defecto en `services/settings.ts`. **Nunca mandes WhatsApp reales en pruebas.**
+- **Historial (auditoría):** registra por aparato ("Entregó ID-1012-A").
+
+**Restaurar respaldos viejos:** un `.chbk` de antes de C trae la base sin `note_items`. Al restaurar, el servidor arranca y corre las migraciones (`runMigrations` en `server/src/index.ts`), así que debería funcionar. **Pruébalo**: agrega una prueba que restaure una base con el esquema de B y revise que quedó con un aparato `A` por nota.
+
+**Dos PCs con versiones distintas:** C es el primer cambio de base desde que hay dos PCs. Si la principal se actualiza y el Mostrador no (o al revés), las pantallas se rompen. Agrega `version` y `schema` a `/api/health` y al enlace. La secundaria debe mostrar una pantalla clara: "Esta PC tiene otra versión del programa que la principal. Actualiza las dos." Esto también sirve para D (actualizaciones automáticas).
+
+### 7.3 Nueva nota con varios aparatos
+
+- En [NoteForm.tsx](../src/renderer/src/pages/NoteForm.tsx), la sección del aparato (tipo, marca, falla, "Más datos") pasa a ser una **tarjeta por aparato**. Abajo va el botón **"+ Agregar otro aparato"**: grande, visible, no escondido.
+- Con un solo aparato la pantalla se ve **igual que hoy** (no estorbar al caso común). Con 2 o más, cada tarjeta lleva su letra (A, B…) y un botón "Quitar".
+- `MissingFields` dice qué falta por aparato ("Aparato B: falta la falla"). Ctrl+Enter sigue guardando.
+- **Pantalla "Nota guardada":** ID grande, la lista de aparatos y **"Imprimir etiqueta"** como botón principal (rojo, lg). Con varios aparatos imprime **una etiqueta por aparato** de un jalón; deja elegir copias. Después vienen "Nueva nota", "Ver nota" e "Ir a la lista".
+- Revisa que las sugerencias (marcas y fallas más usadas por tipo) y los sinónimos funcionen igual en cada tarjeta.
+
+### 7.4 Etiqueta DYMO del equipo
+
+- Reutiliza el mecanismo de [recovery-label.ts](../src/main/recovery-label.ts): ventana oculta, HTML de 3.5" × 1.125", `pageSize` en micras, `margins: none`. Ya se probó que sale bien en PDF. **La DYMO real no se ha probado** (Revisión 2 pendiente).
+- **Diseño:**
+  - "ELECTRÓNICA CHENTEL" en letra chica arriba.
+  - **ID enorme** a la izquierda (`ID-1012-A`; lo más visible).
+  - **Teléfono** grande y agrupado (`000 000 1003`) como segundo dato más visible.
+  - Nombre del cliente, aparato + marca, falla cortada a 1–2 renglones y fecha de entrada.
+  - Solo negro, sin fondos (térmica directa). Que se lea a un brazo de distancia.
+  - Haz el PDF y míralo antes de dar por buena la etiqueta (como se hizo con la de recuperación).
+- **Impresora por PC:** no siempre se quiere el diálogo del sistema (es un paso más en el mostrador).
+  - En Configuración, tarjeta **"Impresora de etiquetas"**: lista de `webContents.getPrintersAsync()`, elegir la DYMO, botón "Imprimir prueba".
+  - Se guarda en `config.json` **de cada PC** (cada PC tiene su propia impresora, y no se sabe todavía en cuál PC va a estar la DYMO).
+  - Con impresora elegida: `print({ silent: true, deviceName })`. Sin elegir: diálogo del sistema. Si falla, mensaje exacto ("La DYMO no responde: revisa que esté prendida y conectada").
+- IPC nuevo, por ejemplo `chentel:print-device-labels(noteId, itemIds, copies)`. Main pide los datos al servidor por el mismo `target` (funciona igual en la principal y en el Mostrador). Que el HTML **no** acepte texto sin escapar (nombres con `<`).
+- **"Guardar como PDF"** también, para probar sin la DYMO.
+
+### 7.5 Lista de notas (pestañas + renglones)
+
+- Pestañas grandes con conteo: **En taller · Listos para entregar · Entregados · Todas**. Usa `GET /service-notes/counts`, que ya existe; ajústalo al estado calculado. Recuerda en esta PC la última pestaña usada.
+- **Renglones**, no tabla ancha:
+  - ID (con `-A/-B` si aplica) y cliente con teléfono;
+  - aparato + marca · falla (con varios aparatos: "2 aparatos: Celular Apple, Laptop HP");
+  - **días en el taller** (resaltar los de muchos días; por ejemplo, más de 15 en ámbar y más de 30 en rojo; pregúntale los números);
+  - estado con color + ícono + palabra.
+- **Buscador** arriba: nombre, teléfono, ID o aparato (el servidor ya busca por `searchText`).
+- **"Cargar 50 más"** abajo (paginación por cursor `date,id` en `listNotes`, que hoy usa `take` hasta 300). Las recargas en vivo no deben perder lo ya cargado ni la posición (trampa 10).
+- **Quitar el clic derecho** (`Notes.tsx:353`): todo lo que hoy está ahí va al detalle o a un botón visible.
+- Clic en el renglón abre el detalle. Enter en el buscador con un solo resultado también.
+
+### 7.6 Detalle de nota
+
+- Arriba: ID grande, cliente (con enlace a su ficha) y teléfono, fecha y quién recibió.
+- **Una tarjeta por aparato:** letra, aparato, marca, modelo, serie, falla, notas, **barra de avance** (Recibido → Listo → Entregado), técnico que reparó, trabajo realizado, costo estimado y final.
+- **Botón grande de siguiente paso, por aparato:**
+  - en taller → **"Marcar como listo"**: pide trabajo realizado, costo final y quién reparó (chips de técnicos); luego ofrece avisar por WhatsApp;
+  - listo → **"Entregar"**;
+  - además "No tiene arreglo".
+
+  En el menú **"Más"**: editar, reimprimir etiqueta, garantía, cancelar, mandar a la Papelera. Todo con texto, nada escondido.
+- **Entregar varios:** si hay 2 o más listos, un diálogo con casillas (todos marcados) para entregar uno o varios a la vez. Un solo WhatsApp de entregado.
+- **Avisar:** un solo WhatsApp para los aparatos listos que no se han avisado.
+- **"+ Agregar otro aparato"** en el detalle, por si se olvidó al recibir.
+- **Historial de WhatsApp** de la nota (`whatsappMessages` ya viene en `getNote`): enviado / pendiente / falló, con **"Reintentar"** en los que fallaron. La cola (`services/message-queue.ts`) ya reintenta sola y marca `failed` al pasar `MAX_ATTEMPTS`. Falta una ruta para reintentar a mano y mostrarlo en pantalla.
+- **Mensajes honestos (bug que sigue):** al entregar, `NoteDetail.tsx` (~línea 175) dice "Mensaje de WhatsApp enviado" siempre que la casilla estaba marcada, aunque solo se haya puesto en la cola. Debe decir "Aviso en camino" y el historial mostrar el resultado real.
+- El modo edición no debe perder lo escrito si llega un cambio en vivo de la otra PC (hoy `NoteDetail` no recarga mientras `editMode`; mantenlo).
+
+### 7.7 Clientes
+
+- Pasar `controllers/clients.ts` a zod; ya lo usa en buena parte, termina de revisar.
+- Lista con buscador grande y renglones (nombre, teléfono, cuántas notas, última visita). **Quitar el clic derecho** (`Clients.tsx:201`).
+- **Ficha del cliente:** datos editables (nombre, teléfono, país, correo, dirección, notas), sus notas con estado (clic → detalle) y "Nueva nota para este cliente" (abre NoteForm con el cliente ya elegido).
+- Cambiar el teléfono de un cliente: validar que no choque con otro (el teléfono es único) y decirlo claro.
+
+### 7.8 Productos ("Mis productos": equipos que compran, arreglan y venden)
+
+- Pasar `products.controller.ts` a zod (hoy lee `req.body` a mano, con `Number(...)` sueltos).
+- **Arreglar "Editar revive un producto"** (auditoría del 19 dic):
+  - Al abrir Editar, `openEdit` en `Products.tsx` siempre pone el estado en "En venta" (`status: 'for_sale'`), aunque esté vendido o mandado a partes.
+  - Además, al guardar (`Math.max(1, Number(form.quantity) || 1)`, ~línea 195) convierte la cantidad 0 en 1.
+  - Luego el servidor (`updateProductHandler`, "Si sube la cantidad, regresa unidades desde partes a stock") saca una parte del inventario.
+
+  O sea, corregir un error de dedo en la descripción descuadra el inventario. **Arreglo:**
+  - el formulario de edición manda solo lo que cambió y respeta estado y cantidad reales;
+  - los cambios de cantidad o estado van por acciones explícitas ("Vender", "Mandar a partes", "Regresar de partes");
+  - una **prueba vitest** que edite la descripción de un producto vendido y revise que no cambian ni cantidad, ni estado, ni partes.
+- **Pantalla:** pestañas por estado (En proceso · En venta · Vendidos · A partes), renglones con descripción, costo total (compra + partes), precio de venta y ganancia, y acciones con botón visible. Hoy la tabla tiene 8+ columnas con scroll de lado y se edita con **doble clic** (`Products.tsx:501`): quitarlo.
+- "Vender": diálogo con precio, cantidad y fecha (usa `ProductSale`). Muestra la ganancia.
+- Revisa `services/products.service.ts` y `parts.service.ts` (mandar a partes / regresar) con pruebas.
+
+### 7.9 Partes
+
+- Pasar `parts.controller.ts` a zod.
+- **Agrupar** las partes iguales (la auditoría lo pedía): por nombre, con cantidad total y de dónde salieron (compradas o de qué producto).
+- Quitar el **doble clic** (`Partes.tsx:250`): botones visibles. Pestañas o filtro Disponibles / Agotadas.
+- No ligar partes a reparaciones todavía (decisión del usuario: después de C).
+
+### 7.10 Pruebas y Revisión 4
+
+- **vitest:** migración de datos viejos (una nota → aparato `A`), estado calculado de la nota en todos los casos, entregar uno de dos, garantía por aparato, búsqueda `1012-B`, restaurar un respaldo con el esquema de B, el bug de productos, zod en clientes/productos/partes (errores en español).
+- **e2e** (agregar en `scripts/e2e/flujos/`):
+  - nota con 2 aparatos → etiquetas en PDF (2 páginas) → marcar A listo → entregar solo A → la nota sigue en "En taller" → entregar B → pasa a "Entregados";
+  - lista: pestañas, conteos, "Cargar más" y buscador;
+  - productos: editar uno vendido no lo revive;
+  - las pruebas viejas (`a1-papelera`, `dos-pcs`, `respaldo-restaurar`, `a2-asistente-principal`) deben seguir pasando: actualízalas a la forma nueva de crear notas.
+- Revisa las capturas tú mismo antes de entregar (como en A2/B).
+- **Revisión 4 con el usuario:** recorrer las pantallas nuevas en la Mac, imprimir una etiqueta en la DYMO real e intentar una nota con 2 aparatos de punta a punta.
+
+## 8. Más adelante
+
 - **D (Windows):**
   - Instalador en GitHub Actions (necesita push: preguntar).
-  - Actualizaciones automáticas.
-  - Prueba en Windows real (firewall y red privada).
+  - Actualizaciones automáticas (que actualicen las dos PCs; ver lo de versiones en 7.2).
+  - Prueba en Windows real (firewall y red privada) y con las dos PCs de verdad.
   - Incluir solo el motor de Prisma de cada sistema (hoy van los dos, unos 20 MB de más).
-  - Considerar instalación por máquina, por usuarios de Windows con acentos en el nombre.
-- **Funciones de negocio por preguntar:** anticipos, fotos al recibir, equipos no recogidos, corte del día.
+  - Considerar instalación por máquina, por usuarios de Windows con acentos en el nombre (y para que funcione la regla del firewall).
+- **Funciones de negocio por preguntar:** anticipos, fotos al recibir, equipos no recogidos, corte del día, ligar partes a reparaciones.
