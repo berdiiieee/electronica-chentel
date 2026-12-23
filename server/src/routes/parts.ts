@@ -4,6 +4,8 @@ import * as parts from '../controllers/parts.controller'
 const router = Router()
 
 router.get('/', parts.listPartsHandler)
+router.post('/consume', parts.consumePartsHandler)
+router.post('/uses/undo', parts.undoUsesHandler)
 router.get('/:id', parts.getPartHandler)
 router.post('/', parts.createPartHandler)
 router.put('/:id', parts.updatePartHandler)

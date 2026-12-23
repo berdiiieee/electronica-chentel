@@ -25,6 +25,8 @@ type ApiOptions = {
   body?: string
   retry?: number
   retryDelayMs?: number
+  /** No abrir el teclado del PIN si el servidor lo pide (revisiones en segundo plano) */
+  noPinPrompt?: boolean
 }
 
 const isRetryableStatus = (status: number): boolean => [0, 502, 503, 504].includes(status)
@@ -40,6 +42,18 @@ export function setAdminPrompt(fn: (() => Promise<boolean>) | null): void {
   adminPrompt = fn
 }
 
+function errorMessage(status: number, data: unknown): string {
+  const message =
+    data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+      ? data.error
+      : 'Error en la solicitud'
+  // La PC principal tiene una versión más vieja que esta pantalla
+  if (status === 404 && message === 'Ruta no encontrada') {
+    return 'Esta función todavía no está en la PC principal: actualízala o cierra y abre el programa.'
+  }
+  return message
+}
+
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase()
   // Solo se reintentan lecturas; guardar dos veces podría duplicar datos
@@ -52,14 +66,9 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
     const res = await window.chentel.request(method, path, options.body)
     if (res.ok) return res.data as T
 
-    const data = res.data
-    const message =
-      data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
-        ? data.error
-        : 'Error en la solicitud'
-    const error = new ApiError(message, res.status, data)
+    const error = new ApiError(errorMessage(res.status, res.data), res.status, res.data)
 
-    if (error.code === 'ADMIN_REQUIRED' && adminPrompt && !askedPin) {
+    if (error.code === 'ADMIN_REQUIRED' && adminPrompt && !askedPin && !options.noPinPrompt) {
       askedPin = true
       if (await adminPrompt()) continue
       throw new ApiError('Se necesita el PIN del encargado.', 403, { code: 'ADMIN_CANCELLED' })

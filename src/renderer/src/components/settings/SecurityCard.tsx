@@ -63,7 +63,7 @@ export function SecurityCard(): ReactElement {
   return (
     <SettingsCard
       title="PIN del encargado"
-      description="Se pide solo para tareas de sistema: enlazar PCs, WhatsApp, vaciar la Papelera y respaldos. El permiso dura 5 minutos."
+      description="Se pide para las opciones del encargado, Estadísticas, enlazar PCs, WhatsApp, vaciar la Papelera y respaldos. El permiso se acaba a los 5 minutos sin usarlo."
     >
       <div className="flex flex-wrap gap-3">
         <Button variant="outline" onClick={() => void begin()}>

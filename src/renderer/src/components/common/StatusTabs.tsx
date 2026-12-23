@@ -92,7 +92,8 @@ export function StatusTabs<T extends string>({
               <span
                 className={cn(
                   'min-w-10 rounded-full px-2.5 py-0.5 text-center text-base font-bold',
-                  tone.count
+                  // En cero va en gris: no alarmar cuando no hay nada
+                  n > 0 ? tone.count : 'bg-secondary text-muted-foreground'
                 )}
               >
                 {n}

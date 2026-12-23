@@ -24,6 +24,7 @@ interface AutocompleteProps {
 /**
  * Campo de texto con sugerencias.
  * - Flechas ↑↓ para moverse, Enter para elegir, Esc para cerrar.
+ * - Vacío, la lista sale con ↓, al escribir o con un clic (no solo por tener el foco).
  * - Busca sin importar acentos ni mayúsculas ("television" encuentra "Televisión").
  * - Si lo escrito no está en la lista, avisa que se agregará como nuevo.
  */
@@ -104,7 +105,10 @@ export function Autocomplete({
           setOpen(true)
           setHighlight(-1)
         }}
-        onFocus={() => setOpen(true)}
+        // Al llegar al campo solo (por ejemplo, al elegir al cliente) la lista no se abre:
+        // tapaba medio formulario. Se abre al escribir, con ↓ o con un clic en el campo.
+        onFocus={() => value && setOpen(true)}
+        onMouseDown={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={handleKeyDown}
       />

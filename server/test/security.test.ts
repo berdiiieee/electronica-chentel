@@ -211,6 +211,15 @@ describe('llave de dispositivo (canal de red)', () => {
   it('con llave válida responde y el historial lleva el nombre de esa PC', async () => {
     const token = await pair('Mostrador')
     expect((await lanReq('GET', '/api/service-notes', undefined, token)).status).toBe(200)
+    // Cambiar la configuración es del encargado: esa PC pone el PIN
+    const denied = await lanReq<{ code: string }>(
+      'PUT',
+      '/api/settings',
+      { businessHours: 'Lunes a sábado' },
+      token
+    )
+    expect(denied.data.code).toBe('ADMIN_REQUIRED')
+    expect((await lanReq('POST', '/api/admin/unlock', { pin: '1234' }, token)).status).toBe(200)
     await lanReq('PUT', '/api/settings', { businessHours: 'Lunes a sábado' }, token)
     const log = await t.req<Array<{ device: string; action: string }>>('GET', '/api/settings/audit')
     expect(log.data.find((e) => e.action === 'settings')?.device).toBe('Mostrador')

@@ -55,5 +55,6 @@ export const NOTE_STATUSES = [
   'completed',
   'delivered',
   'unrepairable',
-  'cancelled'
+  'cancelled',
+  'abandoned'
 ] as const

@@ -8,7 +8,7 @@ const check = (ok, msg) => {
   console.log('✓', msg)
 }
 
-export default async ({ js, sleep, shot, waitFor }) => {
+export default async ({ js, sleep, shot, waitFor, clickText }) => {
   if (!process.env.CHENTEL_E2E_FAKE_UPDATE) {
     throw new Error('Corre esta prueba con CHENTEL_E2E_FAKE_UPDATE=1.1.0')
   }
@@ -40,7 +40,12 @@ export default async ({ js, sleep, shot, waitFor }) => {
 
   // 2. Configuración → Versión del programa
   await js(`location.hash = '#/settings'`)
-  await waitFor(`document.body.innerText.includes('Versión del programa')`, 'tarjeta de versión')
+  await waitFor(`document.body.innerText.includes('Versión del programa')`, 'sección de versión')
+  await clickText('Versión del programa', 'nav button')
+  await waitFor(
+    `document.body.innerText.includes('Esta PC tiene la versión')`,
+    'tarjeta de versión'
+  )
   const info = await js('window.chentel.getUpdateInfo()')
   check(
     (await text()).includes(`Esta PC tiene la versión ${info.current}`),

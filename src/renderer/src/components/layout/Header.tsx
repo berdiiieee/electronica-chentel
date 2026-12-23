@@ -9,6 +9,7 @@ const pageTitles: Record<string, string> = {
   '/notes/new': 'Nueva nota',
   '/products': 'Mis productos',
   '/partes': 'Partes',
+  '/stats': 'Estadísticas',
   '/settings': 'Configuración'
 }
 

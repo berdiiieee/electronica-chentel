@@ -39,15 +39,20 @@ export function PinProvider({ children }: Readonly<{ children: ReactNode }>): Re
   const ready = connection?.status === 'ready'
 
   // El permiso lo lleva el servidor; aquí solo se muestra la cuenta regresiva
-  useEffect(() => {
-    if (!ready) return
+  const refresh = useCallback((): void => {
     api<{ remainingMs: number; lockedForMs: number }>('/admin/status')
       .then((s) => {
         setDeadline(s.remainingMs ? Date.now() + s.remainingMs : 0)
         setLockedUntil(s.lockedForMs ? Date.now() + s.lockedForMs : 0)
+        setNow(Date.now())
       })
       .catch(() => undefined)
-  }, [ready])
+  }, [])
+  useEffect(() => {
+    if (!ready) return
+    const t = setTimeout(refresh, 0)
+    return () => clearTimeout(t)
+  }, [ready, refresh])
 
   useEffect(() => {
     if (deadline <= now && lockedUntil <= now) return
@@ -144,12 +149,28 @@ export function PinProvider({ children }: Readonly<{ children: ReactNode }>): Re
     setDeadline(0)
   }, [])
 
+  // Cada acción del encargado ya alarga el permiso en el servidor; esto lo alarga
+  // también al escribir o dar clic (una vez por minuto) y actualiza la cuenta regresiva
+  const lastKeepAlive = useRef(0)
+  const deadlineRef = useRef(deadline)
+  useEffect(() => {
+    deadlineRef.current = deadline
+  }, [deadline])
+  const keepAlive = useCallback(() => {
+    const t = Date.now()
+    if (deadlineRef.current <= t || t - lastKeepAlive.current < 60_000) return
+    lastKeepAlive.current = t
+    api<{ remainingMs: number }>('/admin/check', { method: 'POST', noPinPrompt: true })
+      .then((r) => setDeadline(Date.now() + r.remainingMs))
+      .catch(() => setDeadline(0))
+  }, [])
+
   const remainingMs = Math.max(0, deadline - now)
   const lockedMs = Math.max(0, lockedUntil - now)
   const locked = lockedMs > 0
 
   return (
-    <AdminContext.Provider value={{ remainingMs, requestAdmin, lock }}>
+    <AdminContext.Provider value={{ remainingMs, requestAdmin, lock, keepAlive, refresh }}>
       {children}
       <Dialog open={open} onOpenChange={(o) => !o && finish(false)}>
         <DialogContent className="sm:max-w-md">

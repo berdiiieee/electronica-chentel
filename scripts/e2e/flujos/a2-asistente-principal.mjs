@@ -86,9 +86,10 @@ export default async ({ js, sleep, shot, type, key, clickText, waitFor, api }) =
     note.data.ticketNumber === 'ID-0500',
     `la primera nota tiene el folio elegido (${note.data.ticketNumber})`
   )
+  // El historial es del encargado: el PIN ya se abrió arriba
   await js(`location.hash = '#/settings'`)
+  await waitFor(`document.body.innerText.includes('se cierra en')`, 'encargado')
+  await clickText('Historial', 'nav button')
   await sleep(1500)
-  await js(`document.querySelector('main').scrollTo(0, 99999)`)
-  await sleep(500)
   await shot('a2-historial')
 }

@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react'
-import { MessageCircle, TriangleAlert } from 'lucide-react'
+import { Archive, MessageCircle, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -16,8 +16,9 @@ import { ChoiceChips } from '@/components/common/ChoiceChips'
 import { PrintLabels } from '@/components/notes/PrintLabels'
 import { MissingFields } from '@/components/common/MissingFields'
 import { MoneyInput } from '@/components/common/MoneyInput'
-import { formatMoney } from '@/lib/format'
-import { codeOf, deviceLabel, isItemClosed } from '@/lib/notes'
+import { formatDate, formatMoney, joinEs } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { codeOf, daysLabel, daysSince, deviceLabel, isItemClosed } from '@/lib/notes'
 import type { NoteItem, ServiceNote, Technician } from '@/types'
 import { TEXTAREA_CLASS } from './styles'
 
@@ -142,7 +143,7 @@ export function ReadyDialog({
         </div>
         <DialogFooter className="items-center gap-3 sm:justify-between">
           <MissingFields missing={missing} />
-          <div className="flex gap-3">
+          <div className="flex gap-3 sm:ml-auto">
             <Button variant="outline" size="lg" onClick={onCancel} disabled={busy}>
               Cancelar
             </Button>
@@ -174,8 +175,33 @@ export function ReadyDialog({
 export interface DeliverInput {
   itemIds: string[]
   warrantyDays: string
-  finalCost: string
+  /** Lo que se cobró de cada aparato ('' = sin precio) */
+  finalCosts: Record<string, string>
   sendWhatsApp: boolean
+}
+
+/** Lo que ya trae: el costo final o, si no tuvo arreglo, la revisión. */
+function startingPrice(item: NoteItem): string {
+  if (item.finalCost !== null) return String(item.finalCost)
+  if (item.status === 'unrepairable' && item.estimatedCost !== null)
+    return String(item.estimatedCost)
+  return ''
+}
+
+/** Lo reparado debe llevar precio; lo que no tuvo arreglo o es garantía, no siempre. */
+function needsPrice(item: NoteItem): boolean {
+  return item.status !== 'unrepairable' && !item.rework
+}
+
+function priceLabel(item: NoteItem): string {
+  if (item.status === 'unrepairable') return 'Revisión'
+  return item.rework ? 'Garantía' : 'Precio'
+}
+
+function statusLabel(item: NoteItem): string {
+  if (item.status === 'pending') return 'En taller'
+  if (item.status === 'unrepairable') return 'Sin arreglo'
+  return 'Listo'
 }
 
 export function DeliverDialog({
@@ -196,19 +222,58 @@ export function DeliverDialog({
   const [selected, setSelected] = useState<string[]>(preselect)
   const [days, setDays] = useState(String(warrantyDays))
   const [sendWhatsApp, setSendWhatsApp] = useState(hasPhone)
-  const single = selected.length === 1 ? candidates.find((c) => c.id === selected[0]) : null
-  // El costo final se pone en "Marcar como listo"; aquí solo se pide si quedó sin poner
-  const askCost = !!single && single.finalCost === null && single.status !== 'unrepairable'
-  const [finalCost, setFinalCost] = useState('')
+  // Se cobra lo que se escriba aquí: ya viene el costo final (o la revisión si no tuvo arreglo)
+  const [prices, setPrices] = useState<Record<string, string>>(() =>
+    Object.fromEntries(candidates.map((c) => [c.id, startingPrice(c)]))
+  )
+  /** Dio "Entregar" con algo sin precio: se pregunta antes de seguir */
+  const [askNoPrice, setAskNoPrice] = useState(false)
   const [busy, setBusy] = useState(false)
+
   const chosen = candidates.filter((c) => selected.includes(c.id))
   const repaired = chosen.filter((c) => c.status !== 'unrepairable')
   const stillInShop = chosen.filter((c) => c.status === 'pending')
-  const withCost = chosen.filter((c) => c.finalCost !== null)
-  const toCharge = withCost.reduce((sum, c) => sum + (c.finalCost ?? 0), 0)
+  const priceOf = (c: NoteItem): number | null => {
+    const v = (prices[c.id] ?? '').trim()
+    return v === '' || !Number.isFinite(Number(v)) ? null : Number(v)
+  }
+  const noPrice = chosen.filter((c) => needsPrice(c) && priceOf(c) === null)
+  const invalid = chosen.filter((c) => {
+    const v = (prices[c.id] ?? '').trim()
+    return v !== '' && (!Number.isFinite(Number(v)) || Number(v) < 0)
+  })
+  const total = chosen.reduce((sum, c) => sum + (priceOf(c) ?? 0), 0)
+  // El anticipo se descuenta una sola vez, en la primera entrega
+  const deposit = note.deposit && !note.depositUsedAt ? Number(note.deposit) : 0
+  const toCharge = Math.max(0, total - deposit)
+  const leftover = deposit > total ? deposit - total : 0
+  const confirming = askNoPrice && noPrice.length > 0
+  const noPriceCodes = joinEs(noPrice.map((c) => codeOf(note, c)))
 
   function toggle(id: string, on: boolean): void {
     setSelected((s) => (on ? [...s, id] : s.filter((x) => x !== id)))
+  }
+
+  function focusPrice(id: string): void {
+    setTimeout(() => document.getElementById(`deliver-price-${id}`)?.focus(), 0)
+  }
+
+  async function submit(): Promise<void> {
+    if (noPrice.length > 0 && !confirming) {
+      setAskNoPrice(true)
+      return
+    }
+    setBusy(true)
+    try {
+      await onConfirm({
+        itemIds: chosen.map((c) => c.id),
+        warrantyDays: days,
+        finalCosts: Object.fromEntries(chosen.map((c) => [c.id, prices[c.id] ?? ''])),
+        sendWhatsApp
+      })
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -236,31 +301,59 @@ export function DeliverDialog({
             </div>
           )}
           <ul className="flex flex-col gap-2">
-            {candidates.map((c) => (
-              <li key={c.id}>
-                <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border px-4 py-3 text-base has-[:checked]:border-foreground">
-                  <Checkbox
-                    checked={selected.includes(c.id)}
-                    onCheckedChange={(v) => toggle(c.id, v === true)}
-                    className="size-6"
-                  />
-                  <span className="font-mono font-bold">{codeOf(note, c)}</span>
-                  <span className="min-w-0 flex-1 truncate">{deviceLabel(c)}</span>
-                  <span className="text-muted-foreground">
-                    {c.status === 'pending'
-                      ? 'En taller'
-                      : c.status === 'unrepairable'
-                        ? 'Sin arreglo'
-                        : 'Listo'}
-                  </span>
-                  {c.finalCost !== null && (
-                    <span className="w-28 text-right font-semibold">
-                      {formatMoney(c.finalCost)}
+            {candidates.map((c) => {
+              const isChosen = selected.includes(c.id)
+              const missing = isChosen && needsPrice(c) && priceOf(c) === null
+              return (
+                <li
+                  key={c.id}
+                  className={cn(
+                    'flex items-center gap-4 rounded-xl border px-4 py-3 text-base',
+                    isChosen ? 'border-foreground' : 'border-border'
+                  )}
+                >
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                    <Checkbox
+                      checked={isChosen}
+                      onCheckedChange={(v) => toggle(c.id, v === true)}
+                      className="size-6"
+                    />
+                    <span className="font-mono font-bold">{codeOf(note, c)}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{deviceLabel(c)}</span>
+                      <span className="block text-sm text-muted-foreground">
+                        {statusLabel(c)}
+                        {c.accessories ? ` · Dejó: ${c.accessories}` : ''}
+                      </span>
+                    </span>
+                  </label>
+                  {isChosen ? (
+                    <div className="flex w-36 shrink-0 flex-col gap-1">
+                      <Label htmlFor={`deliver-price-${c.id}`} className="text-sm">
+                        {priceLabel(c)}
+                      </Label>
+                      <div
+                        className={cn(
+                          'rounded-lg',
+                          missing && 'ring-2 ring-amber-400 ring-offset-1'
+                        )}
+                      >
+                        <MoneyInput
+                          id={`deliver-price-${c.id}`}
+                          value={prices[c.id] ?? ''}
+                          onChange={(v) => setPrices((p) => ({ ...p, [c.id]: v }))}
+                          placeholder={needsPrice(c) ? '' : '0'}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <span className="w-36 shrink-0 text-right text-muted-foreground">
+                      {priceOf(c) !== null ? formatMoney(priceOf(c) ?? 0) : ''}
                     </span>
                   )}
-                </label>
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
           {stillInShop.length > 0 && (
             <p className="flex items-center gap-2 rounded-lg bg-secondary px-4 py-2 text-base">
@@ -269,49 +362,51 @@ export function DeliverDialog({
               entregará como reparado.
             </p>
           )}
-          <div className="grid grid-cols-2 gap-4">
-            {repaired.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="deliver-days">Días de garantía</Label>
-                <Input
-                  id="deliver-days"
-                  type="number"
-                  min="0"
-                  max="730"
-                  value={days}
-                  onChange={(e) => setDays(e.target.value)}
-                />
-              </div>
-            )}
-            {askCost && (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="deliver-cost">Costo final</Label>
-                <MoneyInput
-                  id="deliver-cost"
-                  value={finalCost}
-                  onChange={setFinalCost}
-                  placeholder={single?.estimatedCost != null ? String(single.estimatedCost) : '0'}
-                />
-                <p className="text-sm text-muted-foreground">No se puso al marcarlo listo.</p>
-              </div>
-            )}
-          </div>
-          {withCost.length > 0 && (
-            <p className="text-lg">
-              A cobrar: <strong>{formatMoney(toCharge)}</strong>
-              {withCost.length < chosen.length && (
-                <span className="text-base text-muted-foreground">
-                  {' '}
-                  (sin contar{' '}
-                  {chosen
-                    .filter((c) => c.finalCost === null)
-                    .map((c) => codeOf(note, c))
-                    .join(', ')}
-                  , {chosen.length - withCost.length === 1 ? 'que no tiene' : 'que no tienen'} costo
-                  final)
-                </span>
-              )}
+          {noPrice.length > 0 && !confirming && (
+            <p className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-base text-amber-900">
+              <TriangleAlert className="size-5 shrink-0" aria-hidden />
+              {noPrice.length === 1
+                ? `Falta el precio de ${noPriceCodes}: ponle lo que se cobró.`
+                : `Falta el precio de ${noPriceCodes}: ponles lo que se cobró.`}
             </p>
+          )}
+          {repaired.length > 0 && (
+            <div className="flex items-center gap-3">
+              <Label htmlFor="deliver-days">Días de garantía</Label>
+              <Input
+                id="deliver-days"
+                type="number"
+                min="0"
+                max="730"
+                className="w-28"
+                value={days}
+                onChange={(e) => setDays(e.target.value)}
+              />
+            </div>
+          )}
+          {chosen.length > 0 && (
+            <div className="rounded-lg bg-secondary px-4 py-3">
+              {deposit > 0 && (
+                <p className="text-base text-muted-foreground">
+                  Total {formatMoney(total)} − anticipo {formatMoney(deposit)}
+                  {note.depositAt ? ` (dejó el ${formatDate(note.depositAt)})` : ''}
+                </p>
+              )}
+              <p className="text-xl">
+                A cobrar: <strong className="text-2xl">{formatMoney(toCharge)}</strong>
+                {noPrice.length > 0 && (
+                  <span className="text-base text-muted-foreground">
+                    {' '}
+                    (sin contar {noPriceCodes})
+                  </span>
+                )}
+              </p>
+              {leftover > 0 && (
+                <p className="mt-1 text-base font-semibold text-foreground">
+                  El anticipo alcanza y sobran {formatMoney(leftover)}: regrésaselos.
+                </p>
+              )}
+            </div>
           )}
           <WhatsAppCheck
             checked={sendWhatsApp}
@@ -320,33 +415,239 @@ export function DeliverDialog({
             phone={hasPhone}
           />
         </div>
+        {confirming ? (
+          <div
+            role="alert"
+            className="flex flex-col gap-3 rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-3"
+          >
+            <p className="flex items-start gap-2 text-base text-amber-900">
+              <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden />
+              <span>
+                <strong>¿Entregar sin precio?</strong> {noPriceCodes}{' '}
+                {noPrice.length === 1 ? 'no tiene' : 'no tienen'} precio y no contará en lo cobrado
+                ni en Estadísticas.
+              </span>
+            </p>
+            <div className="flex justify-end gap-3">
+              <Button
+                size="lg"
+                autoFocus
+                onClick={() => {
+                  setAskNoPrice(false)
+                  focusPrice(noPrice[0].id)
+                }}
+                disabled={busy}
+              >
+                Ponerle precio
+              </Button>
+              <Button variant="outline" size="lg" onClick={() => void submit()} disabled={busy}>
+                {busy ? 'Entregando…' : 'Entregar sin precio'}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <DialogFooter className="items-center gap-3 sm:justify-between">
+            <MissingFields
+              missing={
+                invalid.length > 0
+                  ? [`un precio válido en ${joinEs(invalid.map((c) => codeOf(note, c)))}`]
+                  : []
+              }
+            />
+            <div className="flex gap-3 sm:ml-auto">
+              <Button variant="outline" size="lg" onClick={onCancel} disabled={busy}>
+                Cancelar
+              </Button>
+              <Button
+                size="lg"
+                disabled={busy || chosen.length === 0 || invalid.length > 0}
+                onClick={() => void submit()}
+              >
+                {busy
+                  ? 'Entregando…'
+                  : chosen.length > 1
+                    ? `Entregar ${chosen.length} aparatos`
+                    : 'Entregar'}
+              </Button>
+            </div>
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/*  No lo recogieron: se queda en el taller                            */
+/* ------------------------------------------------------------------ */
+
+export interface KeepInput {
+  reason: string | null
+  toProducts: boolean
+}
+
+const KEEP_REASONS = ['No vino por él', 'No contesta', 'Dijo que lo dejaba']
+
+/**
+ * Un solo paso para lo que no recogen: sale de los pendientes y, casi siempre,
+ * entra a Mis productos "A partes". Si sirve, desde ahí se pasa a la venta.
+ */
+export function KeepDialog({
+  note,
+  item,
+  onCancel,
+  onConfirm
+}: Readonly<{
+  note: ServiceNote
+  item: NoteItem
+  onCancel: () => void
+  onConfirm: (input: KeepInput) => Promise<void>
+}>): ReactElement {
+  const [reason, setReason] = useState<string | null>(null)
+  const [toProducts, setToProducts] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const since = item.readyAt ?? item.notifiedAt ?? null
+  const days = daysSince(since ?? note.date)
+  let stay: string
+  if (since)
+    stay = days === 0 ? 'Quedó listo hoy' : `Esperando desde hace ${daysLabel(days).toLowerCase()}`
+  else stay = days === 0 ? 'Llegó hoy' : `Lleva ${daysLabel(days).toLowerCase()} en el taller`
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
+      <DialogContent className={WIDE}>
+        <DialogHeader>
+          <DialogTitle className="text-2xl">
+            ¿{codeOf(note, item)} se quedó en el taller?
+          </DialogTitle>
+          <DialogDescription className="text-base">
+            {deviceLabel(item) || 'Aparato'} · {stay}
+            {item.reminderCount
+              ? ` · ${item.reminderCount === 1 ? '1 recordatorio' : `${item.reminderCount} recordatorios`}`
+              : ''}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label>¿Por qué? (opcional)</Label>
+            <ChoiceChips
+              label="Por qué se quedó"
+              options={KEEP_REASONS.map((r) => ({ value: r, label: r }))}
+              value={reason}
+              onChange={(v) => setReason((r) => (r === v ? null : v))}
+            />
+          </div>
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border px-4 py-3 text-base has-[:checked]:border-foreground">
+            <Checkbox
+              checked={toProducts}
+              onCheckedChange={(v) => setToProducts(v === true)}
+              className="mt-0.5 size-6"
+            />
+            <span>
+              <span className="font-semibold">Pasarlo a Mis productos, en “A partes”</span>
+              <span className="block text-muted-foreground">
+                Para sacarle piezas. Si sí sirve, desde ahí se regresa a la venta.
+              </span>
+            </span>
+          </label>
+          <p className="text-base text-muted-foreground">
+            Ya no cuenta como pendiente. Si el cliente regresa, usa “Regresar al taller”.
+          </p>
+        </div>
         <DialogFooter className="gap-3">
           <Button variant="outline" size="lg" onClick={onCancel} disabled={busy}>
             Cancelar
           </Button>
           <Button
             size="lg"
-            disabled={busy || chosen.length === 0}
+            disabled={busy}
             onClick={async () => {
               setBusy(true)
               try {
-                await onConfirm({
-                  itemIds: chosen.map((c) => c.id),
-                  warrantyDays: days,
-                  finalCost: askCost ? finalCost : '',
-                  sendWhatsApp
-                })
+                await onConfirm({ reason, toProducts })
               } finally {
                 setBusy(false)
               }
             }}
           >
-            {busy
-              ? 'Entregando…'
-              : chosen.length > 1
-                ? `Entregar ${chosen.length} aparatos`
-                : 'Entregar'}
+            <Archive aria-hidden />
+            {busy ? 'Guardando…' : 'Se quedó en el taller'}
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/*  Anticipo                                                           */
+/* ------------------------------------------------------------------ */
+
+export function DepositDialog({
+  note,
+  onCancel,
+  onConfirm
+}: Readonly<{
+  note: ServiceNote
+  onCancel: () => void
+  /** null = quitar el anticipo */
+  onConfirm: (amount: number | null) => Promise<void>
+}>): ReactElement {
+  const current = note.deposit != null ? Number(note.deposit) : null
+  const [value, setValue] = useState(current ? String(current) : '')
+  const [busy, setBusy] = useState(false)
+  const amount = value.trim() === '' ? null : Number(value)
+  const valid = amount === null || (Number.isFinite(amount) && amount >= 0)
+
+  async function submit(next: number | null): Promise<void> {
+    setBusy(true)
+    try {
+      await onConfirm(next)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="text-2xl">Anticipo de {note.ticketNumber}</DialogTitle>
+          <DialogDescription className="text-base">
+            Lo que el cliente dejó a cuenta. Se descuenta al entregar.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (valid && !busy) void submit(amount || null)
+          }}
+        >
+          <Label htmlFor="deposit-amount">¿Cuánto dejó?</Label>
+          <MoneyInput
+            id="deposit-amount"
+            value={value}
+            onChange={setValue}
+            placeholder="0"
+            autoFocus
+          />
+        </form>
+        <DialogFooter className="gap-3 sm:justify-between">
+          {current ? (
+            <Button variant="outline" size="lg" disabled={busy} onClick={() => void submit(null)}>
+              Quitar anticipo
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-3">
+            <Button variant="outline" size="lg" onClick={onCancel} disabled={busy}>
+              Cancelar
+            </Button>
+            <Button size="lg" disabled={busy || !valid} onClick={() => void submit(amount || null)}>
+              {busy ? 'Guardando…' : 'Guardar'}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

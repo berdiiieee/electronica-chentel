@@ -102,10 +102,15 @@ let failed = false
 try {
   // 1. Enlazar
   await P.waitFor(`document.body.innerText.includes('Nueva nota')`, 'principal lista', 30000)
+  // PCs enlazadas es del encargado: se abre con el PIN y luego se elige la sección
   await P.js(`location.hash = '#/settings'`)
+  await P.waitFor(`document.body.innerText.includes('Abrir con PIN')`, 'opciones del encargado')
+  await P.clickText('Abrir con PIN')
+  await typePin(P, '1234')
+  await P.waitFor(`document.body.innerText.includes('se cierra en')`, 'abierto')
+  await P.clickText('PCs enlazadas', 'nav button')
   await P.waitFor(`document.body.innerText.includes('Enlazar otra PC')`, 'tarjeta PCs enlazadas')
   await P.clickText('Enlazar otra PC')
-  await typePin(P, '1234')
   await P.waitFor(`!!document.querySelector('[aria-label^="Código "]')`, 'código de enlace')
   const code = await P.js(
     `document.querySelector('[aria-label^="Código "]').textContent.replace(/\\D/g, '')`
@@ -252,12 +257,17 @@ try {
     recoveryCode: 'CHENT-AAAAA-BBBBB-CCCCC'
   })
   check(setup.status === 201, 'respaldos activados en la principal')
+  // En la secundaria, Respaldos también es del encargado
   await S.js(`location.hash = '#/settings'`)
+  await S.waitFor(`document.body.innerText.includes('Abrir con PIN')`, 'opciones del encargado')
+  await S.clickText('Abrir con PIN')
+  await typePin(S, '1234')
+  await S.waitFor(`document.body.innerText.includes('se cierra en')`, 'abierto')
+  await S.clickText('Respaldos', 'nav button')
   await S.waitFor(
     `document.body.innerText.includes('Esta PC guarda una copia cada día')`,
     'tarjeta de respaldos en la secundaria'
   )
-  await S.js(`document.getElementById('respaldos').scrollIntoView()`)
   await S.clickText('Copiar ahora')
   await S.waitFor(
     `document.body.innerText.includes('Copia guardada en esta PC')`,

@@ -25,9 +25,12 @@ export function codeOf(
   return itemCode(note, item, note.items.length)
 }
 
-/** El aparato ya no está en el taller (entregado, devuelto sin arreglo o cancelado). */
+/**
+ * El aparato ya no está pendiente: entregado, devuelto sin arreglo, cancelado
+ * o se quedó en el taller porque no lo recogieron.
+ */
 export function isItemClosed(item: Pick<NoteItem, 'status' | 'deliveredAt'>): boolean {
-  if (item.status === 'delivered' || item.status === 'cancelled') return true
+  if (['delivered', 'cancelled', 'abandoned'].includes(item.status)) return true
   return item.status === 'unrepairable' && !!item.deliveredAt
 }
 

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   BellRing,
+  HandCoins,
   MessageCircle,
   MoreHorizontal,
   PackageCheck,
@@ -22,10 +23,13 @@ import { ContactPhone } from '@/components/notes/ContactPhone'
 import { ItemCard, type ItemAction, type ItemEdit } from '@/components/notes/ItemCard'
 import {
   DeliverDialog,
+  DepositDialog,
+  KeepDialog,
   LabelsDialog,
   ReadyDialog,
   WarrantyDialog,
   type DeliverInput,
+  type KeepInput,
   type ReadyInput
 } from '@/components/notes/NoteDialogs'
 import { MessagesHistory } from '@/components/notes/MessagesHistory'
@@ -33,8 +37,8 @@ import { useConfirm } from '@/hooks/use-confirm'
 import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
 import { useLiveRefresh } from '@/lib/system'
-import { formatDate, formatDateTime } from '@/lib/format'
-import { codeOf, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
+import { formatDate, formatDateTime, formatMoney } from '@/lib/format'
+import { codeOf, daysSince, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
 import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
 import type { AppSettings, NoteItem, ServiceNote, Technician } from '@/types'
 import { MENU_ITEM } from '@/components/common/menu'
@@ -45,6 +49,8 @@ type Dialog =
   | { kind: 'deliver'; preselect: string[] }
   | { kind: 'warranty'; item: NoteItem }
   | { kind: 'labels'; itemIds: string[] | null }
+  | { kind: 'keep'; item: NoteItem }
+  | { kind: 'deposit' }
   | null
 
 const money = (v: string): number | null => (v.trim() === '' ? null : Number(v))
@@ -57,6 +63,7 @@ export default function NoteDetail(): ReactElement {
   const [error, setError] = useState('')
   const [technicians, setTechnicians] = useState<Technician[]>([])
   const [warrantyDays, setWarrantyDays] = useState(30)
+  const [reminderDays, setReminderDays] = useState(7)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [busy, setBusy] = useState(false)
   // Mientras se edita un aparato no se recarga encima de lo que se escribe
@@ -82,7 +89,10 @@ export default function NoteDetail(): ReactElement {
       .then(setTechnicians)
       .catch(() => undefined)
     api<AppSettings>('/settings')
-      .then((s) => setWarrantyDays(s.warrantyDays))
+      .then((s) => {
+        setWarrantyDays(s.warrantyDays)
+        setReminderDays(s.reminderDays ?? 7)
+      })
       .catch(() => undefined)
   }, [])
 
@@ -136,6 +146,16 @@ export default function NoteDetail(): ReactElement {
   const open = current.items.filter((i) => !isItemClosed(i))
   // "Entregar todo": varios aparatos y todos ya esperan al cliente
   const allWaiting = open.length > 1 && open.every(isItemWaitingPickup)
+  // Recordatorio: ya se le avisó y lleva días sin venir (nunca se manda solo)
+  const notified = waiting.filter((i) => i.notifiedAt || i.remindedAt)
+  const lastNotice = notified
+    .map((i) => i.remindedAt ?? i.readyAt ?? i.notifiedAt)
+    .filter((d): d is string => !!d)
+    .sort()
+    .at(-1)
+  const remindDue = hasPhone && !!lastNotice && daysSince(lastNotice) >= reminderDays
+  const canRemind = hasPhone && notified.length > 0 && toNotify.length === 0
+  const deposit = current.deposit != null ? Number(current.deposit) : 0
 
   /* ---------------- acciones ---------------- */
 
@@ -158,6 +178,9 @@ export default function NoteDetail(): ReactElement {
       case 'warranty':
         setDialog({ kind: 'warranty', item })
         return
+      case 'keep':
+        setDialog({ kind: 'keep', item })
+        return
       case 'unrepairable':
       case 'cancel':
       case 'back-to-shop': {
@@ -177,7 +200,10 @@ export default function NoteDetail(): ReactElement {
           },
           pending: {
             title: `¿Regresar ${code} al taller?`,
-            description: 'Vuelve a "En taller" para seguir trabajando en él.',
+            description:
+              item.status === 'abandoned'
+                ? 'Vuelve a "En taller" (por ejemplo, si el cliente sí vino). Si se pasó a Mis productos, quítalo de ahí.'
+                : 'Vuelve a "En taller" para seguir trabajando en él.',
             confirmLabel: 'Regresar al taller'
           }
         }[status]
@@ -261,25 +287,33 @@ export default function NoteDetail(): ReactElement {
   async function deliver(input: DeliverInput): Promise<void> {
     const res = await run(
       () =>
-        api<{ delivered: { code: string }[] }>(`/service-notes/${current.id}/deliver`, {
-          method: 'POST',
-          body: JSON.stringify({
-            itemIds: input.itemIds,
-            warrantyDays: input.warrantyDays.trim() === '' ? undefined : Number(input.warrantyDays),
-            finalCost: money(input.finalCost),
-            sendWhatsApp: input.sendWhatsApp
-          })
-        }),
+        api<{ delivered: { code: string }[]; depositApplied?: number }>(
+          `/service-notes/${current.id}/deliver`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              itemIds: input.itemIds,
+              warrantyDays:
+                input.warrantyDays.trim() === '' ? undefined : Number(input.warrantyDays),
+              finalCosts: Object.fromEntries(
+                Object.entries(input.finalCosts).map(([id, v]) => [id, money(v)])
+              ),
+              sendWhatsApp: input.sendWhatsApp
+            })
+          }
+        ),
       'No se pudo entregar'
     )
     if (!res) return
     setDialog(null)
     load()
+    const notes = [
+      res.depositApplied ? `Se descontó el anticipo de ${formatMoney(res.depositApplied)}.` : '',
+      input.sendWhatsApp ? 'Aviso en camino por WhatsApp; el resultado aparece abajo.' : ''
+    ].filter(Boolean)
     toast({
       title: `Entregado: ${res.delivered.map((d) => d.code).join(', ')}`,
-      description: input.sendWhatsApp
-        ? 'Aviso en camino por WhatsApp; el resultado aparece abajo, en Mensajes.'
-        : undefined
+      description: notes.join(' ') || undefined
     })
   }
 
@@ -320,6 +354,68 @@ export default function NoteDetail(): ReactElement {
         description: res.error ?? undefined,
         variant: 'destructive'
       })
+  }
+
+  async function remind(): Promise<void> {
+    const res = await run(
+      () =>
+        api<{ queued: boolean; note: ServiceNote }>(`/service-notes/${current.id}/remind`, {
+          method: 'POST',
+          body: JSON.stringify({})
+        }),
+      'No se pudo mandar el recordatorio'
+    )
+    if (!res) return
+    setNote(res.note)
+    toast({
+      title: 'Recordatorio en camino por WhatsApp',
+      description: 'El resultado aparece abajo, en Mensajes.'
+    })
+  }
+
+  async function keep(item: NoteItem, input: KeepInput): Promise<void> {
+    const res = await run(
+      () =>
+        api<{ productId: string | null; note: ServiceNote }>(
+          `/service-notes/${current.id}/items/${item.id}/keep`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              reason: input.reason ?? undefined,
+              toProducts: input.toProducts
+            })
+          }
+        ),
+      'No se pudo guardar'
+    )
+    if (!res) return
+    setNote(res.note)
+    setDialog(null)
+    toast({
+      title: `${codeOf(res.note, item)} se quedó en el taller`,
+      description: res.productId ? 'Está en Mis productos, en "A partes".' : undefined,
+      action: res.productId
+        ? {
+            label: 'Ver en Mis productos',
+            onClick: () => navigate('/products', { state: { tab: 'scrapped' } })
+          }
+        : undefined
+    })
+  }
+
+  async function saveDeposit(amount: number | null): Promise<void> {
+    const updated = await run(
+      () =>
+        api<ServiceNote>(`/service-notes/${current.id}/deposit`, {
+          method: 'PUT',
+          body: JSON.stringify({ deposit: amount })
+        }),
+      'No se guardó el anticipo'
+    )
+    if (!updated) return
+    setNote(updated)
+    setDialog(null)
+    toast({ title: amount ? `Anticipo: ${formatMoney(amount)}` : 'Se quitó el anticipo' })
   }
 
   async function createWarranty(item: NoteItem, defect: string, notes: string): Promise<void> {
@@ -391,12 +487,25 @@ export default function NoteDetail(): ReactElement {
               {current.receivedBy ? ` por ${current.receivedBy.name}` : ''}
               {multi ? ` · ${current.items.length} aparatos` : ''}
             </p>
+            {deposit > 0 && (
+              <p className="mt-1 flex items-center gap-2 text-lg font-semibold text-foreground">
+                <HandCoins className="size-5 text-muted-foreground" aria-hidden />
+                Anticipo: {formatMoney(deposit)}
+                <span className="text-base font-normal text-muted-foreground">
+                  {current.depositUsedAt
+                    ? `ya se descontó al entregar (${formatDate(current.depositUsedAt)})`
+                    : current.depositAt
+                      ? `dejó el ${formatDate(current.depositAt)}; se descuenta al entregar`
+                      : 'se descuenta al entregar'}
+                </span>
+              </p>
+            )}
             {current.originalNote && (
               <p className="mt-1 text-base">
                 Garantía de{' '}
                 <Link
                   to={`/notes/${current.originalNote.id}`}
-                  className="font-semibold text-primary hover:underline"
+                  className="font-semibold text-foreground underline underline-offset-4 hover:text-primary-hover"
                 >
                   {current.originalNote.ticketNumber}
                 </Link>
@@ -410,7 +519,7 @@ export default function NoteDetail(): ReactElement {
                     {i > 0 && ', '}
                     <Link
                       to={`/notes/${w.id}`}
-                      className="font-semibold text-primary hover:underline"
+                      className="font-semibold text-foreground underline underline-offset-4 hover:text-primary-hover"
                     >
                       {w.ticketNumber}
                     </Link>{' '}
@@ -442,6 +551,11 @@ export default function NoteDetail(): ReactElement {
                   : 'Avisar que está listo'}
               </Button>
             )}
+            {canRemind && remindDue && (
+              <Button variant="outline" size="lg" disabled={busy} onClick={() => void remind()}>
+                <BellRing aria-hidden /> Mandar recordatorio
+              </Button>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="lg" disabled={busy}>
@@ -459,6 +573,20 @@ export default function NoteDetail(): ReactElement {
                 {hasPhone && anyOpen && (
                   <DropdownMenuItem className={MENU_ITEM} onSelect={() => void resendReceived()}>
                     <MessageCircle aria-hidden /> Reenviar aviso de recibido
+                  </DropdownMenuItem>
+                )}
+                {canRemind && !remindDue && (
+                  <DropdownMenuItem className={MENU_ITEM} onSelect={() => void remind()}>
+                    <BellRing aria-hidden /> Mandar recordatorio para que pase
+                  </DropdownMenuItem>
+                )}
+                {anyOpen && !current.depositUsedAt && (
+                  <DropdownMenuItem
+                    className={MENU_ITEM}
+                    onSelect={() => setDialog({ kind: 'deposit' })}
+                  >
+                    <HandCoins aria-hidden />
+                    {deposit > 0 ? 'Cambiar el anticipo' : 'Dejó anticipo…'}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
@@ -481,6 +609,7 @@ export default function NoteDetail(): ReactElement {
           key={item.id}
           item={item}
           code={codeOf(current, item)}
+          receivedAt={current.date}
           multi={multi}
           technicians={technicians}
           busy={busy}
@@ -522,6 +651,17 @@ export default function NoteDetail(): ReactElement {
           onCancel={() => setDialog(null)}
           onConfirm={(defect, notes) => createWarranty(dialog.item, defect, notes)}
         />
+      )}
+      {dialog?.kind === 'keep' && (
+        <KeepDialog
+          note={current}
+          item={dialog.item}
+          onCancel={() => setDialog(null)}
+          onConfirm={(input) => keep(dialog.item, input)}
+        />
+      )}
+      {dialog?.kind === 'deposit' && (
+        <DepositDialog note={current} onCancel={() => setDialog(null)} onConfirm={saveDeposit} />
       )}
       {dialog?.kind === 'labels' && (
         <LabelsDialog note={current} itemIds={dialog.itemIds} onClose={() => setDialog(null)} />

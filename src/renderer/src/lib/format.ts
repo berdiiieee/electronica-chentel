@@ -46,3 +46,28 @@ export function normalizeText(value: string): string {
     .toLowerCase()
     .trim()
 }
+
+/** Une una lista en español: ["a","b","c"] → "a, b y c" */
+export function joinEs(items: string[]): string {
+  if (items.length <= 1) return items.join('')
+  return `${items.slice(0, -1).join(', ')} y ${items[items.length - 1]}`
+}
+
+/** "Cargador,, control , Cargador" → ["Cargador", "control"]: sin vacíos ni repetidos. */
+export function splitList(text: string | null | undefined): string[] {
+  const seen = new Set<string>()
+  return (text ?? '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => {
+      const key = normalizeText(p)
+      if (!key || seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+}
+
+/** La misma lista, bien escrita: "Cargador, control" (sin coma al final). */
+export function cleanList(text: string | null | undefined): string {
+  return splitList(text).join(', ')
+}

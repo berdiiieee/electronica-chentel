@@ -4,6 +4,8 @@ Diciembre 2026. Revisé el programa con los datos del programa anterior ya traí
 
 Este documento no lleva datos de clientes: el repositorio es público.
 
+> **Actualizado el 23 de diciembre de 2026:** la lista de pendientes sigue en [auditoria-ux.md](auditoria-ux.md), que revisa todo el programa con heurísticas y leyes de UX. Los puntos de aquí que siguen pendientes están incluidos allá.
+
 ## Lo que ya quedó en esta ronda
 
 - **Teléfono en cada nota:** al elegir un cliente salen sus números para escoger uno, o "Otro número". El WhatsApp de esa nota va al número elegido.

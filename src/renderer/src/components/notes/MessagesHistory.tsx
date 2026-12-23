@@ -68,7 +68,7 @@ export function MessagesHistory({
                   </span>
                   <button
                     type="button"
-                    className="cursor-pointer font-semibold text-primary hover:underline"
+                    className="cursor-pointer font-semibold text-foreground underline underline-offset-4 hover:text-primary-hover"
                     onClick={() => setOpen(expanded ? null : m.id)}
                   >
                     {expanded ? 'Ocultar mensaje' : 'Ver mensaje'}

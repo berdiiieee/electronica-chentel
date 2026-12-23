@@ -140,9 +140,15 @@ export async function recoverWithCode(
   return grant(deviceKey)
 }
 
-/** Las rutas de sistema piden el PIN; la pantalla lo pide y reintenta. */
+/** Las rutas del encargado piden el PIN; la pantalla lo pide y reintenta. */
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
-  if (adminRemainingMs(deviceKeyOf(req)) > 0) return next()
+  const key = deviceKeyOf(req)
+  if (adminRemainingMs(key) > 0) {
+    // Mientras el encargado sigue trabajando, el permiso se alarga: se acaba a los 5
+    // minutos de la última acción, no a media edición
+    grant(key)
+    return next()
+  }
   res.status(403).json({
     error: 'Esta acción necesita el PIN del encargado.',
     code: 'ADMIN_REQUIRED'

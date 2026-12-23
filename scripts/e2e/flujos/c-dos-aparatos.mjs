@@ -125,11 +125,32 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   await waitFor(`!document.querySelector('${dialog}')`, 'se cerró el diálogo')
   await click('Entregar', cardB)
   await waitFor(`!!document.querySelector('${dialog}')`, 'diálogo de entregar')
+  // B se marcó listo sin costo: al entregar avisa que falta el precio
+  check(
+    await js(`document.querySelector('${dialog}').innerText.includes('Falta el precio de')`),
+    'avisa que falta el precio de B'
+  )
+  await click('Entregar', `${dialog} [data-slot="dialog-footer"]`)
+  await waitFor(
+    `document.querySelector('${dialog}')?.innerText.includes('¿Entregar sin precio?')`,
+    'pregunta antes de entregar sin precio'
+  )
+  check(true, 'al dar Entregar sin precio, pregunta "¿Entregar sin precio?"')
+  await shot('c8a-sin-precio')
+  await click('Ponerle precio', dialog)
+  await sleep(200)
+  const priceB = `#deliver-price-${note.items[1].id}`
+  check(
+    await js(`document.activeElement === document.querySelector('${priceB}')`),
+    '"Ponerle precio" lleva al campo del precio'
+  )
+  await type(priceB, '350')
   await click('Entregar', `${dialog} [data-slot="dialog-footer"]`)
   await waitFor(`!document.querySelector('${dialog}')`, 'se cerró el diálogo')
   await sleep(600)
   note = (await api('GET', `/service-notes/${noteId}`)).data
   check(note.status === 'delivered', 'con los dos entregados, la nota pasa a Entregados')
+  check(Number(note.items[1].finalCost) === 350, 'B se entregó con su precio ($350)')
   await shot('c8-detalle-entregado')
 
   await js(`location.hash = '#/notes'`)
@@ -173,11 +194,21 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
     'los dos aparatos vienen marcados'
   )
   await shot('c10-entregar-todo')
+  // Sin precio en los dos: se puede entregar así, después de confirmarlo
   await click('Entregar', `${dialog} [data-slot="dialog-footer"]`)
+  await waitFor(
+    `document.querySelector('${dialog}')?.innerText.includes('¿Entregar sin precio?')`,
+    'pregunta antes de entregar sin precio'
+  )
+  await click('Entregar sin precio', dialog)
   await waitFor(`!document.querySelector('${dialog}')`, 'se cerró el diálogo')
   await sleep(800)
   const done = (await api('GET', `/service-notes/${other.id}`)).data
   check(done.status === 'delivered', 'con "Entregar todo" la nota pasa a Entregados')
+  check(
+    done.items.every((it) => it.finalCost === null),
+    '"Entregar sin precio" los deja sin precio'
+  )
   const msg = done.whatsappMessages.at(-1)?.message ?? ''
   check(
     msg.includes('Se entregaron tus 2 equipos.'),

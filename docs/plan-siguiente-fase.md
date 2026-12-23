@@ -21,6 +21,7 @@
 ## 2. Estado al cierre de A1
 
 ### Arquitectura
+
 ```
 Electron main (src/main)
   ├─ ServerManager → utilityProcess.fork(out/main/server.js)   [server-process.ts]
@@ -30,6 +31,7 @@ Electron main (src/main)
   └─ ventana (sandbox, contextIsolation, CSP connect-src 'self')
 renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto)  [preload]
 ```
+
 - **Rutas** ([src/main/paths.ts](../src/main/paths.ts)):
   - Datos: `CHENTEL_DATA_DIR` si existe. Si no, en desarrollo `.dev-data/` y en la app instalada `userData/data/`.
   - Logs: `userData/logs/` en la instalada; en desarrollo, `<datos>/logs/`.
@@ -50,25 +52,28 @@ renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto) 
   - `useConfirm()` se usa para todas las confirmaciones.
 
 ### Comandos
-| Comando | Uso |
-|---|---|
-| `npm run dev` | App en desarrollo (datos en `.dev-data/`) |
-| `npm test` | vitest (97 pruebas en `server/test/`; nunca tocan `.dev-data`, ver trampa 11) |
-| `npm run typecheck` | tipos de main y renderer |
-| `npm run lint` | lint. Los errores que quedan en `components/ui/*` (shadcn) ya existían |
-| `npm run db:migrate` / `npm run db:seed` | migración nueva / datos de prueba (el seed solo corre sobre `.dev-data`) |
-| `npm run e2e -- scripts/e2e/flujos/a1-papelera.mjs` | prueba de punta a punta con la app real (ventana invisible). Igual con `c-dos-aparatos`, `c-lista-clientes` y `c-productos-partes`. Con `E2E_DB=<ruta>` copian otra base en lugar de `.dev-data` (trampa 14) |
-| `npx electron-vite build && node scripts/e2e/dos-pcs.mjs` | principal + secundaria a la vez en la Mac |
-| `d=$(mktemp -d) && MODE=setup DATA_DIR=$d node scripts/e2e/driver.mjs scripts/e2e/flujos/a2-asistente-principal.mjs` | asistente en una instalación nueva |
-| `npx electron-vite build && node scripts/e2e/respaldo-restaurar.mjs` | Revisión 3: activar respaldos, restaurar, y recuperar en una PC nueva con la etiqueta |
-| `CSC_IDENTITY_AUTO_DISCOVERY=false npm run build:unpack` | app empacada en `dist/` para probar |
+
+| Comando                                                                                                              | Uso                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run dev`                                                                                                        | App en desarrollo (datos en `.dev-data/`)                                                                                                                                                                    |
+| `npm test`                                                                                                           | vitest (97 pruebas en `server/test/`; nunca tocan `.dev-data`, ver trampa 11)                                                                                                                                |
+| `npm run typecheck`                                                                                                  | tipos de main y renderer                                                                                                                                                                                     |
+| `npm run lint`                                                                                                       | lint. Los errores que quedan en `components/ui/*` (shadcn) ya existían                                                                                                                                       |
+| `npm run db:migrate` / `npm run db:seed`                                                                             | migración nueva / datos de prueba (el seed solo corre sobre `.dev-data`)                                                                                                                                     |
+| `npm run e2e -- scripts/e2e/flujos/a1-papelera.mjs`                                                                  | prueba de punta a punta con la app real (ventana invisible). Igual con `c-dos-aparatos`, `c-lista-clientes` y `c-productos-partes`. Con `E2E_DB=<ruta>` copian otra base en lugar de `.dev-data` (trampa 14) |
+| `npx electron-vite build && node scripts/e2e/dos-pcs.mjs`                                                            | principal + secundaria a la vez en la Mac                                                                                                                                                                    |
+| `d=$(mktemp -d) && MODE=setup DATA_DIR=$d node scripts/e2e/driver.mjs scripts/e2e/flujos/a2-asistente-principal.mjs` | asistente en una instalación nueva                                                                                                                                                                           |
+| `npx electron-vite build && node scripts/e2e/respaldo-restaurar.mjs`                                                 | Revisión 3: activar respaldos, restaurar, y recuperar en una PC nueva con la etiqueta                                                                                                                        |
+| `CSC_IDENTITY_AUTO_DISCOVERY=false npm run build:unpack`                                                             | app empacada en `dist/` para probar                                                                                                                                                                          |
 
 **Driver e2e:** [scripts/e2e/driver.mjs](../scripts/e2e/driver.mjs). Las opciones están en el encabezado del archivo.
+
 - Flujos de ejemplo en `scripts/e2e/flujos/`.
 - El driver falla si la app no cierra sola en 15 s.
 - Para dos instancias a la vez usa `USER_DATA`, `DATA_DIR` y `CDP_PORT` distintos.
 
 ### Trampas ya encontradas (no repetir)
+
 1. **Nunca abras la base viva con `node:sqlite` mientras Prisma está conectado en el mismo proceso.** Son dos copias de SQLite que no respetan los candados entre sí: da "disk I/O error" y puede corromper la base. Para respaldos usa Prisma: `$executeRawUnsafe("VACUUM INTO '<ruta>'")`. Usa `node:sqlite` solo sobre otro archivo, como la copia, para verificarla.
 2. **Baileys es solo ESM:** importa `makeWASocket` con nombre, no por default.
 3. **electron-builder:** si `files` tiene un patrón positivo, hay que poner `'**/*'` explícito. El cliente `.prisma` se copia con `from/to`. Los WASM de Prisma se excluyen, porque se usa el motor nativo.
@@ -88,6 +93,7 @@ renderer (src/renderer) → window.chentel.request(method, path, bodyJSONtexto) 
 ## 2.1 Estado de A2 (implementada, falta Revisión 2)
 
 Lo de la sección 4 está hecho, con estas diferencias:
+
 - **Código de recuperación de prueba:** `CHENT-AAAAA-BBBBB-CCCCC` (el `PRUEB-…` del plan tenía una U, que no existe en Crockford). PIN de prueba `1234`. `npm run db:seed` también crea `.dev-data/config.json` como principal "Taller".
 - **Archivos nuevos (main):** `config.ts` (config.json atómico + secretos con `safeStorage` en `secretos.bin`), `tls.ts` (certificado EC de 20 años, llave cifrada en `tls/key.bin`), `app-controller.ts` (decide principal/secundaria/asistente), `targets/{local,remote,sse,types}.ts` (la interfaz `ApiTarget`), `discovery.ts` (UDP), `pairing.ts`, `recovery-label.ts` (etiqueta DYMO y PDF).
 - **Archivos nuevos (servidor):** `lan.ts` (HTTPS + UDP; recibe el certificado por `postMessage` de main, no por variables de entorno), `lib/changes.ts` + extensión de Prisma en `lib/prisma.ts`, `lib/secret-hash.ts` (scrypt y código Crockford), `services/{admin,pairing,events,lan-info,device-name}.ts`, controladores `setup`, `admin`, `devices`. `createApp({ auth, scope: 'local' | 'lan' })`: `/setup/*` solo existe en local y `/pair` solo en la red.
@@ -103,6 +109,7 @@ Lo de la sección 4 está hecho, con estas diferencias:
 ## 2.2 Estado de B (implementada, falta Revisión 3)
 
 Lo de la sección 6 está hecho, con estas diferencias y detalles:
+
 - **Formato** en [server/src/lib/backup-format.ts](../server/src/lib/backup-format.ts) (lo usan el servidor y main). `"CHBK"` + versión + encabezado JSON (es el AAD de GCM: si alguien lo cambia, no abre) + IV + tag + datos.
 - **Llave guardada en la PC:** el servidor manda `backup-key-new` a main y main la guarda en `secretos.bin` (`backupKey`); al arrancar main se la pasa (`backup-key`). Si se pierde (perfil de Windows nuevo), la tarjeta pide la contraseña o la etiqueta (`POST /backup/unlock`).
 - **Retención:** además de 14/8/12, se queda **todo lo de las últimas 48 h**. Dos respaldos en el mismo segundo no se pisan (sufijo `-2`).
@@ -123,6 +130,7 @@ Lo de la sección 6 está hecho, con estas diferencias y detalles:
 Rama `rediseno/fase-c`. Commits: `6d20466` plan · `ecac55f` C1 (varios aparatos en la base y el servidor) · `8b5999d` C2 (pantallas de notas y etiqueta DYMO) · `6f342aa` C3 (Clientes) · `0b66a6c` C4 (Productos y Partes) · `6541de2` prueba de "versiones distintas" · `2c08323` plan · `6bac680` sin agregar aparatos a una nota hecha + WhatsApp de listo por aparato · `dcf44cc` "Entregar todo" + WhatsApp de entregado por aparato · `150cf1e` entregar no vuelve a pedir el costo.
 
 Lo de la sección 7 está hecho, con estas diferencias y detalles:
+
 - **Base:** tabla `note_items` (migración `20261222230000_note_items`, copia cada nota vieja como aparato `A`, con su garantía y su cadena de garantías). El estado de la nota se calcula en `server/src/lib/note-status.ts` (`summarizeNoteStatus`). Se quitó el campo `notes` de la nota: las notas van por aparato.
 - **"No tiene arreglo"** cuenta como "esperando que lo recojan" (la nota sale en "Listos para entregar") hasta que se devuelve; al devolverlo no lleva garantía.
 - **Búsqueda:** `1012-B` o `1012b` encuentran la nota; si el texto parece código de aparato no se busca por teléfono (si no, "1010-b" encontraba un teléfono con 1010).
@@ -142,13 +150,15 @@ Lo de la sección 7 está hecho, con estas diferencias y detalles:
 **Pruebas:** `npm test` (97: además de las de B, varios aparatos, estado calculado, migración de datos viejos, búsqueda `1012-B`, Cargar más, productos y partes con errores en español). e2e nuevas: `c-dos-aparatos.mjs`, `c-lista-clientes.mjs`, `c-productos-partes.mjs`; `dos-pcs.mjs` ahora prueba "versiones distintas". Las viejas siguen pasando (`a1-papelera`, `dos-pcs`, `respaldo-restaurar`, `a2-asistente-principal`).
 
 **Pendiente con el usuario (Revisión 4):**
+
 - Imprimir en la **DYMO real** (Revisión 2 también lo esperaba) y elegirla en Configuración → Impresora de etiquetas.
 - Una nota con 2 aparatos de punta a punta en la Mac (recibir, etiquetas, listo, entregar uno y luego el otro).
 
 ## 2.4 Estado de D (D1–D3 hechas en la Mac y en GitHub Actions; falta D4 en Windows real)
 
 Rama `windows/fase-d` (sale de `main` ya juntado). Lo de la sección 8.4 está hecho, con estas diferencias y detalles:
-- **D1 — Instalador:** `.github/workflows/windows.yml` (windows-latest, Node 24, acciones v7). Corre con una rama `windows/*`, a mano, o con una etiqueta `v*`. `npm ci` → `npm test` (pasan en Windows) → `build:win` → revisa que vaya el motor de Prisma de Windows (no el de Mac) y `app-update.yml` → sube `chentel-<versión>-setup.exe` como *artifact* (14 días). `nsis.perMachine: true`. Cada sistema empaca solo su motor de Prisma (`win.files` / `mac.files` en `electron-builder.yml`). Primera corrida: [#51193511806](https://github.com/berdiiieee/electronica-chentel/actions/runs/51193511806), 107 MB.
+
+- **D1 — Instalador:** `.github/workflows/windows.yml` (windows-latest, Node 24, acciones v7). Corre con una rama `windows/*`, a mano, o con una etiqueta `v*`. `npm ci` → `npm test` (pasan en Windows) → `build:win` → revisa que vaya el motor de Prisma de Windows (no el de Mac) y `app-update.yml` → sube `chentel-<versión>-setup.exe` como _artifact_ (14 días). `nsis.perMachine: true`. Cada sistema empaca solo su motor de Prisma (`win.files` / `mac.files` en `electron-builder.yml`). Primera corrida: [#51193511806](https://github.com/berdiiieee/electronica-chentel/actions/runs/51193511806), 107 MB.
 - **D2 — Actualizaciones:** `electron-updater` en `src/main/updater.ts` (solo en la app instalada en Windows; en desarrollo y Mac queda "off"). Revisa al minuto de abrir y cada 4 h, baja sola, aviso verde arriba (`components/update/UpdateBanner.tsx`) + "Reiniciar y actualizar" con confirmación (`InstallUpdateButton.tsx`); se instala sola al cerrar. Antes de instalar, `controller.stopForUpdate()` detiene el servidor en orden; si el instalador no arranca, el servidor se levanta de nuevo. Configuración → **"Versión del programa"** (`settings/UpdateCard.tsx`) con "Buscar versión nueva". Publicar: `publish` de GitHub con `releaseType: draft`; con una etiqueta `v*` el workflow revisa que coincida con `package.json` y sube un Release **en borrador**. Guía: [docs/publicar-version.md](publicar-version.md).
 - **Dos PCs y versiones:** `server/src/lib/app-version.ts` (`versionGap`) decide quién va atrás; el estado `mismatch` trae `gap`. Si la secundaria va atrás: "Actualizar esta PC" (`UpdateThisPc.tsx`); si va adelante: "Actualiza la PC Taller".
 - **Migraciones solo hacia adelante:** `runMigrations` lanza `NewerDatabaseError` si la base tiene migraciones que el programa no conoce (no toca nada, ni la copia previa) → pantalla "Hay que actualizar el programa en esta PC". **Restaurar** un respaldo de una versión más nueva también se rechaza antes de cambiar nada (`assertNotNewer` en `restore.ts`).
@@ -159,6 +169,7 @@ Rama `windows/fase-d` (sale de `main` ya juntado). Lo de la sección 8.4 está h
 **Pruebas:** `npm test` (110: además, versiones entre PCs, base y respaldo de versión más nueva, perfil de red, programa anterior). e2e nuevas: `d-actualizacion.mjs`, `d-red-publica.mjs`, `d-base-nueva.mjs`, `d-importar-anterior.mjs` (comandos en su encabezado); `dos-pcs.mjs` ahora prueba los dos sentidos de "versiones distintas". Todas las anteriores siguen pasando (con `E2E_DB`, trampa 14).
 
 **Después de instalar D1 en Windows** (sesión 2, a pedido del usuario):
+
 - **DYMO salió en blanco** con "Imprimir prueba" (D1 usaba `pageSize` horizontal 88.9 × 28.6 mm). Ahora hay **tres formas de imprimir** (`src/main/label-print.ts`, se guarda en `config.json` → `labelPrintMode`), y se eligen en Configuración → Impresora de etiquetas → "Forma de imprimir": **Forma 1** (por defecto) `landscape: true` con la página vertical 28.6 × 88.9 mm, como la define el controlador de DYMO para la 30252; **Forma 2** `landscape: true` con el tamaño que tenga el controlador; **Forma 3** la de D1. La usan las etiquetas de equipo y la de recuperación. Falta probarla con la DYMO real (D4).
 - **Traer datos del programa anterior** (cambia la decisión de "empezar de cero", sección 3): el programa viejo era una base de Access (`Servicio.accdb`, tablas `Cliente` y `Servicio`; también `Fotos` y `Usuario`, que **no** se leen). Se lee con `mdb-reader` (JS puro, versión fija 3.2.2; es ESM y se carga con `import()` como Baileys).
   - `server/src/lib/legacy-format.ts`: convierte, sin tocar la base. Fechas largas en español ("lunes, 18 de noviembre de 2024") y cortas con "p. m."; costo "0" = sin costo; clientes con el mismo teléfono (últimos 10 dígitos) se juntan con el nombre del que tiene la nota más reciente; los apellidos "NA"/"X" se quitan. Estado: con fecha de entrega → entregada; si no, "Avisado = SI" → lista; si no, pendiente. Notas "NO" → vacío.
@@ -170,6 +181,7 @@ Rama `windows/fase-d` (sale de `main` ya juntado). Lo de la sección 8.4 está h
 ## 2.5 Sesión 3: con el programa instalado en Windows y los datos reales
 
 El usuario instaló `c1ba8ea` en Windows 11, trajo `Servicio.accdb` y la DYMO ya imprime con la **Forma 1**. Pidió lo siguiente, y ya está hecho en `windows/fase-d`:
+
 - **Varios teléfonos por cliente:** tabla `client_phones` (migración `20261223000000_client_phones`; un número es de un solo cliente, sea principal u otro). `server/src/services/client-phones.ts` (`phoneOwner`, `clientIdsByPhone`, `ensureClientPhone`). Rutas `POST /clients/:id/phones`, `DELETE /clients/:id/phones/:phoneId`, `POST /clients/:id/phones/:phoneId/main`; si en el PUT el principal nuevo es uno de los otros, se intercambian. Ficha: `components/clients/OtherPhones.tsx`.
 - **Teléfono de cada nota** (`service_notes.contact_phone` / `contact_country`): en "Nueva nota", al elegir cliente salen sus números como opciones + "Otro número" (`PhoneChooser` en `ClientPicker.tsx`; ayuda en `common/client-choice.ts`). Un número nuevo se agrega al cliente; uno de otro cliente da 409. **El WhatsApp de la nota va a ese número** (`contactOf` en `service-notes.ts`). Se cambia en el detalle con "Cambiar número" (`notes/ContactPhone.tsx`, `PUT /service-notes/:id/contact`). Las garantías copian el de la nota original.
 - **Mismo teléfono con otros nombres en el programa viejo:** el usuario eligió **dejarlos juntos**. `clients.other_names` (se busca por ellos; la ficha dice "También aparecía como…") y `service_notes.client_name` (el nombre con el que llegó esa nota, si es otro). Al **repetir** "Traer datos" se acomodan los nombres de lo ya traído (la tarjeta lo dice y deja traer aunque no haya notas nuevas). La migración además limpia marcas de relleno ("X", "NA", "-"…) **solo** en notas traídas.
@@ -189,6 +201,7 @@ El usuario instaló `c1ba8ea` en Windows 11, trajo `Servicio.accdb` y la DYMO ya
 ## 2.6 Sesión 4: etiqueta, tablas con scroll y pantallas parejas
 
 El usuario probó la v1.0.1: la etiqueta se cortaba de alto, la prueba no se veía igual que la de una nota, "Cargar más" no cargaba y las pantallas se veían distintas entre sí. Hecho en `windows/fase-d` (reemplaza lo de la etiqueta y los márgenes de 2.5):
+
 - **Etiqueta DYMO** (`src/main/label-print.ts`, `device-label.ts`): tamaños fijos en lugar del autoajuste; el script solo encoge el renglón que no cabe. La prueba, la vista previa y las notas usan el mismo dibujo. En `config.json`: `labelMargins` (4 lados), `labelDesign` (`columnas` de fábrica o `renglones`) y `labelScale` (70 a 130 %). Se ajusta en Configuración → "Etiquetas (DYMO)" (`LabelLayoutEditor.tsx`, antes `LabelMarginsEditor.tsx`). **Falta probarla en la DYMO real:** que el corte venga de la orilla de arriba es una deducción.
 - **Tablas con su propio scroll** (`common/TableScroll.tsx`, `lib/use-note-pages.ts`) en lugar de "Cargar más"; encabezado fijo y un `key` por pestaña o búsqueda.
   - En la 1.0.1, si "Cargar más" se tocaba unos 0.3 s después de un cambio en vivo, la lista regresaba (2 de 41 intentos con 1,712 notas inventadas). Fuera de ese cruce sí cargaba, así que no es seguro que sea lo que vio el usuario. En la nueva: 0 de 41.
@@ -196,6 +209,52 @@ El usuario probó la v1.0.1: la etiqueta se cortaba de alto, la prueba no se ve�
 - **Pantallas parejas:** `layout/page-layout.ts`, `common/StatusTabs.tsx`, `common/table-styles.ts`, `RadioCards.tsx`, `Stepper.tsx`; Productos y Partes ahora son tablas.
 
 **Pruebas:** `npm test` 122 (nueva: `label-settings.test.ts`). e2e con `E2E_DB`: `a1-papelera`, `c-lista-clientes`, `c-dos-aparatos`, `c-productos-partes`, `dos-pcs`, `respaldo-restaurar`, `d-actualizacion`, `d-base-nueva` y `d-red-publica`. No se repitieron `d-importar-anterior` ni el instalador de Windows.
+
+## 2.7 Después de la 1.0.2: avisos, tablas y auditoría de UX
+
+La 1.0.2 (`a87b1a3`) se publicó el 23 dic a pedido del usuario; esta vez salió un solo borrador. Todo lo de abajo salió en la **1.0.3** (23 dic):
+
+- **Avisos** (`hooks/use-toast.ts`): 3 como máximo; los de mismo título se juntan ("×3") con el dato más nuevo; se van solos (éxito 5–10 s, error 10–20 s, según el texto) y no se van con el ratón encima. `toastLiftRef` los sube arriba de la barra de "Guardar nota".
+- **Cancelar la impresión** ya no sale como error (`isPrintCancel` en `label-print.ts`: en Mac llega "Print job canceled", no "cancelled").
+- **Tablas que no caben** (`lib/use-container-rem.ts`): Notas quita "Recibió" y "Recibido" y luego junta Aparato y Falla; Mis productos quita "Comprado".
+- **Auditoría** con heurísticas y leyes de UX, casos de uso por trámite, pendientes y preguntas: [auditoria-ux.md](auditoria-ux.md).
+- **Arreglos chicos de la auditoría:** "A cobrar" con el costo ya puesto, aviso de equipos que ya tiene el cliente (`ClientPicker` → `AlreadyInShop`), Ctrl+F, sugerencias que no se abren solas, "Para guardar falta" en gris, ficha con notas primero, × de 40 px, "Cambiar número" como botón.
+- **Colores** (`assets/main.css`, con las reglas en un comentario): botón principal negro (`primary`), rojo solo para la marca (`brand`), errores y borrar; azul solo para el foco (`ring`).
+- **"Usé…" con cantidad** (`pages/Partes.tsx`): diálogo con cantidad y "¿En qué equipo?" (ID opcional), descuenta de varias compras en orden (`lib/parts.ts` → `partsToUse`), aviso con "Deshacer" (los avisos aceptan `action`). Servidor: `POST /parts/consume` (todo o nada) y `POST /parts/uses/undo`; el `POST /parts/:id/use` viejo se queda (por si la otra PC no se ha actualizado) y también guarda el uso.
+- **Migración `20261224000000_part_uses_ready_at`:** tabla `part_uses` (cada uso con nombre y costo de la pieza, para que las cuentas no cambien si la parte se borra) y `note_items.ready_at` (se rellena con `notified_at`, o `updated_at` si sigue listo). `markItemReady` y "No tiene arreglo" la ponen; "Regresar al taller" la quita.
+- **Nota:** fecha de cada paso debajo de Recibido → Listo → Entregado y "Piezas usadas (de Partes)" en cada aparato.
+- **Estadísticas** (`pages/Stats.tsx`, `components/stats/`): las cuentas en `server/src/lib/stats.ts` (función pura, con pruebas) y la consulta en `services/stats.ts`; `GET /api/stats?from&to` **pide el PIN** (`requireAdmin`; ver pregunta 5 de la auditoría: es una excepción a "el PIN solo protege lo de sistema"). La gráfica sigue las reglas de visualización (paleta validada, leyenda, tooltip y "Ver como tabla").
+- **Trampa:** para probar Estadísticas en e2e hay que desbloquear antes (`api('POST', '/admin/unlock', { pin: '1234' })`) o el flujo se queda en el teclado del PIN.
+
+**Pruebas:** `npm test` 132 (nueva: `stats.test.ts`, con las cuentas, "Usé…" en varias compras, "Deshacer", el ID con letra y el PIN). e2e: `c-productos-partes` (cambió a "Usé…" + "Deshacer"), `c-lista-clientes`, `c-dos-aparatos` y `a1-papelera`. Las capturas de Estadísticas se hicieron con una base inventada en el scratchpad, a 1920×1040 y 1366×768.
+
+**Segunda ronda (respuestas del usuario, mismo día, sin commit):**
+
+- **Migración `20261224010000_deposit_accessories_reminders`:** `service_notes.deposit`, `deposit_at` y `deposit_used_at`; `note_items.accessories`, `reminded_at`, `reminder_count` y `abandoned_at`. Estado nuevo de aparato **`abandoned`** ("Se quedó en el taller"): cuenta como cerrado; una nota donde todos están cancelados o se quedaron queda `cancelled` (la lista muestra "Se quedó en el taller" si son todos `abandoned`).
+- **Accesorios:** `items[].accessories` al crear y editar. Van en `{aparatos}` como "DEJÓ: …" y en el diálogo de entregar. (Los botones de `settings.accessoryOptions` se quitaron en la tercera ronda.)
+- **Anticipo:** `deposit` al crear y `PUT /service-notes/:id/deposit` (se rechaza si ya se usó). `deliverNote` lo descuenta una vez (`depositUsedAt`) y responde `depositApplied`. Variables `{anticipo}` y `{resta}`, que solo salen si hay anticipo sin usar. Estadísticas: lo cobrado suma el anticipo el día que se dejó y lo resta al entregar (`repairs.deposits`); lo que espera también lo resta.
+- **Sin arreglo se cobra la revisión:** al devolver, si no hay `finalCost`, se guarda `estimatedCost`. Con un solo aparato, el diálogo deja cambiarlo.
+- **Recordatorios (nunca automáticos):** `GET /service-notes/reminders`, `POST /:id/remind` (plantilla `templateReminder`, `{listo_desde}`) y `remind` y `remindDays` en `/counts`. Toca cuando está listo o sin arreglo y lleva `reminderDays` (7) desde `readyAt`, `notifiedAt` o el último recordatorio. **Solo notas de los últimos 90 días**: las del programa anterior van en "+90 días". Pantalla: `RemindersDialog`, campana en `Sidebar` (`lib/use-reminder-count.ts`, que revisa cada 15 min y con cambios en vivo) y aviso en Notas.
+- **"Se quedó en el taller":** `POST /:id/items/:itemId/keep` `{reason?, toProducts=true}` crea el producto `scrapped` (compra $0) con su parte `from_product`. "Regresar al taller" lo devuelve a pendiente (el producto se queda; el diálogo lo dice).
+- **Configuración por secciones** (`pages/Settings.tsx`): las públicas son Esta PC, Papelera y Versión. Las demás solo aparecen con el PIN; sin él, la sección muestra "Abrir con PIN". En el servidor, `PUT /settings`, `GET /settings/audit` y `POST`/`PUT /technicians` ahora usan `requireAdmin`. Cada tarjeta guarda solo sus datos (`use-settings-form.ts`, PUT parcial). El historial solo apunta lo que cambió ("Cambió: días para recordar").
+- **Permiso del encargado que se alarga:** `requireAdmin` vuelve a dar 5 min en cada acción. En la pantalla, `useAdminKeepAlive` llama a `POST /admin/check` (con `noPinPrompt`) al escribir o dar clic, como mucho una vez por minuto, en Configuración del encargado y en Estadísticas. `refresh()` vuelve a leer `/admin/status` al entrar a Configuración.
+- **404 "Ruta no encontrada"** → "Esta función todavía no está en la PC principal…" (`lib/api.ts`). Pasó en la PC del usuario porque su `npm run dev` era de antes de la ruta de Estadísticas.
+
+**Pruebas:** `npm test` 144 (nueva: `reception.test.ts`, 12). e2e nuevo: `c-anticipo-recordatorios` (accesorios, anticipo, entregar, recordatorio, "Se quedó en el taller", Configuración con y sin PIN). Se ajustaron a las secciones y al PIN: `a1-papelera`, `a2-asistente-principal`, `d-actualizacion`, `d-red-publica`, `d-importar-anterior` (no se corrió: falta la copia del `.accdb`), `dos-pcs` y `respaldo-restaurar`. Pasan todos los demás; `empacada` necesita la app empacada y no se corrió.
+
+**Tercera ronda (respuestas del usuario, mismo día):**
+
+- **Accesorios sin botones:** se quitaron `settings.accessoryOptions` y los botones de "Notas" (la pantalla ya no usa `/note-suggestions`; la ruta se queda). La tarjeta "Notas y equipos" ahora es **"Recordatorios"** (solo `reminderDays`).
+  - `GET /device-types/:name/suggestions` devuelve `accessories`: lo que más se ha escrito para ese aparato (últimas 500 notas) y lo del catálogo (`ACCESSORIES` en `catalog-data.ts`; `GENERAL_ACCESSORIES` para lo que no está). Lo escrito que no está en el catálogo sale cuando se repite 2 veces.
+  - Pantalla: `components/common/ListAutocomplete.tsx` (varias cosas separadas por coma; lo elegido no se repite; al salir acomoda las comas). El servidor también limpia la lista (`splitList`: sin vacíos ni repetidos).
+- **Precio al entregar:** `POST /service-notes/:id/deliver` acepta `finalCosts: { itemId: number | null }`.
+  - El diálogo pide el precio de cada uno: ya viene `finalCost`, o `estimatedCost` si no tuvo arreglo.
+  - Si falta en algo reparado que no es garantía (`rework`), lo marca y pregunta "¿Entregar sin precio?" antes de entregar.
+  - El historial dice el precio: "Entregó ID-1013 ($850.00)" o "(sin precio)".
+  - Estadísticas: las garantías ya no cuentan como "sin costo".
+- `useConfirm` no se usó: la pregunta va dentro del mismo diálogo (sin una ventana encima de otra).
+
+**Pruebas:** `npm test` 149 (5 nuevas en `reception.test.ts`). e2e: `c-anticipo-recordatorios` (campo con sugerencias de una TV, precio que se cambia al entregar, sección Recordatorios) y `c-dos-aparatos` ("Falta el precio", "Ponerle precio", "Entregar sin precio").
 
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
@@ -206,12 +265,13 @@ El usuario probó la v1.0.1: la etiqueta se cortaba de alto, la prueba no se ve�
   - Si la principal está apagada, la segunda **avisa y espera**.
 - **Respaldos cifrados** en otra carpeta o disco de la principal, **y además una copia diaria en la segunda PC**.
 - **Llave de los respaldos:** contraseña + **hoja de recuperación impresa**.
-- **El PIN de encargado solo protege lo de sistema:**
+- **El PIN de encargado protege lo de sistema:**
   - respaldos (configurar y restaurar);
   - enlazar y desenlazar PCs;
   - vincular y desvincular WhatsApp;
   - vaciar la Papelera;
   - cambiar el PIN.
+  - **Desde el 23 dic** también Estadísticas, y la Configuración que aplica en todas las PCs (taller, mensajes, técnicos, notas y equipos, historial y traer datos). El usuario dijo que "lo de admin solo lo debe ver el admin". Sin PIN ni se ven.
 - **Sin PIN:** borrar notas y clientes, y todo lo del uso diario. Cualquiera puede hacerlo porque va a la Papelera.
 - **Respuestas de la sección 5 (22 dic):** la principal es **"Taller"** y la secundaria **"Mostrador"**; PIN de **4 dígitos**; vaciar la Papelera borra **solo lo de más de 30 días**; la impresora es una **DYMO LabelWriter 450 Turbo con etiquetas 30252 de 1-1/8" × 3-1/2"** (no hay impresora carta); **no hay segunda computadora** por ahora: la prueba en red real queda para D.
 - **Respuestas de B (22 dic):** los respaldos van **solo en Documentos de la PC** (`Documentos\Respaldos Chentel`, se puede cambiar la carpeta), más la copia diaria en la otra PC; contraseña de respaldos de **mínimo 8 caracteres**.
@@ -221,12 +281,15 @@ El usuario probó la v1.0.1: la etiqueta se cortaba de alto, la prueba no se ve�
 ## 4. Fase A2: dos PCs y seguridad
 
 ### 4.1 Configuración de la PC: `config.json` y secretos (main)
+
 - `dataDir/config.json`, escrito por main: `{ mode: 'principal' | 'secundaria', deviceName, principal?: { host, port, fingerprint, certPem, name } }`.
 - **Secretos con `safeStorage`** (DPAPI en Windows, Llavero en Mac), guardados en `dataDir/secretos.bin`. Por ahora solo la llave de dispositivo de la secundaria; en B también la llave de datos de los respaldos. Si `safeStorage.isEncryptionAvailable()` es falso, muestra un error claro y no guardes nada en texto plano.
 - Nuevo `src/main/config.ts` con `readConfig`, `writeConfig` (atómico: temporal + rename), `readSecret` y `writeSecret`.
 
 ### 4.2 Pantalla de configuración inicial (`pages/Setup.tsx`)
+
 Aparece si `config.json` no tiene `mode`. Tres opciones grandes:
+
 1. **"Esta es la PC principal".** Pide, en pasos cortos:
    - nombre del taller;
    - nombre de esta PC (sugerir "Mostrador");
@@ -235,6 +298,7 @@ Aparece si `config.json` no tiene `mode`. Tres opciones grandes:
    - **hoja de recuperación:** se muestra el código, se imprime y se confirma tecleando los últimos 5 caracteres.
 
    La contraseña de respaldos y la carpeta se agregan en B como un paso más.
+
 2. **"Esta PC se conecta a la principal".** Busca en la red (4.5) o se escribe la IP, luego se pide el código de enlace de 6 dígitos.
 3. **"Recuperar desde un respaldo"**: se deja visible pero desactivada, con el texto "Disponible pronto". Se implementa en B.
 
@@ -247,6 +311,7 @@ Aparece si `config.json` no tiene `mode`. Tres opciones grandes:
 **Código de recuperación:** 20 caracteres base32 de Crockford (sin I/L/O/U), en 4 grupos de 5, unos 100 bits. Se genera en main con `crypto.randomBytes`. En B el mismo código abre los respaldos, así que hay que guardarlo una sola vez.
 
 ### 4.3 Red: la principal escucha en la red del local
+
 - **Se conserva el canal local de A1** (127.0.0.1, puerto aleatorio, llave por sesión) para la propia ventana de la principal.
 - **Se agrega un segundo servidor HTTPS en `0.0.0.0:47800`** (configurable con `CHENTEL_LAN_PORT`, útil en pruebas), solo en modo principal. Usa la misma app de Express con otro middleware de autenticación: llave de dispositivo.
 - **Certificado propio:**
@@ -267,6 +332,7 @@ Aparece si `config.json` no tiene `mode`. Tres opciones grandes:
   Separa el puente en una interfaz `ApiTarget` (`request`, `state`, `onState`, `events`) con dos implementaciones: `LocalServerTarget` (envuelve `ServerManager`) y `RemotePrincipalTarget`.
 
 ### 4.4 Enlazar una PC
+
 1. **En la principal:** Configuración → "PCs enlazadas" → "Enlazar otra PC" (pide PIN).
    - `POST /api/devices/pairing-code` → código de 6 dígitos, válido 10 minutos y de un solo uso, guardado en memoria como hash.
    - Después de 5 intentos fallidos se invalida.
@@ -278,6 +344,7 @@ Aparece si `config.json` no tiene `mode`. Tres opciones grandes:
 3. **Lista de PCs enlazadas:** nombre, último uso y botón "Desenlazar" (PIN), que pone `revokedAt`. Cada acción queda en `AuditLog`.
 
 ### 4.5 Encontrar a la principal (UDP)
+
 - La principal responde en UDP `47801`. Corre en el proceso del servidor con `dgram`.
 - **Pregunta:** `CHENTEL?v1`. **Respuesta (unicast):** `{ name, port, fingerprint }`.
 - La secundaria manda un broadcast a `255.255.255.255` y a la dirección de broadcast de cada interfaz (`os.networkInterfaces()`), y espera 2 s.
@@ -285,9 +352,10 @@ Aparece si `config.json` no tiene `mode`. Tres opciones grandes:
 - Siempre se puede escribir la IP a mano. En la misma Mac se prueba con `127.0.0.1`.
 
 ### 4.6 Cambios en vivo y aviso de conexión
+
 - **Servidor:**
   - `GET /api/events` (SSE).
-  - Una extensión de Prisma (`$extends`, `query.$allModels.$allOperations`) detecta escrituras (create, update, upsert, delete, *Many) y emite `{ entities: [...] }`, agrupado cada 300 ms.
+  - Una extensión de Prisma (`$extends`, `query.$allModels.$allOperations`) detecta escrituras (create, update, upsert, delete, \*Many) y emite `{ entities: [...] }`, agrupado cada 300 ms.
   - También manda el estado de WhatsApp, para dejar de consultarlo cada 5 s.
   - Un latido cada 20 s.
 - **Main** se suscribe (local o remoto) y reenvía al renderer por `chentel:changes` y `chentel:connection`.
@@ -300,6 +368,7 @@ Aparece si `config.json` no tiene `mode`. Tres opciones grandes:
   - Se reintenta cada 3 s, con búsqueda UDP cada 30 s.
 
 ### 4.7 PIN del encargado
+
 - **Guardado:** hash scrypt con sal, en `internal.adminPin`. Usa `crypto.scrypt` con N=2^15 y guarda los parámetros junto al hash.
 - **Desbloqueo:** `POST /api/admin/unlock { pin }` da un permiso de 5 minutos **por dispositivo** (local o id de Device), en memoria.
 - **Bloqueo:** 5 intentos fallidos → 5 minutos bloqueado. La respuesta incluye los intentos que quedan.
@@ -315,9 +384,11 @@ Aparece si `config.json` no tiene `mode`. Tres opciones grandes:
 - **PIN olvidado:** "¿Olvidaste el PIN?" → se escribe el código de recuperación (se compara con su hash) → se pone un PIN nuevo.
 
 ### 4.8 Historial
+
 - Tarjeta "Historial" en Configuración que usa `GET /api/settings/audit`, que ya existe. Columnas: fecha, PC, qué pasó y detalle. Muestra las últimas 200 acciones, con filtro por tipo. No pide PIN.
 
 ### 4.9 Endurecer Electron e instalador
+
 - `session.setPermissionRequestHandler` → negar todo.
 - Bloquear `will-attach-webview`.
 - `devTools: !app.isPackaged`.
@@ -328,12 +399,14 @@ Aparece si `config.json` no tiene `mode`. Tres opciones grandes:
   - `onlyLoadAppFromAsar: true`.
 
   Comprueba que `utilityProcess` y Prisma sigan funcionando empacados.
+
 - **NSIS** (`nsis.include: build/installer.nsh`):
   - En `customInstall`: `netsh advfirewall firewall add rule name="Electronica Chentel" dir=in action=allow program="$INSTDIR\chentel.exe" profile=private`.
   - En `customUnInstall`: borrar la regla.
   - Si la red de Windows está como "Pública", la regla no aplica. El asistente debe decirlo y explicar cómo cambiarla. Esto se prueba en Windows real en la fase D.
 
 ### 4.10 Pruebas
+
 - **vitest:**
   - llave de dispositivo: sin llave, revocada y válida;
   - enlace: código equivocado 5 veces, código vencido (temporizadores falsos), un solo uso, `proof` con otra huella → rechazo;
@@ -363,6 +436,7 @@ Aparece si `config.json` no tiene `mode`. Tres opciones grandes:
 ## 6. Después: fase B (respaldos cifrados)
 
 Resumen del plan aprobado:
+
 - **Formato `.chbk`:**
   1. Copia con Prisma `VACUUM INTO` (ver trampa 1) → gzip → AES-256-GCM con una llave de datos (DEK) aleatoria.
   2. El encabezado lleva la DEK cifrada dos veces: con la contraseña (scrypt) y con el código de recuperación.
@@ -384,6 +458,7 @@ Resumen del plan aprobado:
   5. Detener el servidor, reemplazar la base y arrancar de nuevo.
 
   También habilita la opción 3 del asistente ("Recuperar desde un respaldo").
+
 - **Pantalla:**
   - Tarjeta "Respaldos": último respaldo, verificado o no, carpeta, "Respaldar ahora", "Restaurar…", "Cambiar contraseña" e "Imprimir hoja".
   - Aviso en toda la app si el último respaldo tiene más de 26 h o si la carpeta no está disponible.
@@ -394,6 +469,7 @@ Resumen del plan aprobado:
 ### 7.0 Decisiones del usuario para C (no volver a preguntar)
 
 De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
+
 - Monitor de **21–24" a 1080p**. Estilo **neutro + rojo Chentel** (ya hecho en Nueva nota y Configuración: copiar de ahí).
 - **Lista de notas: pestañas + renglones** (no la tabla de 9 columnas).
 - **Detalle de nota: un botón grande de "siguiente paso"** + menú "Más" para lo demás (hoy son 6 botones iguales en fila).
@@ -419,6 +495,7 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
 ### 7.2 Varios aparatos por nota (hacer PRIMERO: cambia la base y todo lo demás depende de esto)
 
 **Modelo de datos** (migración nueva con `npx prisma migrate dev`, dentro de `server/`):
+
 - Tabla nueva `note_items` (`NoteItem`): `id`, `noteId`, `letter` (`A`, `B`, …; única por nota), `position`, `deviceType`, `brand`, `model`, `serialNumber`, `defect`, `notes`, `estimatedCost`, `finalCost`, `status`, `rework`, `workDone`, `repairedById`, `deliveredAt`, `createdAt`, `updatedAt`.
 - `ServiceNote` se queda con lo de la nota completa: folio, cliente, fecha, `receivedById`, notas generales, `notifiedAt`, `searchText`, borrado (`deletedAt`), garantía (`originalNoteId`).
 - `ServiceNote.status` **se queda como resumen calculado** (para filtrar e indexar la lista), y se recalcula en la misma transacción cada vez que cambia un aparato:
@@ -431,6 +508,7 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
 - La búsqueda (`searchText`) incluye los datos de todos los aparatos. Buscar `1012-B` o `1012b` debe encontrar la nota.
 
 **Servidor** (`controllers/service-notes.ts` ya usa zod):
+
 - `POST /service-notes` recibe `items: [...]` (1 a 10). Mantén por un tiempo la forma vieja de un solo aparato, o cambia todas las llamadas y pruebas de una vez (más limpio; lo prefiero).
 - Rutas por aparato: `PUT /service-notes/:id/items/:itemId` (estado, técnico que reparó, trabajo, costo), ~~`POST /service-notes/:id/items` (agregar un aparato que se olvidó)~~ (se quitó: ver 2.3) y quitar un aparato (solo si no se ha entregado).
 - `POST /service-notes/:id/deliver` recibe `itemIds` (por defecto, todos los que estén listos). La garantía se crea por aparato entregado.
@@ -439,6 +517,7 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
   - listo y entregado: nombran solo los aparatos de los que se avisa.
 
   Agrega una variable `{aparatos}` (la lista) y revisa `MessagesCard` y los valores por defecto en `services/settings.ts`. **Nunca mandes WhatsApp reales en pruebas.**
+
 - **Historial (auditoría):** registra por aparato ("Entregó ID-1012-A").
 
 **Restaurar respaldos viejos:** un `.chbk` de antes de C trae la base sin `note_items`. Al restaurar, el servidor arranca y corre las migraciones (`runMigrations` en `server/src/index.ts`), así que debería funcionar. **Pruébalo**: agrega una prueba que restaure una base con el esquema de B y revise que quedó con un aparato `A` por nota.
@@ -493,6 +572,7 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
   - además "No tiene arreglo".
 
   En el menú **"Más"**: editar, reimprimir etiqueta, garantía, cancelar, mandar a la Papelera. Todo con texto, nada escondido.
+
 - **Entregar varios:** si hay 2 o más listos, un diálogo con casillas (todos marcados) para entregar uno o varios a la vez. Un solo WhatsApp de entregado.
 - **Avisar:** un solo WhatsApp para los aparatos listos que no se han avisado.
 - ~~**"+ Agregar otro aparato"** en el detalle~~: se quitó por decisión del usuario (ver 2.3).
@@ -519,6 +599,7 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
   - el formulario de edición manda solo lo que cambió y respeta estado y cantidad reales;
   - los cambios de cantidad o estado van por acciones explícitas ("Vender", "Mandar a partes", "Regresar de partes");
   - una **prueba vitest** que edite la descripción de un producto vendido y revise que no cambian ni cantidad, ni estado, ni partes.
+
 - **Pantalla:** pestañas por estado (En proceso · En venta · Vendidos · A partes), renglones con descripción, costo total (compra + partes), precio de venta y ganancia, y acciones con botón visible. Hoy la tabla tiene 8+ columnas con scroll de lado y se edita con **doble clic** (`Products.tsx:501`): quitarlo.
 - "Vender": diálogo con precio, cantidad y fecha (usa `ProductSale`). Muestra la ganancia.
 - Revisa `services/products.service.ts` y `parts.service.ts` (mandar a partes / regresar) con pruebas.
@@ -548,9 +629,10 @@ Estado al 22 dic 2026 (sesión 3): lo de la sección 2.5 sale como **v1.0.1** (l
 Estado anterior (sesión 2): A1, A2, B y C están en `main` y en GitHub. D1, D2 y D3 están hechas en `windows/fase-d` (sección 2.4). Falta lo que solo puede hacer el usuario: las revisiones a mano (R4, R3, R2) y la prueba en Windows real (D4).
 
 **Orden de trabajo:**
+
 1. ~~Juntar ramas y subir~~ (hecho, 8.2) · ~~Preguntas de D~~ (hecho, sección 3) · ~~D1–D3~~ (hecho, 2.4).
 2. **Revisiones 4, 3 y 2 con el usuario** (8.1), en ese orden (lo eligió él). Lo de imprimir en la DYMO pasa a D4.
-3. **D4 en la PC con Windows 11** (8.4): instalar el *artifact* de Actions, todo lo de la lista, y la primera actualización real (publicar una versión de prueba, preguntando: el Release es público).
+3. **D4 en la PC con Windows 11** (8.4): instalar el _artifact_ de Actions, todo lo de la lista, y la primera actualización real (publicar una versión de prueba, preguntando: el Release es público).
 4. Juntar `windows/fase-d` en `main` cuando D4 pase (o antes, si el usuario quiere sacar la primera versión).
 5. Después: funciones de negocio por preguntar (8.5).
 
@@ -567,16 +649,19 @@ Anota lo que pida cambiar; cada corrección va con su prueba (vitest o e2e) y su
 **Avance del 22 dic (sesión 2):** el usuario eligió el orden R4 → R3 → R2. La DYMO está en el taller: **lo de imprimir (R2 y R4) se pasa a D4**. En `.dev-data` el PIN ya no es `1234` (lo cambió el usuario; él lo sabe). Con Baileys 7.3.0 se volvieron a correr todas las e2e y pasan (`dos-pcs` y `respaldo-restaurar` con `E2E_DB`, trampa 14).
 
 **Revisión 2 — dos PCs y etiqueta de recuperación (A2):**
+
 - [ ] Imprimir la **etiqueta de recuperación** en la DYMO. El código solo se ve cuando se crea (se guarda cifrado), así que se imprime en el **asistente de una instalación nueva** (carpeta de datos vacía: `d=$(mktemp -d) && CHENTEL_DATA_DIR=$d npm run dev`) o con **"Etiqueta nueva"** en la tarjeta de Respaldos (ojo: cambia el código; en `.dev-data` da igual). Usa el diálogo del sistema a propósito, porque es un secreto. Revisar tamaño 3.5" × 1.125", que el código se lea bien y que no se corte.
 - [ ] Ver las dos instancias en la Mac (`npx electron-vite build && node scripts/e2e/dos-pcs.mjs` deja capturas; o abrir dos a mano con `USER_DATA`/`DATA_DIR`/`CDP_PORT` distintos): enlazar con código, nota en vivo, apagar la principal (aviso "Sin conexión"), reconexión sola.
 
 **Revisión 3 — respaldos (B):** seguir a mano lo que hace `scripts/e2e/respaldo-restaurar.mjs`:
+
 - [ ] Activar respaldos (contraseña ≥ 8) y **guardar la etiqueta impresa**.
 - [ ] "Respaldar ahora" y ver el archivo en `Documentos/Respaldos Chentel`.
 - [ ] Hacer un cambio, **restaurar** el respaldo y ver que regresó lo anterior.
 - [ ] "Recuperar en una PC nueva" (asistente, opción Recuperar) con la etiqueta impresa: en la Mac se simula con una carpeta vacía (`d=$(mktemp -d) && CHENTEL_DATA_DIR=$d npm run dev`) y el archivo de respaldo.
 
 **Revisión 4 — pantallas nuevas (C):**
+
 - [ ] **Nueva nota con 2 aparatos** de punta a punta: guardar → imprimir etiquetas (o PDF) → marcar A listo con costo → "Avisar que está listo" (ver el texto en Mensajes de la nota) → entregar solo A → la nota sigue "En taller" → B listo → **"Entregar todo"** / entregar B → pasa a "Entregados".
 - [ ] **Etiqueta del aparato en la DYMO:** Configuración → "Impresora de etiquetas" → elegir la DYMO → "Imprimir prueba"; luego desde una nota. Revisar que el ID sea lo más grande, después el teléfono, y que nada se corte.
 - [ ] Lista de notas: pestañas, conteos, buscar `1012-B`, "Cargar más", días en el taller (más de 15: negritas + reloj, sin color).
@@ -605,7 +690,7 @@ Hazlas con opciones (y una recomendación) antes de escribir código de D:
    - Ojo: los datos siguen en el `AppData` de cada usuario de Windows; si en el taller entran con usuarios distintos, cada uno vería otra base. Preguntar si usan un solo usuario de Windows.
 3. **Firma del instalador.** Sin certificado, Windows muestra "Windows protegió su PC / editor desconocido" (se instala con "Más información → Ejecutar de todas formas") y algunos antivirus desconfían. Opciones: (a) sin firma por ahora (gratis; recomendado para empezar si el usuario está de acuerdo), (b) certificado de firma de código (costo anual; investigar precios y requisitos al momento, no inventar cifras), (c) servicios de firma en la nube (investigar disponibilidad para México). Decide el usuario.
 4. **Actualizaciones:** ¿automáticas desde GitHub Releases (recomendado) o instalando a mano? ¿Se instalan al cerrar la app o con un botón "Reiniciar y actualizar"? (Nunca reiniciar sola a media atención.)
-5. **¿Quién publica una versión?** Propuesta: el usuario dice "saca la versión", se sube el número en `package.json`, se crea una etiqueta `v1.1.0`, GitHub Actions arma el instalador y deja un *release* en borrador; el usuario lo revisa y lo publica.
+5. **¿Quién publica una versión?** Propuesta: el usuario dice "saca la versión", se sube el número en `package.json`, se crea una etiqueta `v1.1.0`, GitHub Actions arma el instalador y deja un _release_ en borrador; el usuario lo revisa y lo publica.
 6. **Mac:** ¿se necesita instalador de Mac o solo Windows? (Hoy se desarrolla en Mac; recomendado: solo Windows en Actions.)
 
 Guarda las respuestas en la memoria del proyecto y en la sección 3 de este archivo.
@@ -615,16 +700,18 @@ Guarda las respuestas en la memoria del proyecto y en la sección 3 de este arch
 Rama nueva (p. ej. `windows/fase-d`) desde `main` ya juntado. Sub-fases con revisión del usuario al final de cada una.
 
 **D1 — Instalador de Windows en GitHub Actions**
-- `.github/workflows/windows.yml`: `runs-on: windows-latest`, Node de la misma versión mayor que se usa aquí, `npm ci`, `npm test`, `npm run typecheck`, `npm run build:win`, subir `dist/*.exe` como *artifact*. Disparo: manual (`workflow_dispatch`) y al empujar etiquetas `v*`.
+
+- `.github/workflows/windows.yml`: `runs-on: windows-latest`, Node de la misma versión mayor que se usa aquí, `npm ci`, `npm test`, `npm run typecheck`, `npm run build:win`, subir `dist/*.exe` como _artifact_. Disparo: manual (`workflow_dispatch`) y al empujar etiquetas `v*`.
 - `postinstall` corre `electron-builder install-app-deps && prisma generate`: en el runner de Windows eso compila/baja lo nativo de Windows. Revisa que `npm ci` no necesite `.env` (Prisma generate no lo necesita; `migrate`/`seed` sí, y no se usan en CI).
 - **Solo el motor de Prisma de cada sistema** (hoy van ~20 MB de más): en `electron-builder.yml`, filtros por plataforma, p. ej. en `win.files`: `'!node_modules/.prisma/client/libquery_engine-darwin*'`, y en `mac.files`: `'!node_modules/.prisma/client/query_engine-windows*'`. Comprobar con la app empacada (`empacada.mjs` en Mac; en Windows, abrir el instalador real).
 - Decisión de 8.3 sobre **por máquina**: `nsis.perMachine: true` (y revisar `build/installer.nsh`: la regla de firewall usa `$INSTDIR\chentel.exe`, `profile=private`).
 - Si hay certificado: configurar la firma con secretos del repo (nunca en el código).
-- Prueba: el *artifact* se baja y se instala en la PC de Windows (D4).
+- Prueba: el _artifact_ se baja y se instala en la PC de Windows (D4).
 
 **D2 — Actualizaciones automáticas (las dos PCs)**
+
 - `electron-updater` (va en `dependencies`, porque lo usa main). En `electron-builder.yml`: `publish: { provider: github, owner: berdiiieee, repo: electronica-chentel }` (repo público: bajar no necesita token; publicar desde Actions usa `GITHUB_TOKEN`).
-- Workflow de *release*: con la etiqueta `v*`, `electron-builder --win --publish always` deja un release **en borrador** con `latest.yml` y el `.exe`.
+- Workflow de _release_: con la etiqueta `v*`, `electron-builder --win --publish always` deja un release **en borrador** con `latest.yml` y el `.exe`.
 - En main (`src/main/updater.ts`): revisar al abrir y cada pocas horas; bajar en segundo plano; avisar en la interfaz ("Hay una versión nueva: se instala al cerrar" + botón "Reiniciar y actualizar"). Nunca reiniciar solo. Registrar en el log.
 - **Dos PCs y versiones** (ya existe la pantalla "Las dos PCs tienen versiones distintas", `SystemGate.tsx`, y la comparación en `targets/remote.ts`):
   - Si la secundaria quedó **atrás**: en esa pantalla, botón **"Actualizar esta PC"** que use el actualizador.
@@ -633,6 +720,7 @@ Rama nueva (p. ej. `windows/fase-d`) desde `main` ya juntado. Sub-fases con revi
 - Pruebas: vitest de la lógica de "quién va adelante"; e2e con `CHENTEL_E2E_FAKE_VERSION` (ya existe) para los dos sentidos; prueba real publicando una versión de prueba (preguntar antes: un release en un repo público es visible).
 
 **D3 — Detalles de Windows**
+
 - **Red "Pública"**: la regla del firewall solo aplica a redes privadas. En la principal, detectar el perfil de red (p. ej. `Get-NetConnectionProfile` por PowerShell desde main) y, si es Pública, mostrar en Configuración → PCs enlazadas cómo cambiarla a Privada (texto simple, con pasos de Windows 10/11).
 - **Usuarios con acentos**: probar la base, el motor de Prisma, los respaldos y los logs con una ruta de datos con acentos (`CHENTEL_DATA_DIR="C:\Datos\José"` o un usuario de Windows "José").
 - **Impresión DYMO en Windows**: `print({ silent, deviceName })` con el nombre exacto que da Windows; tamaño de página en micras (3.5" × 1.125"); probar con y sin impresora elegida.
@@ -641,6 +729,7 @@ Rama nueva (p. ej. `windows/fase-d`) desde `main` ya juntado. Sub-fases con revi
 - `safeStorage` en Windows usa DPAPI (ligado al usuario de Windows): si se reinstala Windows o cambia de usuario, la llave guardada se pierde y la tarjeta de Respaldos pide la contraseña o la etiqueta (ya implementado en B). Probarlo.
 
 **D4 — Prueba en Windows real con el usuario (Revisión 5)**
+
 - Instalar en la PC Taller → asistente como principal → folio inicial real → respaldos activados con etiqueta impresa en la DYMO.
 - Instalar en la PC Mostrador → enlazar por código (si la búsqueda automática no la encuentra, usar "O escribe la dirección de la PC principal").
 - Nota real con 2 aparatos desde Mostrador → aparece en Taller → etiquetas en la DYMO → listo → WhatsApp (a un número del usuario) → entregar.
@@ -657,4 +746,3 @@ Rama nueva (p. ej. `windows/fase-d`) desde `main` ya juntado. Sub-fases con revi
 ### 8.5 Después de D: funciones de negocio por preguntar
 
 No empezar sin preguntar al usuario qué quiere y cómo: anticipos, fotos al recibir, equipos no recogidos (aviso después de N días), corte del día, ligar partes a reparaciones (decidido: después de C), y si quiere un WhatsApp de "entregado" distinto para garantías.
-

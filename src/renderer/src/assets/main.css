@@ -2,7 +2,19 @@
 @import './base.css';
 
 @theme {
-  /* Paleta: neutros cálidos + rojo Chentel solo para lo importante */
+  /*
+   * Reglas de color (docs/auditoria-ux.md, "Sistema de colores"):
+   * - La interfaz es neutra: fondos claros y texto casi negro.
+   * - Las acciones van en tinta (botón principal negro, secundarios con borde).
+   * - El color siempre significa algo:
+   *   · rojo Chentel = la marca (logo y "Nueva nota", la acción número uno);
+   *   · ámbar / azul / verde / gris / rojo = estado del equipo (en taller, listo,
+   *     entregado, sin arreglo, cancelado o vencido);
+   *   · rojo de peligro = borrar y errores (siempre con ícono y palabra);
+   *   · azul de foco = solo el marco de lo que tiene el teclado.
+   * Antes el rojo era todo a la vez (botón, foco, lo elegido, errores) y un campo
+   * vacío parecía tener un error.
+   */
   --color-background: #f7f7f8;
   --color-foreground: #111827;
   --color-card: #ffffff;
@@ -10,10 +22,14 @@
   --color-popover: #ffffff;
   --color-popover-foreground: #111827;
 
-  --color-primary: #d7141a; /* rojo Chentel (logo) */
-  --color-primary-hover: #b51016;
+  --color-primary: #111827; /* tinta: botones principales y lo elegido */
+  --color-primary-hover: #374151;
   --color-primary-foreground: #ffffff;
-  --color-primary-soft: #fdecec; /* fondos suaves de selección */
+  --color-primary-soft: #eef1f5; /* fondo suave de lo elegido o resaltado */
+
+  --color-brand: #d7141a; /* rojo Chentel: logo y "Nueva nota" */
+  --color-brand-hover: #b51016;
+  --color-brand-foreground: #ffffff;
 
   --color-secondary: #f3f4f6;
   --color-secondary-foreground: #111827;
@@ -29,7 +45,7 @@
 
   --color-border: #e5e7eb;
   --color-input: #d1d5db;
-  --color-ring: #d7141a;
+  --color-ring: #2563eb; /* azul de foco (teclado) */
   --radius: 0.625rem;
 }
 

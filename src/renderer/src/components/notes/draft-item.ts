@@ -1,6 +1,7 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { api } from '@/lib/api'
 import { normalizeText } from '@/lib/format'
-import type { DeviceTypeResponse } from '@/types'
+import type { DeviceSuggestions, DeviceTypeResponse } from '@/types'
 
 export interface DraftItem {
   key: string
@@ -11,6 +12,8 @@ export interface DraftItem {
   serialNumber: string
   estimatedCost: string
   notes: string
+  /** Lo que dejó con el aparato, separado por comas ("Cargador, Control") */
+  accessories: string
   moreOpen: boolean
   /** Con varios aparatos, los que ya están completos se pueden ver en una sola línea */
   collapsed: boolean
@@ -28,6 +31,7 @@ export function emptyItem(): DraftItem {
     serialNumber: '',
     estimatedCost: '',
     notes: '',
+    accessories: '',
     moreOpen: false,
     collapsed: false
   }
@@ -49,6 +53,7 @@ export function itemHasData(item: DraftItem): boolean {
     item.model,
     item.serialNumber,
     item.notes,
+    item.accessories,
     item.estimatedCost
   ].some((v) => v.trim())
 }
@@ -68,4 +73,20 @@ export function useDeviceResolver(
     },
     [deviceTypes]
   )
+}
+
+/** Lo que suelen dejar con ese aparato, para el campo "¿Dejó algo más?" al editar. */
+export function useAccessorySuggestions(deviceType: string): string[] {
+  const key = deviceType.trim()
+  const [found, setFound] = useState<{ key: string; list: string[] } | null>(null)
+  useEffect(() => {
+    if (!key) return
+    const timer = setTimeout(() => {
+      api<DeviceSuggestions>(`/device-types/${encodeURIComponent(key)}/suggestions`)
+        .then((data) => setFound({ key, list: data.accessories ?? [] }))
+        .catch(() => undefined)
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [key])
+  return key && found?.key === key ? found.list : []
 }

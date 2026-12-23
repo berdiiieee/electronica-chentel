@@ -1,5 +1,6 @@
 import prisma, { type Tx } from '../lib/prisma'
 import { normalizeText } from '../lib/text'
+import { ACCESSORIES, GENERAL_ACCESSORIES } from '../db/catalog-data'
 
 /** Busca un tipo de aparato por nombre o sinónimo (sin importar acentos ni mayúsculas). */
 export async function findDeviceType(
@@ -67,11 +68,64 @@ export async function ensureCatalogEntries(
  * Marcas y fallas de un tipo de aparato, ordenadas por cuántas notas las usan
  * (las más usadas primero) y después alfabéticamente.
  */
-export async function getSuggestions(
-  deviceTypeInput: string
-): Promise<{ deviceType: string | null; brands: string[]; defects: string[] }> {
+/** "Cargador, Control" → ["Cargador", "Control"] (sin vacíos ni repetidos) */
+export function splitList(text: string | null | undefined): string[] {
+  const out: string[] = []
+  for (const part of (text ?? '').split(',')) {
+    const value = part.trim()
+    if (value && !out.some((o) => normalizeText(o) === normalizeText(value))) out.push(value)
+  }
+  return out
+}
+
+/**
+ * Lo que suele dejar el cliente con este aparato: lo que más se ha escrito antes va primero
+ * y luego lo del catálogo. Lo escrito una sola vez (por ejemplo "2 controles y la base")
+ * no se sugiere hasta que se repite.
+ */
+async function accessorySuggestions(deviceType: string | null, typed: string): Promise<string[]> {
+  const defaults = (deviceType && ACCESSORIES[deviceType]) || GENERAL_ACCESSORIES
+  const rows = await prisma.noteItem.findMany({
+    where: {
+      deviceType: deviceType ?? typed.trim(),
+      accessories: { not: null },
+      note: { deletedAt: null }
+    },
+    select: { accessories: true },
+    orderBy: { createdAt: 'desc' },
+    take: 500
+  })
+  const counts = new Map<string, { label: string; count: number; order: number }>()
+  defaults.forEach((label, order) => counts.set(normalizeText(label), { label, count: 0, order }))
+  for (const row of rows) {
+    for (const label of splitList(row.accessories)) {
+      const key = normalizeText(label)
+      const current = counts.get(key)
+      if (current) current.count += 1
+      else counts.set(key, { label, count: 1, order: Number.MAX_SAFE_INTEGER })
+    }
+  }
+  return [...counts.values()]
+    .filter((x) => x.order !== Number.MAX_SAFE_INTEGER || x.count >= 2)
+    .sort((a, b) => b.count - a.count || a.order - b.order)
+    .map((x) => x.label.charAt(0).toLocaleUpperCase('es-MX') + x.label.slice(1))
+    .slice(0, 12)
+}
+
+export async function getSuggestions(deviceTypeInput: string): Promise<{
+  deviceType: string | null
+  brands: string[]
+  defects: string[]
+  accessories: string[]
+}> {
   const found = await findDeviceType(deviceTypeInput)
-  if (!found) return { deviceType: null, brands: [], defects: [] }
+  if (!found)
+    return {
+      deviceType: null,
+      brands: [],
+      defects: [],
+      accessories: await accessorySuggestions(null, deviceTypeInput)
+    }
 
   const type = await prisma.deviceType.findUnique({
     where: { id: found.id },
@@ -108,6 +162,7 @@ export async function getSuggestions(
     defects: rank(
       type?.defects.map((d) => d.name) ?? [],
       defectUsage.map((u) => ({ label: u.defect, count: u._count._all }))
-    )
+    ),
+    accessories: await accessorySuggestions(found.name, deviceTypeInput)
   }
 }

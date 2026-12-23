@@ -24,7 +24,18 @@ export const settingsSchema = z.object({
     .string()
     .trim()
     .min(1, 'El mensaje de entregado no puede quedar vacío')
-    .max(1000)
+    .max(1000),
+  templateReminder: z
+    .string()
+    .trim()
+    .min(1, 'El mensaje de recordatorio no puede quedar vacío')
+    .max(1000),
+  /** A los cuántos días de estar listo se sugiere mandar un recordatorio (nunca se manda solo) */
+  reminderDays: z.coerce
+    .number({ invalid_type_error: 'Los días del recordatorio deben ser un número' })
+    .int('Los días del recordatorio deben ser un número entero')
+    .min(1, 'El recordatorio debe ser de 1 día o más')
+    .max(365, 'Máximo 365 días para el recordatorio')
 })
 
 export type AppSettings = z.infer<typeof settingsSchema>
@@ -39,6 +50,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     'NOMBRE: {nombre}',
     '{aparatos}',
     'NOTAS: {notas}',
+    'ANTICIPO: {anticipo}',
     'Gracias por dejar tu equipo con nosotros!',
     'Trabajaremos para notificarte lo antes posible :)'
   ].join('\n'),
@@ -48,6 +60,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     'Ya puedes pasar a recoger:',
     '{listos}',
     'TOTAL: {total}',
+    'ANTICIPO: {anticipo}',
+    'RESTA: {resta}',
     'Te esperamos!',
     'Horario: {horario}.'
   ].join('\n'),
@@ -56,7 +70,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
     'ID: {folio}',
     '{entregados}',
     'Gracias por confiar en nosotros!'
-  ].join('\n')
+  ].join('\n'),
+  templateReminder: [
+    '[ELECTRONICA CHENTEL]',
+    'ID: {folio}',
+    'Hola {nombre}, te recordamos que tu equipo te espera en el taller desde el {listo_desde}:',
+    '{listos}',
+    'TOTAL: {total}',
+    'ANTICIPO: {anticipo}',
+    'RESTA: {resta}',
+    'Te esperamos!',
+    'Horario: {horario}.'
+  ].join('\n'),
+  reminderDays: 7
 }
 
 const KEYS = Object.keys(DEFAULT_SETTINGS) as Array<keyof AppSettings>
@@ -68,6 +94,16 @@ const KEYS = Object.keys(DEFAULT_SETTINGS) as Array<keyof AppSettings>
  */
 const OLD_DEFAULTS: Partial<Record<keyof AppSettings, string[]>> = {
   templateReceived: [
+    // 1.0.2 (sin la línea del anticipo)
+    [
+      '[ELECTRONICA CHENTEL]',
+      'ID: {folio}',
+      'NOMBRE: {nombre}',
+      '{aparatos}',
+      'NOTAS: {notas}',
+      'Gracias por dejar tu equipo con nosotros!',
+      'Trabajaremos para notificarte lo antes posible :)'
+    ].join('\n'),
     [
       '[ELECTRONICA CHENTEL]',
       'ID: {folio}',
@@ -80,6 +116,16 @@ const OLD_DEFAULTS: Partial<Record<keyof AppSettings, string[]>> = {
     ].join('\n')
   ],
   templateReady: [
+    // 1.0.2 (sin anticipo ni resta)
+    [
+      '[ELECTRONICA CHENTEL]',
+      'ID: {folio}',
+      'Ya puedes pasar a recoger:',
+      '{listos}',
+      'TOTAL: {total}',
+      'Te esperamos!',
+      'Horario: {horario}.'
+    ].join('\n'),
     [
       'Tu {aparato} con falla: "{falla}" ya está listo para su recolección.',
       'Trabajo realizado: {trabajo}',

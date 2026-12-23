@@ -253,9 +253,9 @@ function NewClientDialog({
               {error}
             </p>
           )}
-        </div>
-        <DialogFooter className="items-center gap-3 sm:justify-between">
           <MissingFields missing={missing} />
+        </div>
+        <DialogFooter className="items-center gap-3">
           <div className="flex gap-3">
             <Button variant="outline" size="lg" onClick={onCancel} disabled={busy}>
               Cancelar

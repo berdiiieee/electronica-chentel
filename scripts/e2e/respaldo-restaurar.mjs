@@ -71,12 +71,17 @@ try {
   await A.shot('1-aviso')
 
   await A.clickText('Ver respaldos')
+  // Respaldos es del encargado: la sección pide el PIN antes de mostrarse
+  await A.waitFor(has('Es una opción del encargado'), 'sección cerrada con PIN')
+  await A.js(
+    `[...document.querySelectorAll('main button')].find(b => b.textContent.includes('Abrir con PIN'))?.click()`
+  )
+  await typePin(A, '1234')
   await A.waitFor(`!!document.querySelector('#backup-pass')`, 'formulario de respaldos')
   await A.type('#backup-pass', PASSWORD)
   await A.type('#backup-pass2', PASSWORD)
   await A.type('#backup-code', 'CHENT-AAAAA-BBBBB-CCCCX')
   await A.clickText('Activar respaldos')
-  await typePin(A, '1234')
   await A.waitFor(has('no coincide con la etiqueta'), 'rechaza un código equivocado', 15000)
   check(true, 'un código que no es el de la etiqueta se rechaza')
   await A.js(
@@ -143,6 +148,8 @@ try {
   const kept = fs.readdirSync(path.join(oldData, 'antes-de-restaurar'))
   check(kept.length === 1, `la información anterior quedó guardada aparte (${kept[0]})`)
   await sleep(1500)
+  // El historial es del encargado
+  check((await A.api('POST', '/admin/unlock', { pin: '1234' })).ok, 'PIN para ver el historial')
   const audit = await A.api('GET', '/settings/audit?limit=20')
   check(
     audit.data.some((e) => e.action === 'backup-restore'),

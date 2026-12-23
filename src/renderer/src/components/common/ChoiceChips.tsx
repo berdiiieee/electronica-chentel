@@ -58,7 +58,7 @@ export function ChoiceChips({
                 ? 'flex h-[5.5rem] flex-col items-center justify-center gap-1.5 rounded-xl px-2 text-base'
                 : 'inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-base',
               isSelected
-                ? 'border-primary bg-primary-soft text-primary'
+                ? 'border-primary bg-primary text-primary-foreground'
                 : 'border-border bg-card text-foreground hover:border-[#9ca3af] hover:bg-accent'
             )}
           >

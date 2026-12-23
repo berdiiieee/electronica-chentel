@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { History, Loader2, Plus, Search, X } from 'lucide-react'
+import { BellRing, History, Loader2, Plus, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NotesTable } from '@/components/notes/NotesTable'
+import { RemindersDialog } from '@/components/notes/RemindersDialog'
 import { TableScroll } from '@/components/common/TableScroll'
 import { useNotePages } from '@/lib/use-note-pages'
 import { StatusTabs, type TabOption } from '@/components/common/StatusTabs'
 import { useLiveRefresh } from '@/lib/system'
 import { api } from '@/lib/api'
-import { OLD_IN_SHOP_DAYS } from '@/lib/notes'
+import { daysLabel, OLD_IN_SHOP_DAYS } from '@/lib/notes'
 import { pageClass } from '@/components/layout/page-layout'
 
 type Tab = 'pending' | 'completed' | 'delivered' | 'old' | 'all'
@@ -38,7 +39,14 @@ function savedTab(): Tab {
 }
 
 /** pending y completed sin lo de más de 90 días (eso va en old) */
-type Counts = Record<'pending' | 'completed' | 'delivered' | 'cancelled' | 'old' | 'total', number>
+type Counts = Record<
+  'pending' | 'completed' | 'delivered' | 'cancelled' | 'old' | 'total',
+  number
+> & {
+  /** A cuántas les toca recordatorio, y desde cuántos días */
+  remind?: number
+  remindDays?: number
+}
 
 export default function Notes(): ReactElement {
   const navigate = useNavigate()
@@ -46,6 +54,7 @@ export default function Notes(): ReactElement {
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   const [counts, setCounts] = useState<Counts | null>(null)
+  const [showReminders, setShowReminders] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
 
   // El buscador espera a que se deje de escribir
@@ -131,7 +140,7 @@ export default function Notes(): ReactElement {
           Buscando “{query}” en todas las notas.{' '}
           <button
             type="button"
-            className="cursor-pointer font-semibold text-primary hover:underline"
+            className="cursor-pointer font-semibold text-foreground underline underline-offset-4 hover:text-primary-hover"
             onClick={() => setSearch('')}
           >
             Quitar búsqueda
@@ -144,6 +153,29 @@ export default function Notes(): ReactElement {
           onChange={chooseTab}
           label="Estado de las notas"
           counts={counts && { ...counts, all: counts.total }}
+        />
+      )}
+
+      {!query && !!counts?.remind && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-blue-300 bg-blue-50 px-4 py-2.5 text-base text-blue-900">
+          <BellRing className="size-5 shrink-0" aria-hidden />
+          <span className="flex-1">
+            {counts.remind === 1
+              ? '1 cliente no ha pasado por su equipo'
+              : `${counts.remind} clientes no han pasado por su equipo`}{' '}
+            (listo desde hace {daysLabel(counts.remindDays ?? 7).toLowerCase()} o más).
+          </span>
+          <Button variant="outline" onClick={() => setShowReminders(true)}>
+            Ver y mandar recordatorio
+          </Button>
+        </div>
+      )}
+      {showReminders && (
+        <RemindersDialog
+          onClose={() => {
+            setShowReminders(false)
+            loadCounts()
+          }}
         />
       )}
 

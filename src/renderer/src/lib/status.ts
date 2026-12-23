@@ -1,4 +1,5 @@
 import {
+  Archive,
   Ban,
   CircleCheckBig,
   CircleX,
@@ -8,7 +9,13 @@ import {
   type LucideIcon
 } from 'lucide-react'
 
-export type NoteStatus = 'pending' | 'completed' | 'delivered' | 'cancelled' | 'unrepairable'
+export type NoteStatus =
+  | 'pending'
+  | 'completed'
+  | 'delivered'
+  | 'cancelled'
+  | 'unrepairable'
+  | 'abandoned'
 
 interface StatusInfo {
   label: string
@@ -46,6 +53,12 @@ export const NOTE_STATUS_INFO: Record<NoteStatus, StatusInfo> = {
     label: 'Cancelado',
     className: 'bg-red-50 text-red-800 border-red-300',
     icon: CircleX
+  },
+  /** No lo recogieron: se quedó en el taller (para partes o venta) */
+  abandoned: {
+    label: 'Se quedó en el taller',
+    className: 'bg-stone-100 text-stone-800 border-stone-300',
+    icon: Archive
   }
 }
 

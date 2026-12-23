@@ -10,7 +10,9 @@ import {
   createPart,
   updatePart,
   deletePart,
-  consumePart
+  consumeParts,
+  findItemByCode,
+  undoPartUses
 } from '../services/parts.service'
 
 /** Número entero de piezas (acepta "3" o 3). */
@@ -90,10 +92,45 @@ const useSchema = z.object({
   quantity: pieces('La cantidad debe ser un número entero mayor a 0', 1).default(1)
 })
 
-/** "Usé 1": descuenta piezas; al llegar a 0 queda agotada. */
+/** "Usé 1" de una sola compra (versiones anteriores de la pantalla). También queda en el historial. */
 export async function consumePartHandler(req: Request, res: Response): Promise<void> {
   const data = parse(useSchema, req.body)
-  res.json(await consumePart(req.params.id as string, data.quantity))
+  const { parts } = await consumeParts({
+    partIds: [req.params.id as string],
+    quantity: data.quantity,
+    noteItemId: null,
+    device: deviceOf(req)
+  })
+  res.json(parts[0])
+}
+
+const consumeSchema = z.object({
+  /** Las compras de esa parte, en el orden en que se descuentan */
+  partIds: z.array(z.string()).min(1, 'Falta la parte').max(200),
+  quantity: pieces('La cantidad debe ser un número entero mayor a 0', 1),
+  /** Opcional: en qué equipo se usó ("1012" o "1012-B") */
+  noteCode: z.string().trim().max(20).optional()
+})
+
+/** "Usé…": varias piezas a la vez y, si se dice, en qué equipo. */
+export async function consumePartsHandler(req: Request, res: Response): Promise<void> {
+  const data = parse(consumeSchema, req.body)
+  const item = data.noteCode ? await findItemByCode(data.noteCode) : null
+  const result = await consumeParts({
+    partIds: data.partIds,
+    quantity: data.quantity,
+    noteItemId: item?.id ?? null,
+    device: deviceOf(req)
+  })
+  res.json({ ...result, noteCode: item?.code ?? null })
+}
+
+const undoSchema = z.object({ useIds: z.array(z.string()).min(1).max(200) })
+
+/** Deshace un "Usé…": las piezas regresan. */
+export async function undoUsesHandler(req: Request, res: Response): Promise<void> {
+  const data = parse(undoSchema, req.body)
+  res.json({ restored: await undoPartUses(data.useIds) })
 }
 
 export async function deletePartHandler(req: Request, res: Response): Promise<void> {

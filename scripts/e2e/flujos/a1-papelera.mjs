@@ -51,7 +51,9 @@ export default async ({ js, sleep, shot, type, key, clickText }) => {
 
   // 3. Configuración → Papelera → Recuperar
   await js(`location.hash = '#/settings'`)
-  await sleep(1500)
+  await sleep(800)
+  await clickText('Papelera', 'nav button')
+  await sleep(1000)
   await shot('a1-papelera')
   await clickText('Recuperar')
   await sleep(1200)

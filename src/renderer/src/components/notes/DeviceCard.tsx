@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Autocomplete } from '@/components/common/Autocomplete'
 import { ChoiceChips, type ChoiceOption } from '@/components/common/ChoiceChips'
+import { ListAutocomplete } from '@/components/common/ListAutocomplete'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { normalizeText } from '@/lib/format'
@@ -45,7 +46,6 @@ interface DeviceCardProps {
   /** Letra (A, B…) si la nota tiene varios aparatos; null con uno solo */
   letter: string | null
   deviceTypes: DeviceTypeResponse[]
-  noteChips: string[]
   onChange: (patch: Partial<DraftItem>) => void
   onRemove?: () => void
   /** A dónde pasar el foco al terminar la falla (normalmente "Guardar") */
@@ -65,7 +65,6 @@ export function DeviceCard({
   item,
   letter,
   deviceTypes,
-  noteChips,
   onChange,
   onRemove,
   onDefectDone,
@@ -125,19 +124,6 @@ export function DeviceCard({
     setTimeout(() => brandInput?.focus(), 0)
   }
 
-  const noteParts = item.notes
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean)
-
-  function toggleNoteChip(chip: string): void {
-    const has = noteParts.some((p) => normalizeText(p) === normalizeText(chip))
-    const next = has
-      ? noteParts.filter((p) => normalizeText(p) !== normalizeText(chip))
-      : [...noteParts, chip]
-    onChange({ notes: next.join(', ') })
-  }
-
   const setDeviceRef = (el: HTMLInputElement | null): void => {
     setLocalDeviceInput(el)
     onDeviceInput?.(el)
@@ -145,6 +131,7 @@ export function DeviceCard({
 
   const brandChips = (suggestions?.brands ?? []).slice(0, QUICK_CHIPS)
   const defectChips = (suggestions?.defects ?? []).slice(0, QUICK_CHIPS)
+  const accessories = suggestions?.accessories ?? []
   const idPrefix = `item-${item.key}`
 
   const body = (
@@ -246,6 +233,30 @@ export function DeviceCard({
         </div>
       </Section>
 
+      {/* Lo que deja junto con el aparato: se le regresa al entregar */}
+      <Section
+        number={null}
+        title="¿Dejó algo más con el aparato?"
+        hint="Opcional"
+        done={!!item.accessories.trim()}
+        flat={!!letter}
+      >
+        <ListAutocomplete
+          id={`${idPrefix}-accessories`}
+          aria-label="Lo que dejó con el aparato"
+          value={item.accessories}
+          onChange={(v) => onChange({ accessories: v })}
+          suggestions={accessories}
+          heading="Lo más común con este aparato"
+          placeholder={
+            accessories.length > 0
+              ? `Ej. ${accessories.slice(0, 3).join(', ')}`
+              : 'Ej. cargador, control, funda'
+          }
+          onEnter={onDefectDone}
+        />
+      </Section>
+
       <section
         className={cn(
           letter ? 'border-t border-border' : 'rounded-2xl border border-border bg-card'
@@ -307,32 +318,11 @@ export function DeviceCard({
             </div>
             <div className="flex flex-col gap-2.5">
               <Label htmlFor={`${idPrefix}-notes`}>Notas</Label>
-              <div className="flex flex-wrap gap-2">
-                {noteChips.map((chip) => {
-                  const active = noteParts.some((p) => normalizeText(p) === normalizeText(chip))
-                  return (
-                    <button
-                      key={chip}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => toggleNoteChip(chip)}
-                      className={cn(
-                        'inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border-2 px-4 text-base font-semibold transition-colors',
-                        active
-                          ? 'border-primary bg-primary-soft text-primary'
-                          : 'border-border bg-card text-foreground hover:bg-accent'
-                      )}
-                    >
-                      {active ? '✓' : '+'} {chip}
-                    </button>
-                  )
-                })}
-              </div>
               <Input
                 id={`${idPrefix}-notes`}
                 value={item.notes}
                 onChange={(e) => onChange({ notes: e.target.value })}
-                placeholder="Lo que dejó con el equipo, golpes, lo que dijo el cliente…"
+                placeholder="Golpes, rayones, lo que dijo el cliente…"
               />
             </div>
           </div>
@@ -382,12 +372,15 @@ export function DeviceCard({
 function Section({
   number,
   title,
+  hint,
   done,
   flat,
   children
 }: Readonly<{
   number: number | null
   title: string
+  /** Texto gris junto al título ("Opcional") */
+  hint?: string
   done: boolean
   flat?: boolean
   children: ReactNode
@@ -411,6 +404,7 @@ function Section({
           {done ? '✓' : (number ?? '•')}
         </span>
         {title}
+        {hint && <span className="text-base font-normal text-muted-foreground">{hint}</span>}
       </h2>
       {children}
     </section>

@@ -3,6 +3,7 @@ import { BrowserWindow, dialog, app } from 'electron'
 import log from './logger'
 import {
   DEFAULT_LABEL_MARGINS,
+  isPrintCancel,
   labelPrintOptions,
   type LabelMargins,
   type LabelPrintMode
@@ -89,11 +90,11 @@ export function printRecoveryLabel(
       new Promise((resolve) => {
         // Siempre con el diálogo del sistema (es un secreto: que se vea a dónde va)
         win.webContents.print(labelPrintOptions(mode, null), (success, reason) => {
-          if (!success && reason !== 'cancelled') log.warn('[etiqueta] No se imprimió:', reason)
+          if (!success && !isPrintCancel(reason)) log.warn('[etiqueta] No se imprimió:', reason)
           resolve(
             success
               ? { ok: true }
-              : { ok: false, error: reason === 'cancelled' ? undefined : reason }
+              : { ok: false, error: isPrintCancel(reason) ? undefined : reason }
           )
         })
       }),

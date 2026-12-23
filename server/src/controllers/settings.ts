@@ -1,7 +1,7 @@
 import { Request, Response } from 'express'
 import prisma from '../lib/prisma'
 import { parse } from '../lib/validate'
-import { getSettings, settingsSchema, updateSettings } from '../services/settings'
+import { getSettings, settingsSchema, updateSettings, type AppSettings } from '../services/settings'
 import { audit } from '../services/audit'
 import { deviceOf } from '../middleware/auth'
 
@@ -9,15 +9,34 @@ export async function getSettingsHandler(_req: Request, res: Response): Promise<
   res.json(await getSettings())
 }
 
+/** Cómo se llama cada opción en el historial */
+const LABELS: Record<keyof AppSettings, string> = {
+  businessName: 'nombre del taller',
+  businessHours: 'horario',
+  warrantyDays: 'días de garantía',
+  templateReceived: 'mensaje de recibido',
+  templateReady: 'mensaje de listo',
+  templateDelivered: 'mensaje de entregado',
+  templateReminder: 'mensaje de recordatorio',
+  reminderDays: 'días para recordar'
+}
+
 export async function updateSettingsHandler(req: Request, res: Response): Promise<void> {
   const patch = parse(settingsSchema.partial(), req.body)
+  const before = await getSettings()
   const settings = await updateSettings(patch)
-  await audit({
-    action: 'settings',
-    entity: 'settings',
-    summary: `Cambió: ${Object.keys(patch).join(', ')}`,
-    device: deviceOf(req)
-  })
+  // En el historial, solo lo que de verdad cambió
+  const changed = (Object.keys(patch) as Array<keyof AppSettings>).filter(
+    (k) => JSON.stringify(before[k]) !== JSON.stringify(settings[k])
+  )
+  if (changed.length > 0) {
+    await audit({
+      action: 'settings',
+      entity: 'settings',
+      summary: `Cambió: ${changed.map((k) => LABELS[k] ?? k).join(', ')}`,
+      device: deviceOf(req)
+    })
+  }
   res.json(settings)
 }
 

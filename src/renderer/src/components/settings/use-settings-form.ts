@@ -1,0 +1,83 @@
+import { useEffect, useState } from 'react'
+import { api } from '@/lib/api'
+import { toast } from '@/hooks/use-toast'
+import type { AppSettings } from '@/types'
+
+export interface SettingsForm<K extends keyof AppSettings> {
+  form: Pick<AppSettings, K> | null
+  /** Toda la configuración como se cargó (para ejemplos que usan otros datos) */
+  all: AppSettings | null
+  set: <F extends K>(key: F, value: AppSettings[F]) => void
+  dirty: boolean
+  saving: boolean
+  save: () => Promise<void>
+  discard: () => void
+}
+
+/**
+ * Una parte de la configuración compartida: cada tarjeta carga y guarda solo sus datos,
+ * así guardar una no pisa lo que se está escribiendo en otra.
+ */
+export function useSettingsForm<K extends keyof AppSettings>(keys: readonly K[]): SettingsForm<K> {
+  const [saved, setSaved] = useState<Pick<AppSettings, K> | null>(null)
+  const [form, setForm] = useState<Pick<AppSettings, K> | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [all, setAll] = useState<AppSettings | null>(null)
+  const keyList = keys.join(',')
+
+  useEffect(() => {
+    const pick = keyList.split(',') as K[]
+    api<AppSettings>('/settings')
+      .then((s) => {
+        const part = Object.fromEntries(pick.map((k) => [k, s[k]])) as Pick<AppSettings, K>
+        setSaved(part)
+        setForm(part)
+        setAll(s)
+      })
+      .catch((err) =>
+        toast({
+          title: 'No se pudo cargar la configuración',
+          description: err instanceof Error ? err.message : undefined,
+          variant: 'destructive'
+        })
+      )
+  }, [keyList])
+
+  const dirty = !!form && JSON.stringify(form) !== JSON.stringify(saved)
+
+  async function save(): Promise<void> {
+    if (!form) return
+    setSaving(true)
+    try {
+      const next = await api<AppSettings>('/settings', {
+        method: 'PUT',
+        body: JSON.stringify(form)
+      })
+      const part = Object.fromEntries((Object.keys(form) as K[]).map((k) => [k, next[k]])) as Pick<
+        AppSettings,
+        K
+      >
+      setSaved(part)
+      setForm(part)
+      toast({ title: 'Configuración guardada', description: 'Aplica en todas las computadoras.' })
+    } catch (err) {
+      toast({
+        title: 'No se pudo guardar',
+        description: err instanceof Error ? err.message : undefined,
+        variant: 'destructive'
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return {
+    form,
+    all,
+    set: (key, value) => setForm((f) => (f ? { ...f, [key]: value } : f)),
+    dirty,
+    saving,
+    save,
+    discard: () => setForm(saved)
+  }
+}

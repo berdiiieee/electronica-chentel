@@ -1,5 +1,24 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { Check, Pencil, Plus, UserRound } from 'lucide-react'
+import {
+  BellRing,
+  Check,
+  DatabaseBackup,
+  FileInput,
+  History,
+  KeyRound,
+  Lock,
+  MessageCircle,
+  Monitor,
+  MonitorSmartphone,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Store,
+  Trash2,
+  UserRound,
+  Users,
+  type LucideIcon
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -10,7 +29,9 @@ import { FONT_SIZE_OPTIONS, getFontSize, setFontSize, type FontSize } from '@/li
 import { toast } from '@/hooks/use-toast'
 import type { Technician } from '@/types'
 import { SettingsCard as Card } from '@/components/settings/SettingsCard'
+import { BusinessCard } from '@/components/settings/BusinessCard'
 import { MessagesCard } from '@/components/settings/MessagesCard'
+import { RemindersCard } from '@/components/settings/RemindersCard'
 import { TrashCard } from '@/components/settings/TrashCard'
 import { DevicesCard } from '@/components/settings/DevicesCard'
 import { SecurityCard } from '@/components/settings/SecurityCard'
@@ -19,35 +40,216 @@ import { BackupsCard } from '@/components/settings/BackupsCard'
 import { LabelPrinterCard } from '@/components/settings/LabelPrinterCard'
 import { UpdateCard } from '@/components/settings/UpdateCard'
 import { LegacyImportCard } from '@/components/settings/LegacyImportCard'
+import { formatClock, useAdmin, useAdminKeepAlive } from '@/components/admin/admin-context'
 import { useLocation } from 'react-router-dom'
 import { pageClass } from '@/components/layout/page-layout'
 
+type SectionId =
+  | 'pc'
+  | 'trash'
+  | 'program'
+  | 'business'
+  | 'messages'
+  | 'reminders'
+  | 'technicians'
+  | 'backups'
+  | 'devices'
+  | 'security'
+  | 'history'
+  | 'import'
+
+interface Section {
+  id: SectionId
+  label: string
+  icon: LucideIcon
+  render: () => ReactElement
+}
+
+/** Lo que cualquiera puede ver y cambiar (solo afecta a esta PC, o se puede deshacer) */
+const PUBLIC: Section[] = [
+  {
+    id: 'pc',
+    label: 'Esta PC: letra y etiqueta',
+    icon: Monitor,
+    render: () => (
+      <>
+        <FontSizeCard />
+        <LabelPrinterCard />
+      </>
+    )
+  },
+  { id: 'trash', label: 'Papelera', icon: Trash2, render: () => <TrashCard /> },
+  { id: 'program', label: 'Versión del programa', icon: RefreshCw, render: () => <UpdateCard /> }
+]
+
+/** Solo con el PIN del encargado: aplica en todas las PCs o es del sistema */
+const ADMIN: Section[] = [
+  { id: 'business', label: 'Taller', icon: Store, render: () => <BusinessCard /> },
+  {
+    id: 'messages',
+    label: 'Mensajes de WhatsApp',
+    icon: MessageCircle,
+    render: () => <MessagesCard />
+  },
+  { id: 'reminders', label: 'Recordatorios', icon: BellRing, render: () => <RemindersCard /> },
+  { id: 'technicians', label: 'Técnicos', icon: Users, render: () => <TechniciansCard /> },
+  { id: 'backups', label: 'Respaldos', icon: DatabaseBackup, render: () => <BackupsCard /> },
+  { id: 'devices', label: 'PCs enlazadas', icon: MonitorSmartphone, render: () => <DevicesCard /> },
+  { id: 'security', label: 'PIN del encargado', icon: KeyRound, render: () => <SecurityCard /> },
+  { id: 'history', label: 'Historial', icon: History, render: () => <HistoryCard /> },
+  {
+    id: 'import',
+    label: 'Traer datos del programa anterior',
+    icon: FileInput,
+    render: () => <LegacyImportCard />
+  }
+]
+
+const SECTION_KEY = 'chentel-settings-section'
+/** De otras pantallas se llega a una sección (el aviso de respaldos manda "respaldos") */
+const FOCUS: Record<string, SectionId> = { respaldos: 'backups', tecnicos: 'technicians' }
+
+function savedSection(): SectionId {
+  const v = sessionStorage.getItem(SECTION_KEY)
+  return [...PUBLIC, ...ADMIN].some((sec) => sec.id === v) ? (v as SectionId) : 'pc'
+}
+
+/**
+ * Configuración por secciones, una a la vez. Lo que aplica en todas las PCs o es del
+ * sistema solo aparece con el PIN del encargado; lo demás lo ve cualquiera.
+ */
 export default function Settings(): ReactElement {
   const location = useLocation()
   const focus = (location.state as { focus?: string } | null)?.focus
+  const { remainingMs, requestAdmin, lock, refresh } = useAdmin()
+  const admin = remainingMs > 0
+  const [chosen, setChosen] = useState<SectionId>(() => (focus && FOCUS[focus]) || savedSection())
+  // Una sección del encargado sin permiso se queda pidiendo el PIN (no se ve su contenido)
+  const section = [...PUBLIC, ...ADMIN].find((sec) => sec.id === chosen) ?? PUBLIC[0]
+  const isAdminSection = ADMIN.includes(section)
+  useAdminKeepAlive(admin && isAdminSection)
 
-  // El aviso de respaldos lleva directo a su tarjeta
+  // Al entrar se revisa el permiso (se pudo abrir desde otra pantalla o ya se acabó)
+  useEffect(refresh, [refresh])
+
+  // El aviso de respaldos lleva directo a su sección, aunque ya se esté en Configuración
   useEffect(() => {
-    if (focus)
-      document.getElementById(focus)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const target = focus ? FOCUS[focus] : undefined
+    if (!target) return
+    const t = setTimeout(() => setChosen(target), 0)
+    return () => clearTimeout(t)
   }, [focus, location.key])
+
+  function choose(id: SectionId): void {
+    setChosen(id)
+    sessionStorage.setItem(SECTION_KEY, id)
+  }
+
+  async function unlock(goTo?: SectionId): Promise<void> {
+    if (await requestAdmin()) choose(goTo ?? (isAdminSection ? section.id : ADMIN[0].id))
+  }
 
   return (
     <div className={pageClass('detail')}>
-      <TechniciansCard />
-      <MessagesCard />
-      <FontSizeCard />
-      <LabelPrinterCard />
-      <DevicesCard />
-      <div id="respaldos" className="scroll-mt-6">
-        <BackupsCard />
+      <div className="grid grid-cols-[16rem_1fr] items-start gap-6">
+        <nav
+          aria-label="Secciones de configuración"
+          className="sticky top-6 flex flex-col gap-1 rounded-2xl border border-border bg-card p-2"
+        >
+          {PUBLIC.map((sec) => (
+            <SectionLink
+              key={sec.id}
+              section={sec}
+              active={sec.id === section.id}
+              onClick={choose}
+            />
+          ))}
+          <div className="mt-2 border-t border-border px-2 pt-3 pb-1">
+            <p className="flex items-center gap-1.5 text-sm font-bold tracking-wide text-muted-foreground uppercase">
+              <KeyRound className="size-4" aria-hidden /> Encargado
+            </p>
+            {admin && (
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Abierto · se cierra en{' '}
+                <span className="tabular-nums">{formatClock(remainingMs)}</span> sin usarlo
+              </p>
+            )}
+          </div>
+          {admin ? (
+            <>
+              {ADMIN.map((sec) => (
+                <SectionLink
+                  key={sec.id}
+                  section={sec}
+                  active={sec.id === section.id}
+                  onClick={choose}
+                />
+              ))}
+              <Button variant="outline" className="mt-2" onClick={() => void lock()}>
+                <Lock aria-hidden /> Bloquear
+              </Button>
+            </>
+          ) : (
+            <Button variant="outline" className="mx-1 mt-1 mb-1" onClick={() => void unlock()}>
+              <KeyRound aria-hidden /> Abrir con PIN
+            </Button>
+          )}
+        </nav>
+
+        <div className="flex min-w-0 flex-col gap-5">
+          {isAdminSection && !admin ? (
+            <LockedSection label={section.label} onUnlock={() => void unlock(section.id)} />
+          ) : (
+            section.render()
+          )}
+        </div>
       </div>
-      <UpdateCard />
-      <LegacyImportCard />
-      <SecurityCard />
-      <TrashCard />
-      <HistoryCard />
     </div>
+  )
+}
+
+function SectionLink({
+  section,
+  active,
+  onClick
+}: Readonly<{
+  section: Section
+  active: boolean
+  onClick: (id: SectionId) => void
+}>): ReactElement {
+  return (
+    <button
+      type="button"
+      aria-current={active ? 'page' : undefined}
+      onClick={() => onClick(section.id)}
+      className={cn(
+        'flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left text-base font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40',
+        active ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-accent'
+      )}
+    >
+      <section.icon className="size-5 shrink-0" aria-hidden />
+      {section.label}
+    </button>
+  )
+}
+
+function LockedSection({
+  label,
+  onUnlock
+}: Readonly<{ label: string; onUnlock: () => void }>): ReactElement {
+  return (
+    <section className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-border bg-card px-6 py-14 text-center">
+      <Lock className="size-10 text-muted-foreground" aria-hidden />
+      <div>
+        <p className="text-xl font-bold text-foreground">{label}</p>
+        <p className="mt-1 text-base text-muted-foreground">
+          Es una opción del encargado: aplica en todas las PCs. Se abre con el PIN.
+        </p>
+      </div>
+      <Button size="lg" onClick={onUnlock}>
+        <KeyRound aria-hidden /> Abrir con PIN
+      </Button>
+    </section>
   )
 }
 

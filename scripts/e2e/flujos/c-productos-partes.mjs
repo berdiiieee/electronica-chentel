@@ -1,5 +1,5 @@
 // Fase C: Productos (pestañas, Vender, Mandar a partes, "Editar no revive", Regresar de partes)
-// y Partes (agrupadas, "Usé 1", Agotadas). Datos solo por la app; no manda WhatsApp.
+// y Partes (agrupadas, "Usé…" con cantidad, Deshacer, Agotadas). Datos solo por la app; no manda WhatsApp.
 //   npm run e2e -- scripts/e2e/flujos/c-productos-partes.mjs
 const check = (ok, msg) => {
   if (!ok) throw new Error('Falló: ' + msg)
@@ -156,15 +156,32 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
     'las dos compras se ven juntas: "Quedan 3"'
   )
   await shot('cp5-partes')
-  for (let i = 0; i < 3; i++) {
+  // "Usé…": las 3 de una vez (salen de las dos compras)
+  const useThree = async (shotName) => {
     await js(
-      `[...(${GROUP}).querySelectorAll('button')].find(b => b.textContent.includes('Usé 1')).click()`
+      `[...(${GROUP}).querySelectorAll('button')].find(b => b.textContent.includes('Usé')).click()`
     )
-    await sleep(500)
+    await waitFor(`!!document.querySelector('#use-qty')`, 'diálogo Usé…')
+    await js(`document.querySelector('#use-qty').select()`)
+    await type('#use-qty', '3')
+    if (shotName) await shot(shotName)
+    await click('Descontar 3', '[role="dialog"]')
+    await waitFor(`!document.querySelector('[role="dialog"]')`, 'cerró Usé…')
   }
+  await useThree('cp5b-use')
   await waitFor(`!(${GROUP})`, 'salió de Disponibles')
+  check(
+    await js(`document.body.innerText.includes('Usaste 3: Fusible Prueba E2E')`),
+    'aviso "Usaste 3"'
+  )
+  // "Deshacer" en el aviso: regresan las 3
+  await click('Deshacer')
+  await waitFor(`(${GROUP})?.querySelectorAll('td')[1].innerText.trim() === '3'`, 'Deshacer')
+  check(true, '"Deshacer" regresó las 3 piezas')
+  await useThree()
+  await waitFor(`!(${GROUP})`, 'salió de Disponibles otra vez')
   await click('Agotadas', '[role="tablist"]')
   await waitFor(`(${GROUP})?.innerText.includes('Agotada')`, 'está en Agotadas')
-  check(true, '"Usé 1" ×3 la mandó a Agotadas')
+  check(true, '"Usé…" 3 la mandó a Agotadas')
   await shot('cp6-agotadas')
 }

@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { requireAdmin } from '../services/admin'
 import {
   getSettingsHandler,
   updateSettingsHandler,
@@ -7,8 +8,10 @@ import {
 
 const router = Router()
 
+// Leer la configuración sí puede cualquiera (la usan las notas); cambiarla y ver el
+// historial es del encargado
 router.get('/', getSettingsHandler)
-router.put('/', updateSettingsHandler)
-router.get('/audit', listAuditHandler)
+router.put('/', requireAdmin, updateSettingsHandler)
+router.get('/audit', requireAdmin, listAuditHandler)
 
 export default router

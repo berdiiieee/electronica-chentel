@@ -49,6 +49,8 @@ export interface DeviceSuggestions {
   deviceType: string | null
   brands: string[]
   defects: string[]
+  /** Lo que suelen dejar con ese aparato (control, base…) */
+  accessories: string[]
 }
 
 export interface ServiceNoteSummary {
@@ -72,13 +74,24 @@ export interface NoteItem {
   notes: string | null
   estimatedCost: number | null
   finalCost: number | null
-  /** pending | completed | delivered | unrepairable | cancelled */
+  /** pending | completed | delivered | unrepairable | cancelled | abandoned */
   status: string
   rework: boolean
   workDone: string | null
   notifiedAt: string | null
   /** Cuándo se le regresó al cliente (también los que no tienen arreglo) */
   deliveredAt: string | null
+  /** Cuándo quedó listo (o "No tiene arreglo") */
+  readyAt?: string | null
+  /** Piezas de Partes que se usaron en este aparato ("Usé…") */
+  partUses?: PartUseInItem[]
+  /** Lo que dejó junto con el aparato: "Cargador, Control" */
+  accessories?: string | null
+  /** Último recordatorio que se le mandó para que pase por él */
+  remindedAt?: string | null
+  reminderCount?: number
+  /** Cuándo se marcó "Se quedó en el taller" */
+  abandonedAt?: string | null
   repairedById: string | null
   originalItemId: string | null
   createdAt: string
@@ -114,6 +127,10 @@ export interface ServiceNote {
   contactCountry?: 'mx' | 'us' | null
   /** Nombre con el que se hizo la nota, si es distinto al del cliente (programa anterior) */
   clientName?: string | null
+  /** Anticipo que dejó (opcional) y cuándo; depositUsedAt = ya se descontó al entregar */
+  deposit?: number | null
+  depositAt?: string | null
+  depositUsedAt?: string | null
   originalNoteId: string | null
   receivedById: string | null
   receivedBy?: { id: string; name: string } | null
@@ -167,6 +184,9 @@ export interface AppSettings {
   templateReceived: string
   templateReady: string
   templateDelivered: string
+  templateReminder: string
+  /** Días sin recoger para que aparezca en "Recordar" */
+  reminderDays: number
 }
 
 export interface TrashContents {
@@ -256,8 +276,53 @@ export interface Part {
   createdAt: string
   updatedAt: string
   sourceProduct?: { id: string; description: string; deletedAt?: string | null } | null
+  /** Los últimos "Usé…" de esta compra */
+  uses?: PartUse[]
+}
+
+/** Un "Usé…": cuántas piezas y, si se dijo, en qué equipo */
+export interface PartUse {
+  id: string
+  quantity: number
+  createdAt: string
+  noteItem: {
+    letter: string
+    note: { id: string; ticketNumber: string; _count: { items: number } }
+  } | null
+}
+
+export interface PartUseInItem {
+  id: string
+  partName: string
+  quantity: number
+  unitCost: number | null
+  createdAt: string
+}
+
+/** Respuesta de POST /parts/consume */
+export interface ConsumeResult {
+  useIds: string[]
+  parts: Part[]
+  noteCode: string | null
 }
 
 export const NOTE_STATUSES = (
-  ['pending', 'completed', 'delivered', 'unrepairable', 'cancelled'] as const
+  ['pending', 'completed', 'delivered', 'unrepairable', 'cancelled', 'abandoned'] as const
 ).map((value) => ({ value, label: NOTE_STATUS_INFO[value].label }))
+
+/** Respuesta de GET /service-notes/reminders */
+export interface ReminderList {
+  days: number
+  notes: ReminderNote[]
+}
+
+export interface ReminderNote {
+  id: string
+  ticketNumber: string
+  clientName: string
+  phone: string | null
+  devices: { id: string; code: string; label: string; status: string }[]
+  readySince: string | null
+  lastReminder: string | null
+  reminders: number
+}

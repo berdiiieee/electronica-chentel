@@ -68,7 +68,7 @@ export function ContactPhone({
         </span>
       )}
       {client && (
-        <Button variant="ghost" size="sm" onClick={start}>
+        <Button variant="outline" onClick={start}>
           <Pencil aria-hidden /> Cambiar número
         </Button>
       )}

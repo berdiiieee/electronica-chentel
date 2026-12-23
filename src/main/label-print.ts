@@ -174,3 +174,11 @@ export function maxLabelScale(design: LabelDesign, margins: LabelMargins): numbe
   const step = LABEL_SCALE_LIMITS.step
   return Math.max(LABEL_SCALE_LIMITS.min, Math.floor(fit / step) * step)
 }
+
+/**
+ * Si el aviso de webContents.print() quiere decir que se canceló el diálogo de imprimir.
+ * En Windows dice "cancelled"; en Mac, "Print job canceled". Cancelar no es un error.
+ */
+export function isPrintCancel(reason: string | undefined): boolean {
+  return !!reason && /cancel/i.test(reason)
+}

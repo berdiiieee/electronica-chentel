@@ -6,6 +6,7 @@ import {
   DEFAULT_LABEL_SETTINGS,
   LABEL_LINE as LINE,
   LABEL_SIZES as SIZES,
+  isPrintCancel,
   labelPrintOptions,
   maxLabelScale,
   type LabelDesign,
@@ -248,7 +249,7 @@ export function printLabels(
       new Promise<PrintResult>((resolve) => {
         win.webContents.print(labelPrintOptions(mode, printer), (success, reason) => {
           if (success) return resolve({ ok: true })
-          if (reason === 'cancelled') return resolve({ ok: false, cancelled: true })
+          if (isPrintCancel(reason)) return resolve({ ok: false, cancelled: true })
           log.warn('[etiqueta] No se imprimió:', reason)
           resolve({
             ok: false,

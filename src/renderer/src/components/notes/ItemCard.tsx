@@ -1,6 +1,8 @@
 import { useState, type ReactElement, type ReactNode } from 'react'
 import {
+  Archive,
   Ban,
+  BellRing,
   CircleCheckBig,
   CircleX,
   MoreHorizontal,
@@ -23,12 +25,14 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { ChoiceChips } from '@/components/common/ChoiceChips'
+import { ListAutocomplete } from '@/components/common/ListAutocomplete'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { cn } from '@/lib/utils'
 import { formatDate, formatMoney } from '@/lib/format'
 import { deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
 import type { NoteItem, Technician } from '@/types'
 import { TEXTAREA_CLASS } from './styles'
+import { useAccessorySuggestions } from './draft-item'
 import { MENU_ITEM } from '@/components/common/menu'
 
 export type ItemAction =
@@ -39,6 +43,7 @@ export type ItemAction =
   | 'back-to-shop'
   | 'labels'
   | 'warranty'
+  | 'keep'
   | 'remove'
 
 export interface ItemEdit {
@@ -48,16 +53,35 @@ export interface ItemEdit {
   serialNumber: string
   defect: string
   notes: string
+  accessories: string
   estimatedCost: string
   finalCost: string
   workDone: string
   repairedById: string | null
 }
 
+function editOf(item: NoteItem): ItemEdit {
+  return {
+    deviceType: item.deviceType ?? '',
+    brand: item.brand,
+    model: item.model ?? '',
+    serialNumber: item.serialNumber ?? '',
+    defect: item.defect,
+    notes: item.notes ?? '',
+    accessories: item.accessories ?? '',
+    estimatedCost: item.estimatedCost?.toString() ?? '',
+    finalCost: item.finalCost?.toString() ?? '',
+    workDone: item.workDone ?? '',
+    repairedById: item.repairedById
+  }
+}
+
 interface ItemCardProps {
   item: NoteItem
   /** ID-1012 o ID-1012-A */
   code: string
+  /** Cuándo se recibió (la fecha de la nota), para el avance */
+  receivedAt: string
   /** Muestra la letra y "Quitar" (la nota tiene varios aparatos) */
   multi: boolean
   technicians: Technician[]
@@ -75,6 +99,7 @@ interface ItemCardProps {
 export function ItemCard({
   item,
   code,
+  receivedAt,
   multi,
   technicians,
   busy,
@@ -92,18 +117,7 @@ export function ItemCard({
     !!item.warranty?.isActive && new Date(item.warranty.endDate).getTime() > now
 
   function startEdit(): void {
-    setEdit({
-      deviceType: item.deviceType ?? '',
-      brand: item.brand,
-      model: item.model ?? '',
-      serialNumber: item.serialNumber ?? '',
-      defect: item.defect,
-      notes: item.notes ?? '',
-      estimatedCost: item.estimatedCost?.toString() ?? '',
-      finalCost: item.finalCost?.toString() ?? '',
-      workDone: item.workDone ?? '',
-      repairedById: item.repairedById
-    })
+    setEdit(editOf(item))
     onEditingChange(true)
   }
 
@@ -114,18 +128,7 @@ export function ItemCard({
 
   async function save(): Promise<void> {
     if (!edit) return
-    const original: ItemEdit = {
-      deviceType: item.deviceType ?? '',
-      brand: item.brand,
-      model: item.model ?? '',
-      serialNumber: item.serialNumber ?? '',
-      defect: item.defect,
-      notes: item.notes ?? '',
-      estimatedCost: item.estimatedCost?.toString() ?? '',
-      finalCost: item.finalCost?.toString() ?? '',
-      workDone: item.workDone ?? '',
-      repairedById: item.repairedById
-    }
+    const original = editOf(item)
     // Solo se manda lo que cambió
     const patch = Object.fromEntries(
       (Object.keys(edit) as (keyof ItemEdit)[])
@@ -162,17 +165,13 @@ export function ItemCard({
         </div>
         <div className="flex flex-col items-end gap-1">
           <StatusBadge status={item.status} className="text-base" />
-          {item.status === 'unrepairable' && item.deliveredAt && (
-            <span className="text-sm text-muted-foreground">
-              Se devolvió el {formatDate(item.deliveredAt)}
-            </span>
-          )}
           {item.rework && <span className="text-sm font-semibold text-foreground">Garantía</span>}
         </div>
       </header>
 
       <div className="flex flex-col gap-5 px-6 py-5">
-        <Progress item={item} />
+        <Progress item={item} receivedAt={receivedAt} />
+        {waiting && <Reminders item={item} />}
 
         {edit ? (
           <EditForm edit={edit} setEdit={setEdit} technicians={technicians} />
@@ -188,9 +187,19 @@ export function ItemCard({
               {item.finalCost !== null ? formatMoney(item.finalCost) : null}
             </Info>
             <Info label="Reparó">{item.repairedBy?.name}</Info>
+            {item.accessories && (
+              <Info label="Dejó con el aparato" wide>
+                <span className="font-semibold">{item.accessories}</span>
+              </Info>
+            )}
             {item.notes && (
               <Info label="Notas" wide>
                 {item.notes}
+              </Info>
+            )}
+            {item.partUses && item.partUses.length > 0 && (
+              <Info label="Piezas usadas (de Partes)" wide>
+                <PartsUsed uses={item.partUses} />
               </Info>
             )}
             {item.workDone && (
@@ -272,9 +281,14 @@ export function ItemCard({
                     {warrantyActive ? 'Entrada por garantía' : 'Garantía vencida'}
                   </DropdownMenuItem>
                 )}
-                {(waiting || item.status === 'cancelled') && (
+                {(waiting || item.status === 'cancelled' || item.status === 'abandoned') && (
                   <DropdownMenuItem className={MENU_ITEM} onSelect={() => onAction('back-to-shop')}>
                     <Undo2 aria-hidden /> Regresar al taller
+                  </DropdownMenuItem>
+                )}
+                {!closed && (
+                  <DropdownMenuItem className={MENU_ITEM} onSelect={() => onAction('keep')}>
+                    <Archive aria-hidden /> No lo recogieron: se queda en el taller…
                   </DropdownMenuItem>
                 )}
                 {!closed && (
@@ -315,11 +329,42 @@ function nextStep(
   return null
 }
 
-function Progress({ item }: Readonly<{ item: NoteItem }>): ReactElement {
+/** "2 × Flyback · 1 × Capacitor 1000 µF — $95.00 en piezas" (juntas las del mismo nombre) */
+function PartsUsed({ uses }: Readonly<{ uses: NonNullable<NoteItem['partUses']> }>): ReactElement {
+  const byName = new Map<string, number>()
+  for (const u of uses) byName.set(u.partName, (byName.get(u.partName) ?? 0) + u.quantity)
+  const cost = uses.reduce((sum, u) => sum + u.quantity * (u.unitCost ?? 0), 0)
+  const unknown = uses.some((u) => u.unitCost === null)
+  return (
+    <>
+      {[...byName].map(([name, n]) => `${n} × ${name}`).join(' · ')}
+      {cost > 0 && (
+        <span className="text-muted-foreground">
+          {' '}
+          — {formatMoney(cost)} en piezas{unknown ? ' (algunas sin costo)' : ''}
+        </span>
+      )}
+    </>
+  )
+}
+
+function Progress({
+  item,
+  receivedAt
+}: Readonly<{ item: NoteItem; receivedAt: string }>): ReactElement {
   if (item.status === 'cancelled') {
     return (
       <p className="rounded-lg bg-secondary px-4 py-2 text-base text-muted-foreground">
         Reparación cancelada.
+      </p>
+    )
+  }
+  if (item.status === 'abandoned') {
+    return (
+      <p className="flex items-center gap-2 rounded-lg bg-secondary px-4 py-2 text-base text-foreground">
+        <Archive className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+        No lo recogieron: se quedó en el taller
+        {item.abandonedAt ? ` el ${formatDate(item.abandonedAt)}` : ''}.
       </p>
     )
   }
@@ -330,6 +375,8 @@ function Progress({ item }: Readonly<{ item: NoteItem }>): ReactElement {
   let current = 0
   if (item.status === 'completed' || unrepairable) current = 1
   if (item.status === 'delivered' || (unrepairable && item.deliveredAt)) current = 2
+  // La fecha de cada paso (las notas de antes de esta versión pueden no tener la de "Listo")
+  const dates = [receivedAt, item.readyAt ?? null, item.deliveredAt]
   return (
     <ol className="flex items-center" aria-label="Avance">
       {steps.map((s, i) => {
@@ -352,7 +399,14 @@ function Progress({ item }: Readonly<{ item: NoteItem }>): ReactElement {
               >
                 {done ? '✓' : i + 1}
               </span>
-              {s}
+              <span className="flex flex-col leading-tight">
+                {s}
+                {done && dates[i] && (
+                  <span className="text-sm font-normal text-muted-foreground">
+                    {formatDate(dates[i])}
+                  </span>
+                )}
+              </span>
             </span>
             {i < steps.length - 1 && (
               <span
@@ -364,6 +418,25 @@ function Progress({ item }: Readonly<{ item: NoteItem }>): ReactElement {
         )
       })}
     </ol>
+  )
+}
+
+/** "Se le avisó el 12 dic · Último recordatorio el 20 dic (2 en total)" */
+function Reminders({ item }: Readonly<{ item: NoteItem }>): ReactElement | null {
+  const parts: string[] = []
+  if (item.notifiedAt) parts.push(`Se le avisó el ${formatDate(item.notifiedAt)}`)
+  if (item.remindedAt) {
+    const n = item.reminderCount ?? 1
+    parts.push(
+      `Último recordatorio el ${formatDate(item.remindedAt)}${n > 1 ? ` (${n} en total)` : ''}`
+    )
+  }
+  if (parts.length === 0) return null
+  return (
+    <p className="-mt-2 flex items-center gap-2 text-base text-muted-foreground">
+      <BellRing className="size-4 shrink-0" aria-hidden />
+      {parts.join(' · ')}
+    </p>
   )
 }
 
@@ -392,6 +465,7 @@ function EditForm({
   setEdit: (e: ItemEdit) => void
   technicians: Technician[]
 }>): ReactElement {
+  const accessories = useAccessorySuggestions(edit.deviceType)
   const field = (
     key: keyof ItemEdit,
     label: string,
@@ -419,6 +493,21 @@ function EditForm({
         {field('finalCost', 'Costo final', { money: true })}
       </div>
       {field('defect', 'Falla *')}
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="edit-accessories">Dejó con el aparato</Label>
+        <ListAutocomplete
+          id="edit-accessories"
+          value={edit.accessories}
+          onChange={(v) => setEdit({ ...edit, accessories: v })}
+          suggestions={accessories}
+          heading="Lo más común con este aparato"
+          placeholder={
+            accessories.length > 0
+              ? `Ej. ${accessories.slice(0, 3).join(', ')}`
+              : 'Ej. cargador, control, funda'
+          }
+        />
+      </div>
       {field('notes', 'Notas')}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="edit-workDone">Trabajo realizado</Label>

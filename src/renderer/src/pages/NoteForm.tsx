@@ -8,6 +8,7 @@ import { ClientPicker } from '@/components/common/ClientPicker'
 import { existingChoice, type ClientChoice } from '@/components/common/client-choice'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { MissingFields } from '@/components/common/MissingFields'
+import { MoneyInput } from '@/components/common/MoneyInput'
 import { DeviceCard } from '@/components/notes/DeviceCard'
 import {
   emptyItem,
@@ -20,10 +21,10 @@ import { PrintLabels } from '@/components/notes/PrintLabels'
 import { DETAIL_WIDTH, pageClass } from '@/components/layout/page-layout'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { formatPhone, onlyDigits } from '@/lib/format'
+import { cleanList, formatMoney, formatPhone, onlyDigits } from '@/lib/format'
 import { codeOf, deviceLabel } from '@/lib/notes'
 import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
-import { toast } from '@/hooks/use-toast'
+import { toast, toastLiftRef } from '@/hooks/use-toast'
 import type {
   Client,
   ClientSearchResult,
@@ -34,8 +35,6 @@ import type {
 
 const MAX_ITEMS = 10
 const LETTERS = 'ABCDEFGHIJ'
-
-const DEFAULT_NOTE_CHIPS = ['Con cargador', 'Sin cargador', 'Con control', 'Con cable de corriente']
 
 interface CreatedNote {
   note: ServiceNote
@@ -53,13 +52,14 @@ export default function NoteForm(): ReactElement {
   // Catálogos
   const [deviceTypes, setDeviceTypes] = useState<DeviceTypeResponse[]>([])
   const [technicians, setTechnicians] = useState<Technician[]>([])
-  const [noteChips, setNoteChips] = useState<string[]>(DEFAULT_NOTE_CHIPS)
 
   // Datos de la nota
   const [client, setClient] = useState<ClientChoice | null>(null)
   const [items, setItems] = useState<DraftItem[]>(() => [emptyItem()])
   const [receivedById, setReceivedById] = useState<string | null>(null)
   const [sendWhatsApp, setSendWhatsApp] = useState(true)
+  /** Anticipo (casi nunca): se descuenta al entregar */
+  const [deposit, setDeposit] = useState('')
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -92,11 +92,6 @@ export default function NoteForm(): ReactElement {
         else if (list.length === 1) setReceivedById(list[0].id)
       })
       .catch(() => setTechnicians([]))
-    api<{ text: string }[]>('/note-suggestions')
-      .then((data) => {
-        if (data.length > 0) setNoteChips(data.map((d) => d.text))
-      })
-      .catch(() => undefined)
     if (presetClientId) {
       api<Client>(`/clients/${presetClientId}`)
         .then((c) => {
@@ -162,9 +157,12 @@ export default function NoteForm(): ReactElement {
     else missing.push(...m)
   })
   if (needsTechnician && !receivedById) missing.push('quién recibió')
+  const depositValue = deposit.trim() === '' ? null : Number(deposit)
+  if (depositValue != null && (!Number.isFinite(depositValue) || depositValue < 0))
+    missing.push('un anticipo válido')
   const canSubmit = missing.length === 0 && !submitting
 
-  const hasData = !!client || items.some(itemHasData)
+  const hasData = !!client || items.some(itemHasData) || deposit.trim() !== ''
 
   /* ---------------- guardar ---------------- */
 
@@ -228,9 +226,11 @@ export default function NoteForm(): ReactElement {
             serialNumber: it.serialNumber.trim() || undefined,
             defect: it.defect.trim(),
             notes: it.notes.trim() || undefined,
+            accessories: cleanList(it.accessories) || undefined,
             estimatedCost: it.estimatedCost.trim() !== '' ? Number(it.estimatedCost) : undefined
           })),
           receivedById: receivedById ?? undefined,
+          deposit: depositValue ? depositValue : undefined,
           sendWhatsApp,
           ...contact
         })
@@ -264,6 +264,7 @@ export default function NoteForm(): ReactElement {
   function resetForm(): void {
     setClient(null)
     setItems([emptyItem()])
+    setDeposit('')
     setSendWhatsApp(true)
     setError('')
     setCreated(null)
@@ -328,7 +329,6 @@ export default function NoteForm(): ReactElement {
             item={it}
             letter={multi ? LETTERS[i] : null}
             deviceTypes={deviceTypes}
-            noteChips={noteChips}
             firstNumber={firstNumber}
             onChange={(patch) => updateItem(it.key, patch)}
             onRemove={multi ? () => removeItem(it.key) : undefined}
@@ -371,7 +371,8 @@ export default function NoteForm(): ReactElement {
               No hay técnicos registrados.{' '}
               <Link
                 to="/settings"
-                className="font-semibold text-primary underline-offset-4 hover:underline"
+                state={{ focus: 'tecnicos' }}
+                className="font-semibold text-foreground underline underline-offset-4"
               >
                 Agrégalos en Configuración
               </Link>{' '}
@@ -379,10 +380,29 @@ export default function NoteForm(): ReactElement {
             </p>
           )}
         </Section>
+
+        {/* Anticipo: casi nunca se pide, pero hay quien prefiere dejar algo */}
+        <section className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-border bg-card px-6 py-4">
+          <label htmlFor="note-deposit" className="text-lg font-bold text-foreground">
+            ¿Dejó anticipo?{' '}
+            <span className="text-base font-normal text-muted-foreground">Opcional</span>
+          </label>
+          <div className="w-44">
+            <MoneyInput id="note-deposit" value={deposit} onChange={setDeposit} placeholder="0" />
+          </div>
+          <p className="text-base text-muted-foreground">
+            {depositValue
+              ? `Se le descuentan ${formatMoney(depositValue)} al entregar.`
+              : 'Si deja dinero, se descuenta al entregar.'}
+          </p>
+        </section>
       </div>
 
       {/* Barra fija para guardar */}
-      <div className="sticky bottom-0 z-20 mt-auto border-t border-border bg-card/95 backdrop-blur">
+      <div
+        ref={toastLiftRef}
+        className="sticky bottom-0 z-20 mt-auto border-t border-border bg-card/95 backdrop-blur"
+      >
         <div className={cn('mx-auto flex w-full flex-col gap-3 px-8 py-4', DETAIL_WIDTH)}>
           {error && (
             <p
@@ -500,9 +520,19 @@ function NoteCreated({
               <span className="min-w-0">
                 <span className="text-foreground">{deviceLabel(it)}</span>
                 <span className="text-muted-foreground"> · Falla: {it.defect}</span>
+                {it.accessories && (
+                  <span className="block text-base text-muted-foreground">
+                    Dejó: {it.accessories}
+                  </span>
+                )}
               </span>
             </div>
           ))}
+          {note.deposit != null && Number(note.deposit) > 0 && (
+            <p className="mt-2 font-semibold text-foreground">
+              Anticipo: {formatMoney(Number(note.deposit))}
+            </p>
+          )}
         </div>
         <PrintLabels
           noteId={note.id}

@@ -45,12 +45,15 @@ export function groupParts(parts: Part[]): PartGroup[] {
 }
 
 /**
- * Cuál pieza descontar con "Usé 1": primero las compradas (las de un producto se
- * pueden necesitar para "Regresar de partes"), y de ésas la más vieja.
+ * En qué orden se descuentan las piezas con "Usé…": primero las compradas (las de un
+ * producto se pueden necesitar para "Regresar de partes"), y de cada tipo la más vieja.
  */
-export function partToUse(group: PartGroup): Part | null {
+export function partsToUse(group: PartGroup): Part[] {
   const withStock = group.parts.filter((p) => p.quantity > 0)
-  return withStock.find((p) => p.origin === 'purchased') ?? withStock[0] ?? null
+  return [
+    ...withStock.filter((p) => p.origin === 'purchased'),
+    ...withStock.filter((p) => p.origin !== 'purchased')
+  ]
 }
 
 /** "3 compradas · 2 de “Laptop HP”" */

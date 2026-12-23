@@ -16,9 +16,13 @@ export default async ({ js, shot, waitFor, clickText, api }) => {
   const before = await api('GET', '/service-notes?limit=1')
   check(before.ok, 'lee las notas antes de traer nada')
 
+  // Es una opción del encargado: el PIN se pide con su ventana (probada en otros flujos)
+  check((await api('POST', '/admin/unlock', { pin: '1234' })).ok, 'desbloquea con el PIN')
   await js(`location.hash = '#/settings'`)
+  await waitFor(`document.body.innerText.includes('se cierra en')`, 'encargado')
+  await clickText('Traer datos del programa anterior', 'nav button')
   await waitFor(
-    `document.body.innerText.includes('Traer datos del programa anterior')`,
+    `document.body.innerText.includes('Elegir el archivo del programa anterior')`,
     'tarjeta del programa anterior'
   )
   check(
@@ -35,8 +39,8 @@ export default async ({ js, shot, waitFor, clickText, api }) => {
   )
   await shot('importar-resumen')
 
-  // El PIN se pide con su ventana (probada en otros flujos); aquí se desbloquea antes
-  check((await api('POST', '/admin/unlock', { pin: '1234' })).ok, 'desbloquea con el PIN')
+  // Por si el permiso se acabó mientras se leía el archivo
+  check((await api('POST', '/admin/unlock', { pin: '1234' })).ok, 'el PIN sigue abierto')
   check((await clickText('Traer los datos')) === 'clic', 'botón Traer los datos')
   await waitFor(
     `document.body.innerText.includes('¿Traer los datos del programa anterior?')`,

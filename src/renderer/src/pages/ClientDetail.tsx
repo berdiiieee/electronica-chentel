@@ -30,7 +30,8 @@ interface Form {
 function toForm(c: Client): Form {
   return {
     name: c.name,
-    phone: c.phone ?? '',
+    // Con espacios, como en el resto del programa (al guardar se quitan)
+    phone: c.phone ? formatPhone(c.phone) : '',
     isUS: c.phoneCountry === 'us',
     email: c.email ?? '',
     address: c.address ?? '',
@@ -190,6 +191,30 @@ export default function ClientDetail(): ReactElement {
         </Button>
       </section>
 
+      {/* Primero sus notas: casi siempre se abre la ficha para ver qué ha traído */}
+      <section className="flex flex-col gap-3">
+        <h2 className="text-xl font-bold">
+          Sus notas <span className="font-normal text-muted-foreground">({client.noteCount})</span>
+        </h2>
+        {notePages.loading && notes.length === 0 ? (
+          <p className="text-lg text-muted-foreground">Cargando notas…</p>
+        ) : notes.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-lg text-muted-foreground">
+            Todavía no tiene notas.
+          </p>
+        ) : (
+          <TableScroll
+            className="max-h-[32rem]"
+            rows={notes.length}
+            hasMore={notePages.hasMore}
+            loadingMore={notePages.loadingMore}
+            onEndReached={notePages.loadMore}
+          >
+            <NotesTable notes={notes} hideClient label="Notas del cliente" />
+          </TableScroll>
+        )}
+      </section>
+
       <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card px-6 py-5">
         <h2 className="text-xl font-bold">Datos del cliente</h2>
         <div className="grid grid-cols-2 gap-4">
@@ -291,29 +316,6 @@ export default function ClientDetail(): ReactElement {
         </div>
         {dirty && !phoneOk && (
           <p className="text-base font-semibold text-warning">El teléfono debe tener 10 dígitos.</p>
-        )}
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <h2 className="text-xl font-bold">
-          Sus notas <span className="font-normal text-muted-foreground">({client.noteCount})</span>
-        </h2>
-        {notePages.loading && notes.length === 0 ? (
-          <p className="text-lg text-muted-foreground">Cargando notas…</p>
-        ) : notes.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-lg text-muted-foreground">
-            Todavía no tiene notas.
-          </p>
-        ) : (
-          <TableScroll
-            className="max-h-[32rem]"
-            rows={notes.length}
-            hasMore={notePages.hasMore}
-            loadingMore={notePages.loadingMore}
-            onEndReached={notePages.loadMore}
-          >
-            <NotesTable notes={notes} hideClient label="Notas del cliente" />
-          </TableScroll>
         )}
       </section>
     </div>

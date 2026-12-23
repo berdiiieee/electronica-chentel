@@ -89,6 +89,12 @@ model ServiceNote {
   receivedById String?     @map("received_by_id")
   receivedBy   Technician? @relation("ReceivedBy", fields: [receivedById], references: [id])
 
+  /// Anticipo que dejó el cliente (opcional) y cuándo. Se descuenta en la primera entrega
+  /// (depositUsedAt); si nunca se entrega, el dinero ya entró el día que lo dejó.
+  deposit       Decimal?  @map("deposit")
+  depositAt     DateTime? @map("deposit_at")
+  depositUsedAt DateTime? @map("deposit_used_at")
+
   /// Si es un reingreso por garantía: la nota original (el aparato está en NoteItem.originalItemId)
   originalNoteId String?       @map("original_note_id")
   originalNote   ServiceNote?  @relation("WarrantyChain", fields: [originalNoteId], references: [id])
@@ -118,7 +124,7 @@ model NoteItem {
   notes         String?
   estimatedCost Decimal?  @map("estimated_cost")
   finalCost     Decimal?  @map("final_cost")
-  /// pending | completed | delivered | unrepairable | cancelled
+  /// pending | completed | delivered | unrepairable | cancelled | abandoned (se quedó en el taller)
   status        String    @default("pending")
   rework        Boolean   @default(false)
   workDone      String?   @map("work_done")
@@ -126,6 +132,15 @@ model NoteItem {
   notifiedAt    DateTime? @map("notified_at")
   /// Cuándo se le regresó al cliente (también los que no tienen arreglo)
   deliveredAt   DateTime? @map("delivered_at")
+  /// Cuándo quedó listo (o "No tiene arreglo"). Para las fechas de cada paso y el tiempo de reparación
+  readyAt       DateTime? @map("ready_at")
+  /// Lo que dejó con el aparato: "Control, Base" (opcional, separado por comas)
+  accessories   String?
+  /// Último recordatorio de WhatsApp para que lo recojan (se manda a mano) y cuántos van
+  remindedAt    DateTime? @map("reminded_at")
+  reminderCount Int       @default(0) @map("reminder_count")
+  /// Cuándo se quedó en el taller porque no lo recogieron (status = abandoned)
+  abandonedAt   DateTime? @map("abandoned_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
@@ -141,6 +156,7 @@ model NoteItem {
   warrantyItems  NoteItem[] @relation("ItemWarrantyChain")
 
   warranty Warranty?
+  partUses PartUse[]
 
   @@unique([noteId, letter])
   @@index([repairedById])
@@ -238,9 +254,32 @@ model Part {
 
   // Si el producto se borra, la parte se queda en el inventario
   sourceProduct Product? @relation(fields: [sourceProductId], references: [id], onDelete: SetNull)
+  uses          PartUse[]
 
   @@index([deletedAt])
   @@map("parts")
+}
+
+/// Cada vez que se usan piezas ("Usé…"): cuántas, de qué compra y, si se dijo, en qué
+/// aparato. Guarda el nombre y el costo de cada una para que las cuentas no cambien si
+/// la parte se borra después.
+model PartUse {
+  id        String   @id @default(cuid())
+  partName  String   @map("part_name")
+  quantity  Int
+  unitCost  Decimal? @map("unit_cost")
+  device    String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  partId     String?   @map("part_id")
+  part       Part?     @relation(fields: [partId], references: [id], onDelete: SetNull)
+  noteItemId String?   @map("note_item_id")
+  noteItem   NoteItem? @relation(fields: [noteItemId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([partId])
+  @@index([noteItemId])
+  @@map("part_uses")
 }
 
 model DeviceType {

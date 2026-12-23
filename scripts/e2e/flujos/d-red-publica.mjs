@@ -5,13 +5,17 @@ const check = (ok, msg) => {
   console.log('✓', msg)
 }
 
-export default async ({ js, shot, waitFor }) => {
+export default async ({ js, shot, waitFor, clickText, api }) => {
   if (process.env.CHENTEL_E2E_FAKE_NETWORK !== 'Public') {
     throw new Error('Corre esta prueba con CHENTEL_E2E_FAKE_NETWORK=Public')
   }
   await waitFor(`document.body.innerText.includes('Nueva nota')`, 'app lista', 20000)
+  // PCs enlazadas es del encargado
+  check((await api('POST', '/admin/unlock', { pin: '1234' })).ok, 'desbloquea con el PIN')
   await js(`location.hash = '#/settings'`)
-  await waitFor(`document.body.innerText.includes('PCs enlazadas')`, 'tarjeta de PCs enlazadas')
+  await waitFor(`document.body.innerText.includes('se cierra en')`, 'encargado')
+  await clickText('PCs enlazadas', 'nav button')
+  await waitFor(`document.body.innerText.includes('Enlazar otra PC')`, 'tarjeta de PCs enlazadas')
   await waitFor(`document.body.innerText.includes('como “Pública”')`, 'aviso de red pública', 10000)
   const text = await js('document.body.innerText')
   check(

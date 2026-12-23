@@ -40,10 +40,10 @@ export default function Setup({
   return (
     <div className="flex h-screen flex-col overflow-auto bg-background">
       <header className="flex h-16 shrink-0 items-center gap-2.5 border-b border-border bg-card px-8">
-        <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+        <span className="flex size-9 items-center justify-center rounded-lg bg-brand text-brand-foreground">
           <Wrench className="size-5" aria-hidden />
         </span>
-        <span className="text-lg font-extrabold tracking-tight text-primary">
+        <span className="text-lg font-extrabold tracking-tight text-brand">
           ELECTRÓNICA CHENTEL
         </span>
         <span className="ml-3 text-lg font-semibold text-muted-foreground">

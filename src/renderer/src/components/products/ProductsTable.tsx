@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react'
+import { useRef, type ReactElement } from 'react'
 import {
   CircleDollarSign,
   MoreHorizontal,
@@ -20,6 +20,7 @@ import {
 import { MENU_ITEM } from '@/components/common/menu'
 import { ROW, TABLE, TD, TH, THEAD } from '@/components/common/table-styles'
 import { formatDate, formatMoney } from '@/lib/format'
+import { useContainerRem } from '@/lib/use-container-rem'
 import {
   PRODUCT_STATUS_LABEL,
   cleanNotes,
@@ -56,12 +57,17 @@ export function ProductsTable({
   busyId: string | null
   onAction: (action: ProductAction, product: Product) => void
 }>): ReactElement {
+  const ref = useRef<HTMLTableElement>(null)
+  const width = useContainerRem(ref)
+  // Sin espacio para el nombre (ventana chica o letra Grande) se quita "Comprado"
+  const fixed = 8 + 9 + 9 + 8 + 27 + (showStatus ? 8 : 0)
+  const showBought = !width || width >= fixed + 18
   return (
-    <table className={TABLE} aria-label="Productos">
+    <table ref={ref} className={TABLE} aria-label="Productos">
       <colgroup>
         <col />
         {showStatus && <col className="w-[8rem]" />}
-        <col className="w-[8rem]" />
+        {showBought && <col className="w-[8rem]" />}
         <col className="w-[9rem]" />
         <col className="w-[9rem]" />
         <col className="w-[8rem]" />
@@ -71,7 +77,7 @@ export function ProductsTable({
         <tr>
           <th className={TH}>Producto</th>
           {showStatus && <th className={TH}>Estado</th>}
-          <th className={TH}>Comprado</th>
+          {showBought && <th className={TH}>Comprado</th>}
           <th className={cn(TH, 'text-right')}>Costo</th>
           <th className={cn(TH, 'text-right')}>Precio</th>
           <th className={cn(TH, 'text-right')}>Ganancia</th>
@@ -86,6 +92,7 @@ export function ProductsTable({
             key={p.id}
             product={p}
             showStatus={showStatus}
+            showBought={showBought}
             busy={busyId === p.id}
             onAction={onAction}
           />
@@ -111,11 +118,13 @@ function Money({
 function ProductTableRow({
   product: p,
   showStatus,
+  showBought,
   busy,
   onAction
 }: Readonly<{
   product: Product
   showStatus: boolean
+  showBought: boolean
   busy: boolean
   onAction: (action: ProductAction, product: Product) => void
 }>): ReactElement {
@@ -154,9 +163,11 @@ function ProductTableRow({
           </span>
         </td>
       )}
-      <td className={cn(TD, 'whitespace-nowrap text-muted-foreground')}>
-        {formatDate(p.createdAt)}
-      </td>
+      {showBought && (
+        <td className={cn(TD, 'whitespace-nowrap text-muted-foreground')}>
+          {formatDate(p.createdAt)}
+        </td>
+      )}
       <td className={cn(TD, 'text-right')}>
         <Money
           value={formatMoney(totalCost(p))}

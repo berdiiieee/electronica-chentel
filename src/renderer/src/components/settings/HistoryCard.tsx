@@ -60,7 +60,8 @@ export function HistoryCard(): ReactElement {
   const [filter, setFilter] = useState<Filter>('all')
 
   const load = useCallback(() => {
-    api<AuditEntry[]>('/settings/audit?limit=200')
+    // Solo se ve con el permiso del encargado: si se acabó, no abrir el teclado solo
+    api<AuditEntry[]>('/settings/audit?limit=200', { noPinPrompt: true })
       .then(setEntries)
       .catch(() => setEntries([]))
   }, [])

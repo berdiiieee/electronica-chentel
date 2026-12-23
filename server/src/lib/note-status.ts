@@ -2,7 +2,8 @@
  * Reglas de los aparatos de una nota (sin base de datos, para poder probarlas).
  *
  * Estados de un aparato: pending (en taller) | completed (listo) | delivered |
- * unrepairable (no tiene arreglo) | cancelled.
+ * unrepairable (no tiene arreglo) | cancelled | abandoned (no lo recogieron: se quedó en
+ * el taller, para partes o venta).
  * Un aparato "sin arreglo" sigue físicamente en el taller hasta que se le
  * regresa al cliente (deliveredAt), así que cuenta como "esperando al cliente".
  */
@@ -26,9 +27,10 @@ export function oldInShopCutoff(now: Date = new Date()): Date {
   return new Date(now.getTime() - OLD_IN_SHOP_DAYS * 24 * 60 * 60 * 1000)
 }
 
-/** El aparato ya no está en el taller (se entregó, se devolvió o se canceló). */
+/** El aparato ya no está pendiente (se entregó, se devolvió, se canceló o se quedó en el taller). */
 export function isItemClosed(item: ItemState): boolean {
-  if (item.status === 'delivered' || item.status === 'cancelled') return true
+  if (item.status === 'delivered' || item.status === 'cancelled' || item.status === 'abandoned')
+    return true
   return item.status === 'unrepairable' && !!item.deliveredAt
 }
 
@@ -47,14 +49,15 @@ export function isItemDeliverable(item: ItemState): boolean {
  * Estado de la nota completa, para las pestañas de la lista:
  * - pending ("En taller") si algún aparato sigue en reparación;
  * - completed ("Listos") si ya ninguno está en reparación pero falta entregar alguno;
- * - cancelled si todos se cancelaron;
+ * - cancelled si ninguno se le entregó al cliente (todos cancelados o que se quedaron en el
+ *   taller): no salen en "Entregados";
  * - delivered en cualquier otro caso (todos entregados, devueltos o cancelados).
  */
 export function summarizeNoteStatus(items: ItemState[]): NoteSummaryStatus {
   if (items.length === 0) return 'cancelled'
   if (items.some((i) => i.status === 'pending')) return 'pending'
   if (items.some(isItemWaitingPickup)) return 'completed'
-  if (items.every((i) => i.status === 'cancelled')) return 'cancelled'
+  if (items.every((i) => i.status === 'cancelled' || i.status === 'abandoned')) return 'cancelled'
   return 'delivered'
 }
 

@@ -1,22 +1,20 @@
 import type { ReactElement } from 'react'
-import { TriangleAlert } from 'lucide-react'
-
-/** Une una lista en español: ["a","b","c"] → "a, b y c" */
-function joinEs(items: string[]): string {
-  if (items.length <= 1) return items.join('')
-  return `${items.slice(0, -1).join(', ')} y ${items[items.length - 1]}`
-}
+import { ListChecks } from 'lucide-react'
+import { joinEs } from '@/lib/format'
 
 /**
  * Explica por qué el botón de guardar está desactivado, en lugar de dejarlo
- * gris sin decir nada.
+ * gris sin decir nada. Va en gris, no en color de alerta: es lo que falta llenar,
+ * no un error (antes regañaba desde que se abría el diálogo).
  */
 export function MissingFields({ missing }: Readonly<{ missing: string[] }>): ReactElement | null {
   if (missing.length === 0) return null
   return (
-    <p className="flex items-center gap-2 text-base font-medium text-warning" role="status">
-      <TriangleAlert className="size-5 shrink-0" aria-hidden />
-      Falta: {joinEs(missing)}
+    <p className="flex items-center gap-2 text-base text-muted-foreground" role="status">
+      <ListChecks className="size-5 shrink-0" aria-hidden />
+      <span>
+        Para guardar falta: <span className="font-semibold text-foreground">{joinEs(missing)}</span>
+      </span>
     </p>
   )
 }

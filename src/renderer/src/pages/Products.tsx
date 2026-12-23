@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Loader2, PackagePlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SearchBox } from '@/components/common/SearchBox'
@@ -36,8 +37,9 @@ const EMPTY: Record<ProductStatus, string> = {
   scrapped: 'No hay productos mandados a partes.'
 }
 
-function savedTab(): ProductStatus {
-  const v = localStorage.getItem(TAB_KEY)
+function savedTab(wanted?: string): ProductStatus {
+  // Desde otra pantalla se puede pedir una pestaña ("Ver en Mis productos")
+  const v = wanted ?? localStorage.getItem(TAB_KEY)
   return TABS.some((t) => t.value === v) ? (v as ProductStatus) : 'for_sale'
 }
 
@@ -48,7 +50,8 @@ type OpenDialog =
 
 export default function Products(): ReactElement {
   const [confirmDialog, confirm] = useConfirm()
-  const [tab, setTab] = useState<ProductStatus>(savedTab)
+  const wantedTab = (useLocation().state as { tab?: string } | null)?.tab
+  const [tab, setTab] = useState<ProductStatus>(() => savedTab(wantedTab))
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   const [products, setProducts] = useState<Product[]>([])
@@ -194,7 +197,7 @@ export default function Products(): ReactElement {
           Buscando “{query}” en todos los productos.{' '}
           <button
             type="button"
-            className="cursor-pointer font-semibold text-primary hover:underline"
+            className="cursor-pointer font-semibold text-foreground underline underline-offset-4 hover:text-primary-hover"
             onClick={() => setSearch('')}
           >
             Quitar búsqueda

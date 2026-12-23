@@ -659,3 +659,37 @@ export const CATALOG: CatalogEntry[] = [
     ]
   }
 ]
+
+/**
+ * Lo que más suelen dejar junto con cada aparato (sugerencias de "¿Dejó algo más?").
+ * Al usarse el programa, lo que más se escribe para ese aparato sale primero.
+ */
+export const ACCESSORIES: Record<string, string[]> = {
+  Smartphone: ['Funda', 'Chip', 'Memoria', 'Cargador', 'Cable USB'],
+  PC: ['Cable de corriente', 'Teclado', 'Mouse', 'Cable de video'],
+  Laptop: ['Cargador', 'Funda', 'Mochila', 'Mouse'],
+  'All-in-One (AIO)': ['Cable de corriente', 'Cargador', 'Teclado', 'Mouse'],
+  Tablet: ['Cargador', 'Funda', 'Cable USB', 'Lápiz'],
+  'TV / Television': ['Control', 'Base', 'Patas', 'Cable de corriente', 'Tornillos'],
+  Monitor: ['Base', 'Cable de corriente', 'Cable HDMI', 'Eliminador'],
+  Microondas: ['Plato', 'Aro giratorio'],
+  'Bocina / Altavoz': ['Cargador', 'Cable de corriente', 'Control', 'Micrófono', 'Cable auxiliar'],
+  'Patineta eléctrica': ['Cargador'],
+  Consola: ['Control', 'Cable HDMI', 'Cable de corriente', 'Base', 'Juego'],
+  Impresora: ['Cable de corriente', 'Cable USB', 'Cartuchos'],
+  'Router / Módem': ['Eliminador', 'Cable de red', 'Antenas'],
+  Licuadora: ['Vaso', 'Tapa'],
+  Aspiradora: ['Cargador', 'Manguera', 'Filtro', 'Cepillos'],
+  Secadora: ['Boquilla', 'Difusor'],
+  'Cargador / Fuente': ['Cable de corriente', 'Cable USB'],
+  Batería: ['Cargador'],
+  'Plancha de pelo': ['Funda'],
+  'Aire acondicionado': ['Control'],
+  'Freidora de aire': ['Canasta', 'Charola'],
+  'Calentador / Calefactor': ['Control'],
+  Proyector: ['Control', 'Cable de corriente', 'Cable HDMI', 'Funda'],
+  'Abanico / Ventilador': ['Base', 'Control', 'Aspas', 'Rejilla']
+}
+
+/** Para un aparato que no está en el catálogo */
+export const GENERAL_ACCESSORIES = ['Cargador', 'Control', 'Cable de corriente', 'Funda', 'Caja']

@@ -51,6 +51,8 @@ export default async ({ js, api, sleep, shot, userData, waitFor, pid }) => {
   const name = 'Prueba Empacada'
   const before = await api('GET', '/technicians')
   if (!before.data.some((t) => t.name === name)) {
+    // Dar de alta técnicos es del encargado
+    await api('POST', '/admin/unlock', { pin: '1234' })
     const r = await api('POST', '/technicians', { name })
     if (r.status !== 201) throw new Error('No se pudo crear el técnico: ' + JSON.stringify(r))
     console.log('✓ técnico creado (vuelve a correr el flujo para ver que se conserva)')

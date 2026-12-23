@@ -15,7 +15,9 @@ import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { formatDate, formatPhone, onlyDigits } from '@/lib/format'
-import type { ClientSearchResult } from '@/types'
+import type { ClientSearchResult, NotePage, ServiceNote } from '@/types'
+import { Link } from 'react-router-dom'
+import { StatusBadge } from '@/components/common/StatusBadge'
 import {
   clientPhones,
   existingChoice,
@@ -24,7 +26,7 @@ import {
 } from './client-choice'
 
 export type { ClientChoice, ContactChoice } from './client-choice'
-import { deviceLabel, joinEs } from '@/lib/notes'
+import { daysLabel, daysSince, deviceLabel, joinEs } from '@/lib/notes'
 
 interface ClientPickerProps {
   value: ClientChoice | null
@@ -237,7 +239,7 @@ function ClientSearch({
             onMouseEnter={() => setHighlight(results.length)}
             onClick={startNew}
             className={cn(
-              'flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left text-lg font-semibold text-primary',
+              'flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left text-lg font-semibold text-foreground underline-offset-4',
               highlight === results.length ? 'bg-primary-soft' : 'hover:bg-accent'
             )}
           >
@@ -277,6 +279,62 @@ function SelectedClientCard({
         </Button>
       </div>
       <PhoneChooser client={client} value={contact} onChange={onContact} />
+      <AlreadyInShop clientId={client.id} />
+    </div>
+  )
+}
+
+/**
+ * "Ya tiene equipos aquí": muchas veces el cliente viene a recoger, no a dejar. Así no
+ * se hace una nota de más (y se ve si alguno ya está listo para entregar).
+ */
+function AlreadyInShop({ clientId }: Readonly<{ clientId: string }>): ReactElement | null {
+  const [notes, setNotes] = useState<ServiceNote[]>([])
+  useEffect(() => {
+    let alive = true
+    api<NotePage>(`/service-notes?clientId=${encodeURIComponent(clientId)}&limit=50`)
+      .then((page) => {
+        if (alive)
+          setNotes(page.notes.filter((n) => n.status === 'pending' || n.status === 'completed'))
+      })
+      .catch(() => alive && setNotes([]))
+    return () => {
+      alive = false
+    }
+  }, [clientId])
+  if (notes.length === 0) return null
+  const items = notes.flatMap((n) =>
+    n.items
+      .filter((i) => i.status === 'pending' || i.status === 'completed')
+      .map((i) => ({ note: n, item: i }))
+  )
+  const ready = items.filter((x) => x.item.status === 'completed').length
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3" role="status">
+      <p className="flex items-center gap-2 text-base font-semibold text-amber-900">
+        <TriangleAlert className="size-5 shrink-0" aria-hidden />
+        Ya tiene {items.length === 1 ? '1 equipo' : `${items.length} equipos`} aquí
+        {ready > 0 && ` (${ready === 1 ? '1 listo' : `${ready} listos`} para entregar)`}. ¿Viene a
+        recoger?
+      </p>
+      <ul className="mt-2 flex flex-col gap-1.5">
+        {items.slice(0, 5).map(({ note, item }) => (
+          <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base">
+            <span className="font-mono font-bold">
+              {note.items.length > 1 ? `${note.ticketNumber}-${item.letter}` : note.ticketNumber}
+            </span>
+            <span className="min-w-0 truncate">{deviceLabel(item) || 'Aparato'}</span>
+            <StatusBadge status={item.status} />
+            <span className="text-muted-foreground">{daysLabel(daysSince(note.date))}</span>
+            <Link
+              to={`/notes/${note.id}`}
+              className="ml-auto font-semibold text-foreground underline underline-offset-4"
+            >
+              Abrir nota
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -341,7 +399,7 @@ export function PhoneChooser({
               className={cn(
                 'flex h-11 cursor-pointer items-center gap-2 rounded-lg border-2 px-4 font-mono text-lg transition-colors',
                 selected
-                  ? 'border-primary bg-primary-soft font-bold text-primary'
+                  ? 'border-primary bg-primary font-bold text-primary-foreground'
                   : 'border-border bg-card text-foreground hover:bg-accent'
               )}
             >
@@ -362,7 +420,7 @@ export function PhoneChooser({
           className={cn(
             'flex h-11 cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed px-4 text-base font-semibold transition-colors',
             value.isNew
-              ? 'border-primary bg-primary-soft text-primary'
+              ? 'border-primary border-solid bg-primary text-primary-foreground'
               : 'border-input bg-card text-foreground hover:bg-accent'
           )}
         >
