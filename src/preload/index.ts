@@ -142,6 +142,17 @@ const chentel = {
     ipcRenderer.invoke('chentel:get-label-print-mode'),
   setLabelPrintMode: (mode: 'vertical' | 'controlador' | 'horizontal'): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('chentel:set-label-print-mode', mode),
+  /** Márgenes de la etiqueta en mm (izquierdo y derecho), de esta PC */
+  getLabelMargins: (): Promise<{ left: number; right: number }> =>
+    ipcRenderer.invoke('chentel:get-label-margins'),
+  setLabelMargins: (margins: {
+    left: number
+    right: number
+  }): Promise<{ left: number; right: number }> =>
+    ipcRenderer.invoke('chentel:set-label-margins', margins),
+  /** Imagen (data URL) de la etiqueta de prueba con esos márgenes */
+  labelPreview: (margins?: { left: number; right: number }): Promise<string | null> =>
+    ipcRenderer.invoke('chentel:label-preview', margins),
 
   chooseFolder: (defaultPath?: string): Promise<string | null> =>
     ipcRenderer.invoke('chentel:choose-folder', defaultPath),

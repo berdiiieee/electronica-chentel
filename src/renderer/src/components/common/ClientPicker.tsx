@@ -1,5 +1,13 @@
 import { useEffect, useId, useRef, useState, type ReactElement, type Ref } from 'react'
-import { ArrowLeft, Search, TriangleAlert, UserPlus, UserRound, CircleCheck } from 'lucide-react'
+import {
+  ArrowLeft,
+  CircleCheck,
+  Plus,
+  Search,
+  TriangleAlert,
+  UserPlus,
+  UserRound
+} from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -8,18 +16,15 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { formatDate, formatPhone, onlyDigits } from '@/lib/format'
 import type { ClientSearchResult } from '@/types'
-import { deviceLabel, joinEs } from '@/lib/notes'
+import {
+  clientPhones,
+  existingChoice,
+  type ClientChoice,
+  type ContactChoice
+} from './client-choice'
 
-export type ClientChoice =
-  | { kind: 'existing'; client: ClientSearchResult }
-  | {
-      kind: 'new'
-      name: string
-      phone: string
-      isUS: boolean
-      /** Nombre del cliente que ya tiene este teléfono (si lo hay) */
-      takenBy?: string | null
-    }
+export type { ClientChoice, ContactChoice } from './client-choice'
+import { deviceLabel, joinEs } from '@/lib/notes'
 
 interface ClientPickerProps {
   value: ClientChoice | null
@@ -48,7 +53,14 @@ export function ClientPicker({
   searchRef
 }: Readonly<ClientPickerProps>): ReactElement {
   if (value?.kind === 'existing') {
-    return <SelectedClientCard client={value.client} onChangeClient={() => onChange(null)} />
+    return (
+      <SelectedClientCard
+        client={value.client}
+        contact={value.contact}
+        onContact={(contact) => onChange({ ...value, contact })}
+        onChangeClient={() => onChange(null)}
+      />
+    )
   }
   if (value?.kind === 'new') {
     return (
@@ -121,7 +133,7 @@ function ClientSearch({
 
   function pick(index: number): void {
     if (index < results.length) {
-      onChange({ kind: 'existing', client: results[index] })
+      onChange(existingChoice(results[index]))
       onDone?.()
     } else if (trimmed) {
       startNew()
@@ -202,8 +214,13 @@ function ClientSearch({
                     </span>
                   )}
                 </span>
-                <span className="shrink-0 font-mono text-base text-foreground">
+                <span className="shrink-0 text-right font-mono text-base text-foreground">
                   {formatPhone(c.phone)}
+                  {(c.phones?.length ?? 0) > 0 && (
+                    <span className="block font-sans text-sm text-muted-foreground">
+                      y {c.phones!.length} número{c.phones!.length === 1 ? '' : 's'} más
+                    </span>
+                  )}
                 </span>
               </button>
             )
@@ -237,20 +254,168 @@ function ClientSearch({
 
 function SelectedClientCard({
   client,
+  contact,
+  onContact,
   onChangeClient
-}: Readonly<{ client: ClientSearchResult; onChangeClient: () => void }>): ReactElement {
+}: Readonly<{
+  client: ClientSearchResult
+  contact: ContactChoice
+  onContact: (c: ContactChoice) => void
+  onChangeClient: () => void
+}>): ReactElement {
   const last = lastDeviceText(client)
   return (
-    <div className="flex items-center gap-4 rounded-xl border-2 border-success/40 bg-emerald-50/60 px-5 py-4">
-      <CircleCheck className="size-7 shrink-0 text-success" aria-hidden />
-      <div className="min-w-0 flex-1">
-        <p className="text-xl font-bold text-foreground">{client.name}</p>
-        <p className="font-mono text-lg text-foreground">{formatPhone(client.phone)}</p>
-        {last && <p className="mt-0.5 text-base text-muted-foreground">Último equipo: {last}</p>}
+    <div className="flex flex-col gap-4 rounded-xl border-2 border-success/40 bg-emerald-50/60 px-5 py-4">
+      <div className="flex items-center gap-4">
+        <CircleCheck className="size-7 shrink-0 text-success" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-xl font-bold text-foreground">{client.name}</p>
+          {last && <p className="mt-0.5 text-base text-muted-foreground">Último equipo: {last}</p>}
+        </div>
+        <Button variant="outline" onClick={onChangeClient}>
+          Cambiar cliente
+        </Button>
       </div>
-      <Button variant="outline" onClick={onChangeClient}>
-        Cambiar cliente
-      </Button>
+      <PhoneChooser client={client} value={contact} onChange={onContact} />
+    </div>
+  )
+}
+
+/**
+ * "Teléfono para avisar": los números del cliente para elegir uno, o "Otro número"
+ * (si no es de otro cliente, se le agrega a este al guardar la nota).
+ */
+export function PhoneChooser({
+  client,
+  value,
+  onChange
+}: Readonly<{
+  client: { id: string; name: string } & Parameters<typeof clientPhones>[0]
+  value: ContactChoice
+  onChange: (c: ContactChoice) => void
+}>): ReactElement {
+  const phones = clientPhones(client)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const digits = onlyDigits(value.isNew ? value.phone : '')
+  const valueRef = useRef(value)
+  const onChangeRef = useRef(onChange)
+  useEffect(() => {
+    valueRef.current = value
+    onChangeRef.current = onChange
+  })
+
+  // Con 10 dígitos, revisar si ese número ya es de alguien
+  useEffect(() => {
+    if (digits.length !== 10) return
+    let cancelled = false
+    api<ClientSearchResult[]>(`/clients?q=${digits}`)
+      .then((list) => {
+        if (cancelled) return
+        const owner = list.find((c) => clientPhones(c).some((p) => onlyDigits(p.phone) === digits))
+        if (owner?.id === client.id) {
+          // Ya era suyo: se elige ese
+          onChangeRef.current({ phone: digits, isUS: valueRef.current.isUS, isNew: false })
+        } else {
+          onChangeRef.current({ ...valueRef.current, takenBy: owner?.name ?? null })
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [digits, client.id])
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-base font-semibold text-foreground">Teléfono para avisar por WhatsApp</p>
+      <div role="radiogroup" aria-label="Teléfono para avisar" className="flex flex-wrap gap-2">
+        {phones.map((p) => {
+          const selected = !value.isNew && value.phone === p.phone
+          return (
+            <button
+              key={p.phone}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onChange({ phone: p.phone, isUS: p.isUS, isNew: false })}
+              className={cn(
+                'flex h-11 cursor-pointer items-center gap-2 rounded-lg border-2 px-4 font-mono text-lg transition-colors',
+                selected
+                  ? 'border-primary bg-primary-soft font-bold text-primary'
+                  : 'border-border bg-card text-foreground hover:bg-accent'
+              )}
+            >
+              {selected && <CircleCheck className="size-5" aria-hidden />}
+              {formatPhone(p.phone)}
+              {p.isUS && <span className="font-sans text-sm">(+1)</span>}
+            </button>
+          )
+        })}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={value.isNew}
+          onClick={() => {
+            onChange({ phone: '', isUS: false, isNew: true })
+            setTimeout(() => inputRef.current?.focus(), 0)
+          }}
+          className={cn(
+            'flex h-11 cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed px-4 text-base font-semibold transition-colors',
+            value.isNew
+              ? 'border-primary bg-primary-soft text-primary'
+              : 'border-input bg-card text-foreground hover:bg-accent'
+          )}
+        >
+          <Plus className="size-5" aria-hidden />
+          Otro número
+        </button>
+      </div>
+
+      {value.isNew && (
+        <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
+          <Label htmlFor="contact-new-phone">Número nuevo (10 dígitos)</Label>
+          <div className="flex flex-wrap items-center gap-4">
+            <Input
+              id="contact-new-phone"
+              ref={inputRef}
+              inputMode="numeric"
+              className="w-56 font-mono text-lg"
+              value={digits.length === 10 ? formatPhone(digits) : digits}
+              placeholder="867 123 4567"
+              onChange={(e) =>
+                onChange({
+                  ...value,
+                  phone: onlyDigits(e.target.value).slice(0, 10),
+                  takenBy: null
+                })
+              }
+            />
+            <label className="flex cursor-pointer items-center gap-2.5 text-base text-foreground">
+              <Checkbox
+                checked={value.isUS}
+                onCheckedChange={(v) => onChange({ ...value, isUS: v === true })}
+              />
+              Es de Estados Unidos (+1)
+            </label>
+          </div>
+          <p
+            className={cn(
+              'text-sm font-medium',
+              digits.length === 10 ? 'text-success' : 'text-muted-foreground'
+            )}
+          >
+            {digits.length === 10
+              ? `✓ Se guarda como otro número de ${client.name.split(' ')[0]}`
+              : phoneHint(digits.length)}
+          </p>
+          {value.takenBy && (
+            <p className="flex items-center gap-2 rounded-lg border-2 border-amber-300 bg-amber-50 px-3 py-2 text-base text-foreground">
+              <TriangleAlert className="size-5 shrink-0 text-warning" aria-hidden />
+              Ese número ya es de <strong>{value.takenBy}</strong>. Elige otro o cambia de cliente.
+            </p>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -307,7 +472,8 @@ function NewClientForm({
     api<ClientSearchResult[]>(`/clients?withLastNote=true&q=${digits}`)
       .then((list) => {
         if (cancelled) return
-        const owner = list.find((c) => onlyDigits(c.phone ?? '') === digits) ?? null
+        const owner =
+          list.find((c) => clientPhones(c).some((p) => onlyDigits(p.phone) === digits)) ?? null
         setPhoneOwner({ digits, client: owner })
         // Avisar a la pantalla para que no marque al cliente como listo
         onChangeRef.current({ ...draftRef.current, takenBy: owner?.name ?? null })
@@ -394,7 +560,7 @@ function NewClientForm({
           </p>
           <Button
             onClick={() => {
-              onChange({ kind: 'existing', client: existing })
+              onChange(existingChoice(existing))
               onDone?.()
             }}
           >

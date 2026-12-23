@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { NoteRow } from '@/components/notes/NoteRow'
+import { NotesTable } from '@/components/notes/NotesTable'
+import { OtherPhones } from '@/components/clients/OtherPhones'
 import { TEXTAREA_CLASS } from '@/components/notes/styles'
 import { useConfirm } from '@/hooks/use-confirm'
 import { toast } from '@/hooks/use-toast'
@@ -145,7 +146,7 @@ export default function ClientDetail(): ReactElement {
 
   if (!client || !form) {
     return (
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-8 pt-6">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-8 pt-6">
         {back}
         {error ? (
           <p
@@ -165,14 +166,27 @@ export default function ClientDetail(): ReactElement {
   const set = (patch: Partial<Form>): void => setForm({ ...form, ...patch })
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-8 pt-6 pb-10">
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-8 pt-6 pb-10">
       {confirmDialog}
       {back}
 
       <section className="flex items-center gap-6 rounded-2xl border border-border bg-card px-6 py-5">
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-3xl font-bold text-foreground">{client.name}</h1>
-          <p className="text-xl text-foreground">{formatPhone(client.phone)}</p>
+          <p className="text-xl text-foreground">
+            {formatPhone(client.phone)}
+            {(client.phones ?? []).map((p) => (
+              <span key={p.id} className="text-muted-foreground">
+                {' · '}
+                {formatPhone(p.phone)}
+              </span>
+            ))}
+          </p>
+          {client.otherNames && (
+            <p className="text-base text-muted-foreground">
+              También aparecía como: {client.otherNames.split('\n').join(', ')}
+            </p>
+          )}
         </div>
         <Button
           size="lg"
@@ -191,7 +205,7 @@ export default function ClientDetail(): ReactElement {
             <Input id="c-name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="c-phone">Teléfono (10 dígitos) *</Label>
+            <Label htmlFor="c-phone">Teléfono principal (10 dígitos) *</Label>
             <Input
               id="c-phone"
               inputMode="numeric"
@@ -218,8 +232,16 @@ export default function ClientDetail(): ReactElement {
         </div>
         <label className="flex w-fit cursor-pointer items-center gap-3 text-base">
           <Switch checked={form.isUS} onCheckedChange={(v) => set({ isUS: v })} />
-          Es un número de Estados Unidos (+1)
+          El principal es un número de Estados Unidos (+1)
         </label>
+        <OtherPhones
+          client={client}
+          disabled={dirty}
+          onChange={(updated) => {
+            setClient({ ...client, ...updated })
+            setForm(toForm({ ...client, ...updated }))
+          }}
+        />
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="c-notes">Notas del cliente</Label>
           <textarea
@@ -288,13 +310,7 @@ export default function ClientDetail(): ReactElement {
             Todavía no tiene notas.
           </p>
         ) : (
-          <ul className="flex flex-col gap-2" aria-label="Notas del cliente">
-            {notes.map((n) => (
-              <li key={n.id}>
-                <NoteRow note={n} hideClient />
-              </li>
-            ))}
-          </ul>
+          <NotesTable notes={notes} hideClient label="Notas del cliente" />
         )}
         {nextCursor && (
           <Button

@@ -1,29 +1,64 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Loader2, Plus, Search, X } from 'lucide-react'
+import { History, Loader2, Plus, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { NoteRow } from '@/components/notes/NoteRow'
-import { StatusTabs } from '@/components/common/StatusTabs'
+import { NotesTable } from '@/components/notes/NotesTable'
+import { cn } from '@/lib/utils'
 import { useLiveRefresh } from '@/lib/system'
 import { api } from '@/lib/api'
+import { OLD_IN_SHOP_DAYS } from '@/lib/notes'
 import type { NotePage, ServiceNote } from '@/types'
 
-type Tab = 'pending' | 'completed' | 'delivered' | 'all'
+type Tab = 'pending' | 'completed' | 'delivered' | 'old' | 'all'
 
-const TABS: { value: Tab; label: string }[] = [
-  { value: 'pending', label: 'En taller' },
-  { value: 'completed', label: 'Listos para entregar' },
-  { value: 'delivered', label: 'Entregados' },
-  { value: 'all', label: 'Todas' }
+/** Cada pestaña con el color de su estado (el mismo de la franja y la etiqueta). */
+const TABS: { value: Tab; label: string; tone: string; active: string; count: string }[] = [
+  {
+    value: 'all',
+    label: 'Todas',
+    tone: 'border-border',
+    active: 'border-foreground bg-secondary',
+    count: 'bg-foreground text-background'
+  },
+  {
+    value: 'pending',
+    label: 'En taller',
+    tone: 'border-amber-300',
+    active: 'border-amber-500 bg-amber-50',
+    count: 'bg-amber-500 text-white'
+  },
+  {
+    value: 'completed',
+    label: 'Listos para entregar',
+    tone: 'border-blue-300',
+    active: 'border-blue-600 bg-blue-50',
+    count: 'bg-blue-600 text-white'
+  },
+  {
+    value: 'delivered',
+    label: 'Entregados',
+    tone: 'border-emerald-300',
+    active: 'border-emerald-600 bg-emerald-50',
+    count: 'bg-emerald-600 text-white'
+  },
+  {
+    // Sin entregar y de hace más de 90 días: no cuentan en "En taller" ni en "Listos"
+    value: 'old',
+    label: `+${OLD_IN_SHOP_DAYS} días`,
+    tone: 'border-rose-300',
+    active: 'border-rose-600 bg-rose-50',
+    count: 'bg-rose-600 text-white'
+  }
 ]
 
 const PAGE = 50
+// La pestaña se recuerda mientras el programa está abierto; al abrirlo empieza en "Todas"
 const TAB_KEY = 'chentel-notes-tab'
 
 function savedTab(): Tab {
-  const v = localStorage.getItem(TAB_KEY)
-  return TABS.some((t) => t.value === v) ? (v as Tab) : 'pending'
+  const v = sessionStorage.getItem(TAB_KEY)
+  return TABS.some((t) => t.value === v) ? (v as Tab) : 'all'
 }
 
 /** Cursor de la última nota de la lista (mismo formato que el del servidor). */
@@ -32,7 +67,8 @@ function cursorOf(notes: ServiceNote[]): string | null {
   return last ? `${new Date(last.date).getTime()}_${last.id}` : null
 }
 
-type Counts = Record<'pending' | 'completed' | 'delivered' | 'cancelled' | 'total', number>
+/** pending y completed sin lo de más de 90 días (eso va en old) */
+type Counts = Record<'pending' | 'completed' | 'delivered' | 'cancelled' | 'old' | 'total', number>
 
 export default function Notes(): ReactElement {
   const navigate = useNavigate()
@@ -60,7 +96,12 @@ export default function Notes(): ReactElement {
     (limit: number, cursor?: string, through?: string): string => {
       const p = new URLSearchParams()
       // Al buscar se busca en todas, para no "perder" una nota por estar en otra pestaña
-      if (tab !== 'all' && !query) p.set('status', tab)
+      if (!query) {
+        if (tab === 'old') p.set('age', 'old')
+        else if (tab !== 'all') p.set('status', tab)
+        // En taller y Listos, sin lo de más de 90 días (eso está en su pestaña)
+        if (tab === 'pending' || tab === 'completed') p.set('age', 'recent')
+      }
       if (query) p.set('q', query)
       p.set('limit', String(limit))
       if (cursor) p.set('cursor', cursor)
@@ -128,11 +169,11 @@ export default function Notes(): ReactElement {
 
   function chooseTab(next: Tab): void {
     setTab(next)
-    localStorage.setItem(TAB_KEY, next)
+    sessionStorage.setItem(TAB_KEY, next)
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-8 pt-6 pb-10">
+    <div className="flex w-full flex-col gap-4 px-6 pt-5 pb-10">
       {/* Buscador */}
       <div className="relative">
         <Search
@@ -181,20 +222,58 @@ export default function Notes(): ReactElement {
           </button>
         </p>
       ) : (
-        <StatusTabs
-          tabs={TABS}
-          value={tab}
-          onChange={chooseTab}
-          label="Estado de las notas"
-          counts={
-            counts && {
-              pending: counts.pending,
-              completed: counts.completed,
-              delivered: counts.delivered,
-              all: counts.total
-            }
-          }
-        />
+        <div role="tablist" aria-label="Estado de las notas" className="grid grid-cols-5 gap-3">
+          {TABS.map((t) => {
+            const active = tab === t.value
+            const n = counts && (t.value === 'all' ? counts.total : counts[t.value])
+            return (
+              <button
+                key={t.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => chooseTab(t.value)}
+                title={
+                  t.value === 'old'
+                    ? `Sin entregar y recibidos hace más de ${OLD_IN_SHOP_DAYS} días`
+                    : undefined
+                }
+                className={cn(
+                  'flex cursor-pointer items-center justify-between gap-3 rounded-xl border-2 px-4 py-3 text-left text-lg font-semibold transition-colors',
+                  active
+                    ? cn(t.active, 'font-bold text-foreground')
+                    : cn(
+                        t.tone,
+                        'bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
+                      )
+                )}
+              >
+                {t.label}
+                {n != null && (
+                  <span
+                    className={cn(
+                      'min-w-10 rounded-full px-2.5 py-0.5 text-center text-base font-bold',
+                      t.count
+                    )}
+                  >
+                    {n}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {tab === 'old' && !query && (
+        <p className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-base text-rose-900">
+          <History className="mt-0.5 size-5 shrink-0" aria-hidden />
+          <span>
+            Equipos sin entregar que llegaron hace más de {OLD_IN_SHOP_DAYS} días. Muchos ya se
+            entregaron sin marcarlos, no tienen arreglo o los dejaron: ábrelos y márcalos como
+            corresponda.
+          </span>
+        </p>
       )}
 
       {error && (
@@ -214,13 +293,7 @@ export default function Notes(): ReactElement {
       ) : notes.length === 0 ? (
         <EmptyState tab={tab} query={query} />
       ) : (
-        <ul className="flex flex-col gap-2" aria-label="Notas">
-          {notes.map((n) => (
-            <li key={n.id}>
-              <NoteRow note={n} />
-            </li>
-          ))}
-        </ul>
+        <NotesTable notes={notes} label="Notas" />
       )}
 
       {nextCursor && (
@@ -243,6 +316,7 @@ function EmptyState({ tab, query }: Readonly<{ tab: Tab; query: string }>): Reac
     pending: 'No hay aparatos en el taller.',
     completed: 'No hay aparatos esperando a que los recojan.',
     delivered: 'Todavía no hay entregas.',
+    old: `No hay equipos de más de ${OLD_IN_SHOP_DAYS} días sin entregar.`,
     all: 'Todavía no hay notas.'
   }
   const text = query ? `No hay notas que coincidan con “${query}”.` : EMPTY[tab]

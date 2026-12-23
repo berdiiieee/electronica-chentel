@@ -18,7 +18,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
     if (r !== 'clic') throw new Error(`No se pudo dar clic en "${text}" (${scope}): ${r}`)
     await sleep(400)
   }
-  const rows = () => js(`document.querySelectorAll('ul[aria-label="Notas"] > li').length`)
+  const rows = () => js(`document.querySelectorAll('table[aria-label="Notas"] tbody tr').length`)
 
   await sleep(2000)
   // Más notas para probar "Cargar más": 55 notas nuevas por la API
@@ -36,16 +36,26 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   // Entrar de nuevo a la lista (pantalla nueva, primera página de 50)
   await js(`location.hash = '#/clients'`)
   await sleep(800)
-  await js(`localStorage.removeItem('chentel-notes-tab'); location.hash = '#/notes'`)
-  await waitFor(`document.querySelectorAll('ul[aria-label="Notas"] > li').length > 0`, 'lista')
+  await js(`sessionStorage.removeItem('chentel-notes-tab'); location.hash = '#/notes'`)
+  await waitFor(
+    `document.querySelectorAll('table[aria-label="Notas"] tbody tr').length > 0`,
+    'lista'
+  )
   const counts = (await api('GET', '/service-notes/counts')).data
+  check(
+    await js(
+      `document.querySelector('[role="tab"][aria-selected="true"]')?.innerText.startsWith('Todas')`
+    ),
+    'al entrar se ven "Todas"'
+  )
+  await click('En taller', '[role="tablist"]')
   await waitFor(
     `document.querySelector('[role="tablist"]').innerText.includes('En taller\\n${counts.pending}')`,
     'conteo de En taller'
   )
   check(true, `pestaña "En taller" con ${counts.pending}`)
   await waitFor(
-    `document.querySelectorAll('ul[aria-label="Notas"] > li').length === 50`,
+    `document.querySelectorAll('table[aria-label="Notas"] tbody tr').length === 50`,
     '50 renglones'
   )
   check(
@@ -53,7 +63,10 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
     'muestra 50 y el botón "Cargar 50 más"'
   )
   await click('Cargar 50 más')
-  await waitFor(`document.querySelectorAll('ul[aria-label="Notas"] > li').length > 50`, 'cargó más')
+  await waitFor(
+    `document.querySelectorAll('table[aria-label="Notas"] tbody tr').length > 50`,
+    'cargó más'
+  )
   check((await rows()) === counts.pending, `con "Cargar más" ya están las ${counts.pending}`)
   await shot('cl1-lista')
 
@@ -64,7 +77,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
     sendWhatsApp: false
   })
   await waitFor(
-    `document.querySelectorAll('ul[aria-label="Notas"] > li').length === ${counts.pending + 1}`,
+    `document.querySelectorAll('table[aria-label="Notas"] tbody tr').length === ${counts.pending + 1}`,
     'la nota nueva aparece sin perder lo cargado'
   )
   check(true, 'la recarga en vivo conserva lo ya cargado')
@@ -72,7 +85,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   // 3. Buscador: por ID con letra, y Enter con un solo resultado abre la nota
   await type('input[aria-label="Buscar notas"]', '1010-b')
   await waitFor(
-    `document.querySelectorAll('ul[aria-label="Notas"] > li').length === 1`,
+    `document.querySelectorAll('table[aria-label="Notas"] tbody tr').length === 1`,
     'un resultado'
   )
   check(
@@ -90,12 +103,15 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   // 4. Clientes: ficha, teléfono repetido, nueva nota para este cliente
   await js(`location.hash = '#/clients'`)
   await waitFor(
-    `document.querySelectorAll('ul[aria-label="Clientes"] > li').length > 0`,
+    `document.querySelectorAll('table[aria-label="Clientes"] tbody tr').length > 0`,
     'clientes'
   )
   await shot('cl3-clientes')
   await type('input[aria-label="Buscar cliente"]', 'ricardo')
-  await waitFor(`document.querySelectorAll('ul[aria-label="Clientes"] > li').length === 1`, 'uno')
+  await waitFor(
+    `document.querySelectorAll('table[aria-label="Clientes"] tbody tr').length === 1`,
+    'uno'
+  )
   await key('Enter')
   await waitFor(`!!document.querySelector('#c-phone')`, 'ficha')
   await js(`(() => {

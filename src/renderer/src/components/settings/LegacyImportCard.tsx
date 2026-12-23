@@ -25,6 +25,8 @@ interface LegacyPreview {
     firstDate: string | null
     lastDate: string | null
   }
+  /** Nombres que se acomodan en lo ya traído: otros nombres del cliente y el de cada nota */
+  names: { clients: number; notes: number }
   lastTicket: string | null
   nextTicket: string
   photos: number
@@ -35,6 +37,14 @@ type LegacyResult = LegacyPreview & { savedCopy: string }
 const n = (v: number): string => v.toLocaleString('es-MX')
 const day = (iso: string | null): string =>
   iso ? new Date(iso).toLocaleDateString('es-MX', { dateStyle: 'long' }) : '—'
+/** "12 clientes y 30 notas" (solo lo que haya) */
+const namesText = ({ clients, notes }: LegacyPreview['names']): string =>
+  [
+    clients > 0 && `${n(clients)} ${clients === 1 ? 'cliente' : 'clientes'}`,
+    notes > 0 && `${n(notes)} ${notes === 1 ? 'nota' : 'notas'}`
+  ]
+    .filter(Boolean)
+    .join(' y ')
 const errorText = (err: unknown, fallback: string): string =>
   err instanceof Error ? err.message : fallback
 
@@ -71,6 +81,9 @@ function Summary({ p }: Readonly<{ p: LegacyPreview }>): ReactElement {
         </Row>
       )}
       <Row label="Notas nuevas que se agregan">{n(notes.new)}</Row>
+      {p.names.clients + p.names.notes > 0 && (
+        <Row label="Nombres que se acomodan">{namesText(p.names)}</Row>
+      )}
       <Row label="La siguiente nota será">{p.nextTicket}</Row>
     </dl>
   )
@@ -155,7 +168,11 @@ export function LegacyImportCard(): ReactElement | null {
     }
   }
 
-  const nothingNew = preview && preview.notes.new === 0 && preview.notes.advance === 0
+  const nothingNew =
+    preview &&
+    preview.notes.new === 0 &&
+    preview.notes.advance === 0 &&
+    preview.names.clients + preview.names.notes === 0
 
   return (
     <SettingsCard
@@ -219,8 +236,10 @@ export function LegacyImportCard(): ReactElement | null {
             </p>
             <p>
               {n(result.notes.new)} notas nuevas y {n(result.clients.new)} clientes nuevos
-              {result.notes.advance > 0 && `; se actualizaron ${n(result.notes.advance)} notas`}. La
-              siguiente nota será {result.nextTicket}.
+              {result.notes.advance > 0 && `; se actualizaron ${n(result.notes.advance)} notas`}
+              {result.names.clients + result.names.notes > 0 &&
+                `; se acomodaron los nombres de ${namesText(result.names)}`}
+              . La siguiente nota será {result.nextTicket}.
             </p>
             <p className="text-muted-foreground">
               Antes de traerlos se guardó una copia de cómo estaba todo, por si hay que regresar.
@@ -232,7 +251,7 @@ export function LegacyImportCard(): ReactElement | null {
       <ConfirmDialog
         open={confirming}
         title="¿Traer los datos del programa anterior?"
-        description={`Se agregan ${preview ? n(preview.notes.new) : 0} notas y los clientes que falten. Antes se guarda una copia de cómo está todo ahora.`}
+        description={`Se agregan ${preview ? n(preview.notes.new) : 0} notas y los clientes que falten${preview && preview.names.clients + preview.names.notes > 0 ? `, y se acomodan los nombres de ${namesText(preview.names)}` : ''}. Antes se guarda una copia de cómo está todo ahora.`}
         confirmLabel="Sí, traerlos"
         busy={busy === 'importing'}
         onConfirm={() => void run()}

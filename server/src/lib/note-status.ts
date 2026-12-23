@@ -15,6 +15,17 @@ export interface ItemState {
 
 export type NoteSummaryStatus = 'pending' | 'completed' | 'delivered' | 'cancelled'
 
+/**
+ * Lo que lleva más de estos días sin entregarse va aparte en la lista ("+90 días"):
+ * suelen ser equipos olvidados, entregados sin marcar o que dejaron.
+ */
+export const OLD_IN_SHOP_DAYS = 90
+
+/** Fecha de recibido antes de la cual una nota sin entregar ya cuenta como "+90 días". */
+export function oldInShopCutoff(now: Date = new Date()): Date {
+  return new Date(now.getTime() - OLD_IN_SHOP_DAYS * 24 * 60 * 60 * 1000)
+}
+
 /** El aparato ya no está en el taller (se entregó, se devolvió o se canceló). */
 export function isItemClosed(item: ItemState): boolean {
   if (item.status === 'delivered' || item.status === 'cancelled') return true

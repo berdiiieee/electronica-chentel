@@ -39,6 +39,8 @@ export interface LegacyClient {
   name: string
   /** Ids del programa anterior que se juntaron en este cliente */
   legacyIds: number[]
+  /** Otros nombres con los que aparecía ese teléfono (se guardan para buscarlo) */
+  otherNames: string[]
 }
 
 export type LegacyItemStatus = 'pending' | 'completed' | 'delivered'
@@ -47,6 +49,8 @@ export interface LegacyNote {
   ticketSeq: number
   date: Date
   clientPhone: string
+  /** Nombre del registro de cliente de esa nota en el programa anterior */
+  clientName: string
   deviceType: string | null
   brand: string
   defect: string
@@ -145,6 +149,14 @@ function namePart(text: string | null | undefined): string {
   return /^(n\.?\s*\/?\s*a\.?|x+|-+|\.+)$/i.test(t) ? '' : t
 }
 
+/** Para comparar nombres: sin acentos, mayúsculas ni espacios de más. */
+export function sameName(name: string): string {
+  return clean(name)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+}
+
 function phoneKey(raw: string | null | undefined): string {
   const digits = onlyDigits(raw)
   return digits.length >= 10 ? digits.slice(-10) : digits
@@ -161,8 +173,9 @@ export function convertLegacy(
       lastNoteOf.set(s.idCliente, Math.max(lastNoteOf.get(s.idCliente) ?? 0, s.Id))
   }
 
-  const byPhone = new Map<string, { client: LegacyClient; rank: number }>()
+  const byPhone = new Map<string, { client: LegacyClient; rank: number; names: string[] }>()
   const phoneOfLegacy = new Map<number, string>()
+  const nameOfLegacy = new Map<number, string>()
   let incompletePhones = 0
   let mergedClients = 0
   for (const c of clientes) {
@@ -171,15 +184,21 @@ export function convertLegacy(
     if (!phone) continue
     if (phone.length < 10) incompletePhones++
     phoneOfLegacy.set(c.Id, phone)
+    nameOfLegacy.set(c.Id, name)
     const rank = lastNoteOf.get(c.Id) ?? 0
     const found = byPhone.get(phone)
     if (!found) {
-      byPhone.set(phone, { client: { phone, name, legacyIds: [c.Id] }, rank })
+      byPhone.set(phone, {
+        client: { phone, name, legacyIds: [c.Id], otherNames: [] },
+        rank,
+        names: [name]
+      })
       continue
     }
     mergedClients++
     const newest = c.Id > Math.max(...found.client.legacyIds)
     found.client.legacyIds.push(c.Id)
+    found.names.push(name)
     // El nombre del que tiene la nota más reciente; si empatan, el del registro más nuevo
     if (rank > found.rank || (rank === found.rank && newest)) {
       found.client.name = name
@@ -208,8 +227,9 @@ export function convertLegacy(
       ticketSeq: s.Id,
       date,
       clientPhone,
+      clientName: nameOfLegacy.get(s.idCliente!) ?? '',
       deviceType: clean(s.Aparato) || null,
-      brand: clean(s.Marca),
+      brand: namePart(s.Marca), // "X", "NA", "-" = sin marca
       defect: clean(s.Defecto),
       notes: cleanNotes(s.Notas),
       workDone: clean(s.Reparacion) || null,
@@ -219,6 +239,16 @@ export function convertLegacy(
       notifiedAt: notified ? (parseShortDateTime(s.FechaDeAviso) ?? date) : null,
       deliveredAt: delivered ? (parseShortDateTime(s.FechaDeEntrega) ?? date) : null
     })
+  }
+
+  // Los otros nombres de cada teléfono, sin repetir (sin importar mayúsculas ni acentos)
+  for (const v of byPhone.values()) {
+    const seen = new Set([sameName(v.client.name)])
+    for (const n of v.names) {
+      if (seen.has(sameName(n)) || n === 'Sin nombre') continue
+      seen.add(sameName(n))
+      v.client.otherNames.push(n)
+    }
   }
 
   return {

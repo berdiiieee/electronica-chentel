@@ -84,6 +84,8 @@ export async function launchApp(o) {
     pid: child.pid,
     child,
     appLog: () => appLog,
+    /** Comando CDP directo (por ejemplo, Emulation.setDeviceMetricsOverride para otra pantalla) */
+    cdp: send,
     js: async (expr) => {
       const r = await send('Runtime.evaluate', {
         expression: expr,

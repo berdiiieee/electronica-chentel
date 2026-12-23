@@ -9,9 +9,19 @@ export interface Client {
   email: string | null
   address: string | null
   notes: string | null
+  /** Otros nombres con los que aparecía (programa anterior), uno por línea */
+  otherNames?: string | null
+  /** Otros números (el principal es `phone`) */
+  phones?: ClientPhone[]
   createdAt: string
   updatedAt: string
   serviceNotes?: ServiceNote[]
+}
+
+export interface ClientPhone {
+  id: string
+  phone: string
+  phoneCountry: 'mx' | 'us'
 }
 
 /** Cliente como lo devuelve la búsqueda con ?withLastNote=true */
@@ -20,6 +30,9 @@ export interface ClientSearchResult extends Omit<Client, 'serviceNotes'> {
     id: string
     ticketNumber: string
     date: string
+    /** Número al que se avisó en esa nota (se propone para la siguiente) */
+    contactPhone?: string | null
+    contactCountry?: 'mx' | 'us' | null
     items: { letter: string; deviceType: string | null; brand: string; model: string | null }[]
   }[]
 }
@@ -96,6 +109,11 @@ export interface ServiceNote {
   createdAt: string
   updatedAt: string
   clientId: string
+  /** Número al que se avisa por WhatsApp (vacío = el principal del cliente) */
+  contactPhone?: string | null
+  contactCountry?: 'mx' | 'us' | null
+  /** Nombre con el que se hizo la nota, si es distinto al del cliente (programa anterior) */
+  clientName?: string | null
   originalNoteId: string | null
   receivedById: string | null
   receivedBy?: { id: string; name: string } | null
@@ -107,6 +125,7 @@ export interface ServiceNote {
     email?: string | null
     address?: string | null
     notes?: string | null
+    phones?: ClientPhone[]
   }
   items: NoteItem[]
   originalNote?: ServiceNoteSummary | null

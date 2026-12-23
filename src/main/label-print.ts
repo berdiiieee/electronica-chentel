@@ -46,3 +46,30 @@ export function labelPrintOptions(
       return { ...base, pageSize: { width: WIDTH_MICRONS, height: HEIGHT_MICRONS } }
   }
 }
+
+/**
+ * Márgenes de la etiqueta en mm. La DYMO no imprime una franja en la orilla
+ * (primera prueba real, 22 dic: con 2.5 mm se comía "EL" de "ELECTRÓNICA", la "I"
+ * de "ID" y el primer dígito del teléfono, todo del lado izquierdo). Cada PC guarda
+ * los suyos y se ajustan en Configuración con la etiqueta de prueba (trae un marco).
+ */
+export interface LabelMargins {
+  left: number
+  right: number
+}
+
+export const DEFAULT_LABEL_MARGINS: LabelMargins = { left: 6.5, right: 2 }
+export const LABEL_MARGIN_LIMITS = { min: 0, max: 15, step: 0.5 }
+
+export function normalizeLabelMargins(value: unknown): LabelMargins {
+  const v = (value ?? {}) as Partial<Record<keyof LabelMargins, unknown>>
+  const fix = (n: unknown, fallback: number): number => {
+    const x = typeof n === 'number' && Number.isFinite(n) ? n : fallback
+    const clamped = Math.min(LABEL_MARGIN_LIMITS.max, Math.max(LABEL_MARGIN_LIMITS.min, x))
+    return Math.round(clamped / LABEL_MARGIN_LIMITS.step) * LABEL_MARGIN_LIMITS.step
+  }
+  return {
+    left: fix(v.left, DEFAULT_LABEL_MARGINS.left),
+    right: fix(v.right, DEFAULT_LABEL_MARGINS.right)
+  }
+}

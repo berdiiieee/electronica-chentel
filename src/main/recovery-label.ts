@@ -1,7 +1,12 @@
 import fs from 'fs'
 import { BrowserWindow, dialog, app } from 'electron'
 import log from './logger'
-import { labelPrintOptions, type LabelPrintMode } from './label-print'
+import {
+  DEFAULT_LABEL_MARGINS,
+  labelPrintOptions,
+  type LabelMargins,
+  type LabelPrintMode
+} from './label-print'
 
 /**
  * Etiqueta del código de recuperación para la DYMO LabelWriter 450 Turbo con
@@ -14,7 +19,7 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 }
 
-function labelHtml(code: string, businessName: string): string {
+function labelHtml(code: string, businessName: string, margins: LabelMargins): string {
   const groups = code.split('-')
   const line1 = groups.slice(0, 2).join('-')
   const line2 = groups.slice(2).join('-')
@@ -29,7 +34,7 @@ function labelHtml(code: string, businessName: string): string {
   @page { size: ${WIDTH_IN}in ${HEIGHT_IN}in; margin: 0; }
   html, body { margin: 0; padding: 0; }
   body { width: ${WIDTH_IN}in; height: ${HEIGHT_IN}in; box-sizing: border-box;
-         padding: 0.06in 0.12in; font-family: Arial, Helvetica, sans-serif; color: #000;
+         padding: 1.2mm ${margins.right}mm 1.2mm ${margins.left}mm; font-family: Arial, Helvetica, sans-serif; color: #000;
          display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
   .title { font-size: 6.5pt; font-weight: bold; letter-spacing: 0.04em; white-space: nowrap;
            overflow: hidden; text-overflow: ellipsis; }
@@ -46,7 +51,8 @@ function labelHtml(code: string, businessName: string): string {
 async function withLabelWindow<T>(
   code: string,
   businessName: string,
-  fn: (win: BrowserWindow) => Promise<T>
+  fn: (win: BrowserWindow) => Promise<T>,
+  margins: LabelMargins = DEFAULT_LABEL_MARGINS
 ): Promise<T> {
   const win = new BrowserWindow({
     show: false,
@@ -61,7 +67,7 @@ async function withLabelWindow<T>(
   })
   try {
     await win.loadURL(
-      'data:text/html;charset=utf-8,' + encodeURIComponent(labelHtml(code, businessName))
+      'data:text/html;charset=utf-8,' + encodeURIComponent(labelHtml(code, businessName, margins))
     )
     return await fn(win)
   } finally {
@@ -73,7 +79,8 @@ async function withLabelWindow<T>(
 export function printRecoveryLabel(
   code: string,
   businessName: string,
-  mode: LabelPrintMode
+  mode: LabelPrintMode,
+  margins: LabelMargins = DEFAULT_LABEL_MARGINS
 ): Promise<{ ok: boolean; error?: string }> {
   return withLabelWindow(
     code,
@@ -89,7 +96,8 @@ export function printRecoveryLabel(
               : { ok: false, error: reason === 'cancelled' ? undefined : reason }
           )
         })
-      })
+      }),
+    margins
   )
 }
 

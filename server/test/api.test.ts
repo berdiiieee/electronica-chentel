@@ -360,6 +360,32 @@ describe('varios aparatos en una nota', () => {
     expect(second.data.notes.some((n) => ids.has(n.id))).toBe(false)
   })
 
+  it('"+90 días": lo que lleva más de 90 días sin entregar va aparte', async () => {
+    type Counts = Record<'pending' | 'completed' | 'delivered' | 'old' | 'total', number>
+    const before = (await t.req<Counts>('GET', '/api/service-notes/counts')).data
+    const old = await newNote({ brand: 'Olvidada' })
+    const recent = await newNote({ brand: 'Reciente' })
+    const longAgo = Date.now() - 91 * 24 * 60 * 60 * 1000
+    await t.exec('UPDATE service_notes SET date = ? WHERE id = ?', longAgo, old.id)
+
+    const after = (await t.req<Counts>('GET', '/api/service-notes/counts')).data
+    expect(after.old).toBe(before.old + 1)
+    expect(after.pending).toBe(before.pending + 1)
+    expect(after.total).toBe(before.total + 2)
+
+    const ids = async (qs: string): Promise<string[]> =>
+      (await t.req<Page>('GET', `/api/service-notes?limit=500&${qs}`)).data.notes.map((n) => n.id)
+    const oldTab = await ids('age=old')
+    expect(oldTab).toContain(old.id)
+    expect(oldTab).not.toContain(recent.id)
+    const inShop = await ids('status=pending&age=recent')
+    expect(inShop).toContain(recent.id)
+    expect(inShop).not.toContain(old.id)
+    // "Todas" sigue teniendo las dos
+    const all = await ids('')
+    expect(all).toEqual(expect.arrayContaining([old.id, recent.id]))
+  })
+
   it('recargar "hasta" la última cargada no pierde nada aunque lleguen notas nuevas', async () => {
     const first = await t.req<Page>('GET', '/api/service-notes?limit=3')
     const last = first.data.notes[2]
@@ -526,6 +552,17 @@ describe('ficha del cliente', () => {
     const me = list.data.find((c) => c.id === client.id)
     expect(me?.noteCount).toBeGreaterThan(0)
     expect(me?.lastVisit).toBeTruthy()
+    // Sin búsqueda: todos, con cuántos tiene en el taller y su último aparato
+    const all = await t.req<
+      {
+        id: string
+        inShop: number
+        lastItem: { deviceType: string | null; brand: string } | null
+      }[]
+    >('GET', '/api/clients?withStats=true')
+    const mine = all.data.find((c) => c.id === client.id)
+    expect(mine?.inShop).toBeGreaterThan(0)
+    expect(mine?.lastItem?.brand).toBeTruthy()
 
     const one = await t.req<{ name: string; noteCount: number }>('GET', `/api/clients/${client.id}`)
     expect(one.data.name).toBe('Ramón Pérez')

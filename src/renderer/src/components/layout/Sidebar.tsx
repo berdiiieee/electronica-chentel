@@ -21,7 +21,13 @@ export function Sidebar(): ReactElement {
   const navigate = useNavigate()
   return (
     <aside className="flex h-full w-64 shrink-0 flex-col border-r border-border bg-card">
-      <div className="flex h-16 items-center gap-2.5 border-b border-border px-5">
+      <button
+        type="button"
+        onClick={() => navigate('/notes')}
+        title="Ir a las notas"
+        aria-label="Electrónica Chentel: ir a las notas"
+        className="flex h-16 cursor-pointer items-center gap-2.5 border-b border-border px-5 text-left transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:ring-inset"
+      >
         <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <Wrench className="size-5" aria-hidden />
         </span>
@@ -31,7 +37,7 @@ export function Sidebar(): ReactElement {
           </span>
           <span className="block text-lg font-extrabold tracking-tight text-primary">CHENTEL</span>
         </span>
-      </div>
+      </button>
 
       <div className="px-3 pt-4">
         <button

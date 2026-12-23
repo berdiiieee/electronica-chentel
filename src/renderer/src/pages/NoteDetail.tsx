@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { StatusBadge } from '@/components/common/StatusBadge'
+import { ContactPhone } from '@/components/notes/ContactPhone'
 import { ItemCard, type ItemAction, type ItemEdit } from '@/components/notes/ItemCard'
 import {
   DeliverDialog,
@@ -32,7 +33,7 @@ import { useConfirm } from '@/hooks/use-confirm'
 import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
 import { useLiveRefresh } from '@/lib/system'
-import { formatDate, formatDateTime, formatPhone } from '@/lib/format'
+import { formatDate, formatDateTime } from '@/lib/format'
 import { codeOf, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
 import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
 import type { AppSettings, NoteItem, ServiceNote, Technician } from '@/types'
@@ -129,7 +130,7 @@ export default function NoteDetail(): ReactElement {
   const multi = current.items.length > 1
   const waiting = current.items.filter(isItemWaitingPickup)
   const toNotify = current.items.filter((i) => i.status === 'completed' && !i.notifiedAt)
-  const hasPhone = !!current.client?.phone
+  const hasPhone = !!(current.contactPhone || current.client?.phone)
   const anyOpen = current.items.some((i) => !isItemClosed(i))
   const open = current.items.filter((i) => !isItemClosed(i))
   // "Entregar todo": varios aparatos y todos ya esperan al cliente
@@ -372,13 +373,18 @@ export default function NoteDetail(): ReactElement {
             <p className="mt-2 text-2xl font-bold text-foreground">
               {current.client ? (
                 <Link to={`/clients/${current.client.id}`} className="hover:underline">
-                  {current.client.name}
+                  {current.clientName ?? current.client.name}
                 </Link>
               ) : (
                 '—'
               )}
             </p>
-            <p className="text-xl text-foreground">{formatPhone(current.client?.phone)}</p>
+            {current.clientName && current.client && (
+              <p className="text-base text-muted-foreground">
+                Está en la ficha de {current.client.name} (mismo teléfono)
+              </p>
+            )}
+            <ContactPhone note={current} onSaved={setNote} />
             <p className="mt-1 text-base text-muted-foreground">
               Recibido el {formatDateTime(current.date)}
               {current.receivedBy ? ` por ${current.receivedBy.name}` : ''}

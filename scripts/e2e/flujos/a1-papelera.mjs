@@ -44,7 +44,7 @@ export default async ({ js, sleep, shot, type, key, clickText }) => {
   await sleep(1200)
   check(
     !(await js(
-      `(document.querySelector('ul[aria-label="Notas"]')?.innerText ?? '').includes(${JSON.stringify(folio)})`
+      `(document.querySelector('table[aria-label="Notas"]')?.innerText ?? '').includes(${JSON.stringify(folio)})`
     )),
     'la nota ya no está en la lista'
   )
@@ -65,7 +65,7 @@ export default async ({ js, sleep, shot, type, key, clickText }) => {
   await sleep(800)
   check(
     await js(
-      `(document.querySelector('ul[aria-label="Notas"]')?.innerText ?? '').includes(${JSON.stringify(folio)})`
+      `(document.querySelector('table[aria-label="Notas"]')?.innerText ?? '').includes(${JSON.stringify(folio)})`
     ),
     'la nota regresó a la lista'
   )

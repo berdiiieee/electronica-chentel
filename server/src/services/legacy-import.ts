@@ -9,12 +9,14 @@ import {
   type LegacyClienteRow,
   type LegacyData,
   type LegacyNote,
+  sameName,
   type LegacyServicioRow
 } from '../lib/legacy-format'
 import { HttpError } from '../lib/errors'
 import { formatTicket, TICKET_COUNTER } from './ticket'
 import { getInternal, getSettings } from './settings'
 import { audit } from './audit'
+import { clientIdsByPhone } from './client-phones'
 
 /**
  * Traer los clientes y las notas del programa anterior (Servicio.accdb). Se puede
@@ -58,6 +60,11 @@ export interface LegacyPreview {
     firstDate: string | null
     lastDate: string | null
   }
+  /**
+   * Nombres que se guardan o corrigen: otros nombres de clientes que se juntaron por
+   * tener el mismo teléfono, y el nombre que tenía cada nota de esos clientes
+   */
+  names: { clients: number; notes: number }
   lastTicket: string | null
   nextTicket: string
   photos: number
@@ -132,13 +139,42 @@ interface Plan {
   existingClients: number
   counter: number
   imported: Set<number>
+  /** Cliente que ya existe → sus otros nombres (si cambian) */
+  clientNames: Map<string, string | null>
+  /** Notas ya traídas a las que les cambia el nombre que tenían */
+  noteNames: { seq: number; clientName: string | null }[]
+  /** Teléfono → id y nombre del cliente que ya existe */
+  existing: Map<string, { id: string; name: string }>
+}
+
+/** Junta los otros nombres sin repetir y sin el nombre principal; uno por línea. */
+export function mergeNames(name: string, current: string | null, more: string[]): string | null {
+  const seen = new Set([sameName(name)])
+  const out: string[] = []
+  for (const n of [...(current ?? '').split('\n'), ...more]) {
+    const t = n.trim()
+    if (!t || t === 'Sin nombre' || seen.has(sameName(t))) continue
+    seen.add(sameName(t))
+    out.push(t)
+  }
+  return out.length ? out.join('\n') : null
+}
+
+/** El nombre que se guarda en la nota: solo si es distinto al del cliente. */
+function noteName(legacyName: string, clientName: string): string | null {
+  return legacyName && sameName(legacyName) !== sameName(clientName) ? legacyName : null
 }
 
 async function makePlan(data: LegacyData, tx: Tx): Promise<Plan> {
   const imported = new Set((await getInternal<ImportedRecord>(IMPORTED_KEY))?.seqs ?? [])
   const existingNotes = await tx.serviceNote.findMany({
     where: { ticketSeq: { in: data.notes.map((n) => n.ticketSeq) } },
-    select: { ticketSeq: true, items: { select: { status: true } } }
+    select: {
+      ticketSeq: true,
+      clientName: true,
+      client: { select: { name: true } },
+      items: { select: { status: true } }
+    }
   })
   const bySeq = new Map(existingNotes.map((n) => [n.ticketSeq, n]))
   const plan: Plan = {
@@ -149,28 +185,44 @@ async function makePlan(data: LegacyData, tx: Tx): Promise<Plan> {
     newClients: 0,
     existingClients: 0,
     counter: (await tx.counter.findUnique({ where: { name: TICKET_COUNTER } }))?.value ?? 0,
-    imported
+    imported,
+    clientNames: new Map(),
+    noteNames: [],
+    existing: new Map()
   }
   for (const n of data.notes) {
     const current = bySeq.get(n.ticketSeq)
-    if (!current) plan.newNotes.push(n)
-    else if (!imported.has(n.ticketSeq)) plan.conflicts.push(n.ticketSeq)
-    else if (
-      current.items.length === 1 &&
-      (RANK[n.status] ?? 0) > (RANK[current.items[0].status] ?? 99)
-    )
+    if (!current) {
+      plan.newNotes.push(n)
+      continue
+    }
+    if (!imported.has(n.ticketSeq)) {
+      plan.conflicts.push(n.ticketSeq)
+      continue
+    }
+    const name = noteName(n.clientName, current.client.name)
+    if (name !== current.clientName) plan.noteNames.push({ seq: n.ticketSeq, clientName: name })
+    if (current.items.length === 1 && (RANK[n.status] ?? 0) > (RANK[current.items[0].status] ?? 99))
       plan.advance.push(n)
     else plan.unchanged++
   }
-  const phones = new Set(
-    (
-      await tx.client.findMany({
-        where: { phone: { in: data.clients.map((c) => c.phone) } },
-        select: { phone: true }
-      })
-    ).map((c) => c.phone)
+  const phones = await clientIdsByPhone(
+    tx,
+    data.clients.map((c) => c.phone)
   )
-  plan.existingClients = data.clients.filter((c) => phones.has(c.phone)).length
+  const rows = await tx.client.findMany({
+    where: { id: { in: [...new Set(phones.values())] } },
+    select: { id: true, name: true, otherNames: true }
+  })
+  const byId = new Map(rows.map((r) => [r.id, r]))
+  for (const c of data.clients) {
+    const row = byId.get(phones.get(c.phone) ?? '')
+    if (!row) continue
+    plan.existing.set(c.phone, { id: row.id, name: row.name })
+    const names = mergeNames(row.name, row.otherNames, [c.name, ...c.otherNames])
+    if (names !== row.otherNames) plan.clientNames.set(row.id, names)
+  }
+  plan.existingClients = plan.existing.size
   plan.newClients = data.clients.length - plan.existingClients
   return plan
 }
@@ -199,6 +251,7 @@ function summarize(file: string, data: LegacyData, plan: Plan, photos: number): 
       firstDate: dates.length ? new Date(Math.min(...dates)).toISOString() : null,
       lastDate: dates.length ? new Date(Math.max(...dates)).toISOString() : null
     },
+    names: { clients: plan.clientNames.size, notes: plan.noteNames.length },
     lastTicket: maxSeq ? formatTicket(maxSeq) : null,
     nextTicket: formatTicket(Math.max(plan.counter, maxSeq) + 1),
     photos
@@ -273,21 +326,40 @@ export async function importLegacyData(
       const plan = await makePlan(data, tx)
 
       // Clientes: los que ya existen (por teléfono) se quedan como están
-      const clientIds = new Map(
-        (
-          await tx.client.findMany({
-            where: { phone: { in: data.clients.map((c) => c.phone) } },
-            select: { id: true, phone: true }
-          })
-        ).map((c) => [c.phone, c.id])
+      // (el número puede ser el principal o uno de los otros números de un cliente)
+      const clientIds = await clientIdsByPhone(
+        tx,
+        data.clients.map((c) => c.phone)
       )
+      const nameOf = new Map([...plan.existing].map(([phone, c]) => [phone, c.name]))
       for (const c of data.clients) {
         if (clientIds.has(c.phone)) continue
         // Un cliente sin notas nuevas también se trae (está en la agenda del taller)
+        const otherNames = mergeNames(c.name, null, c.otherNames)
         const created = await tx.client.create({
-          data: { name: c.name, phone: c.phone, searchText: buildSearchText(c.name) }
+          data: {
+            name: c.name,
+            phone: c.phone,
+            otherNames,
+            searchText: buildSearchText(c.name, otherNames)
+          }
         })
         clientIds.set(c.phone, created.id)
+        nameOf.set(c.phone, c.name)
+      }
+      // Clientes que ya estaban: guardar los otros nombres con los que aparecían
+      for (const [id, otherNames] of plan.clientNames) {
+        const row = await tx.client.findUniqueOrThrow({ where: { id }, select: { name: true } })
+        await tx.client.update({
+          where: { id },
+          data: { otherNames, searchText: buildSearchText(row.name, otherNames) }
+        })
+      }
+      for (const fix of plan.noteNames) {
+        await tx.serviceNote.update({
+          where: { ticketSeq: fix.seq },
+          data: { clientName: fix.clientName }
+        })
       }
 
       for (const n of plan.newNotes) {
@@ -303,6 +375,8 @@ export async function importLegacyData(
             ticketSeq: n.ticketSeq,
             ticketNumber,
             clientId: clientIds.get(n.clientPhone)!,
+            contactPhone: n.clientPhone,
+            clientName: noteName(n.clientName, nameOf.get(n.clientPhone) ?? ''),
             status: n.status,
             date: n.date,
             createdAt: n.date,

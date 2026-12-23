@@ -22,6 +22,9 @@ model Client {
   email        String?
   address      String?
   notes        String?
+  /// Otros nombres con los que aparecía (en el programa anterior había varios
+  /// registros con el mismo teléfono). Uno por línea; también se buscan.
+  otherNames   String?   @map("other_names")
   searchText   String    @default("") @map("search_text")
   deletedAt    DateTime? @map("deleted_at")
   deletedBy    String?   @map("deleted_by")
@@ -29,9 +32,28 @@ model Client {
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
   serviceNotes ServiceNote[]
+  /// Otros números del cliente (el principal es `phone`)
+  phones       ClientPhone[]
 
   @@index([deletedAt])
   @@map("clients")
+}
+
+/// Otro número de un cliente (casa, esposa, trabajo…). Un número es de un solo
+/// cliente: no puede estar a la vez aquí y en clients.phone de otro (se revisa al guardar).
+model ClientPhone {
+  id           String   @id @default(cuid())
+  /// 10 dígitos
+  phone        String   @unique
+  /// 'mx' | 'us'
+  phoneCountry String   @default("mx") @map("phone_country")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  clientId String @map("client_id")
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@map("client_phones")
 }
 
 /// Una nota = un folio (ID-1012) de un cliente. Los aparatos van en NoteItem
@@ -56,6 +78,13 @@ model ServiceNote {
 
   clientId String @map("client_id")
   client   Client @relation(fields: [clientId], references: [id])
+  /// Número al que se avisa por WhatsApp en esta nota (uno de los del cliente).
+  /// Vacío = el principal del cliente (notas de antes de los varios números).
+  contactPhone   String? @map("contact_phone")
+  contactCountry String? @map("contact_country")
+  /// Nombre con el que se hizo la nota si es distinto al del cliente (notas del
+  /// programa anterior de clientes que se juntaron por tener el mismo teléfono)
+  clientName     String? @map("client_name")
 
   receivedById String?     @map("received_by_id")
   receivedBy   Technician? @relation("ReceivedBy", fields: [receivedById], references: [id])

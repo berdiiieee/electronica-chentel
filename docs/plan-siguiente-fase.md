@@ -167,6 +167,23 @@ Rama `windows/fase-d` (sale de `main` ya juntado). Lo de la sección 8.4 está h
   - Los folios viejos empiezan en números bajos, como el programa nuevo: si en Windows hicieron muchas notas de prueba antes de traer los datos, alguna puede chocar (se avisa). Lo más limpio es traer los datos en una base sin notas.
   - **Nunca** poner el archivo del usuario, capturas o datos de él en el repo: tiene datos reales de clientes. Las pruebas usan datos inventados (`server/test/legacy-import.test.ts`); la e2e `d-importar-anterior.mjs` recibe la ruta de una copia por variable y sus capturas quedan en la carpeta temporal.
 
+## 2.5 Sesión 3: con el programa instalado en Windows y los datos reales
+
+El usuario instaló `c1ba8ea` en Windows 11, trajo `Servicio.accdb` y la DYMO ya imprime con la **Forma 1**. Pidió lo siguiente, y ya está hecho en `windows/fase-d`:
+- **Varios teléfonos por cliente:** tabla `client_phones` (migración `20261223000000_client_phones`; un número es de un solo cliente, sea principal u otro). `server/src/services/client-phones.ts` (`phoneOwner`, `clientIdsByPhone`, `ensureClientPhone`). Rutas `POST /clients/:id/phones`, `DELETE /clients/:id/phones/:phoneId`, `POST /clients/:id/phones/:phoneId/main`; si en el PUT el principal nuevo es uno de los otros, se intercambian. Ficha: `components/clients/OtherPhones.tsx`.
+- **Teléfono de cada nota** (`service_notes.contact_phone` / `contact_country`): en "Nueva nota", al elegir cliente salen sus números como opciones + "Otro número" (`PhoneChooser` en `ClientPicker.tsx`; ayuda en `common/client-choice.ts`). Un número nuevo se agrega al cliente; uno de otro cliente da 409. **El WhatsApp de la nota va a ese número** (`contactOf` en `service-notes.ts`). Se cambia en el detalle con "Cambiar número" (`notes/ContactPhone.tsx`, `PUT /service-notes/:id/contact`). Las garantías copian el de la nota original.
+- **Mismo teléfono con otros nombres en el programa viejo:** el usuario eligió **dejarlos juntos**. `clients.other_names` (se busca por ellos; la ficha dice "También aparecía como…") y `service_notes.client_name` (el nombre con el que llegó esa nota, si es otro). Al **repetir** "Traer datos" se acomodan los nombres de lo ya traído (la tarjeta lo dice y deja traer aunque no haya notas nuevas). La migración además limpia marcas de relleno ("X", "NA", "-"…) **solo** en notas traídas.
+- **Lista de notas como tabla** (`notes/NotesTable.tsx`, reemplaza a `NoteRow.tsx`): recibido, días / entrega, cliente, teléfono, aparato, falla, costo, recibió y estado; color por estado en orilla, fondo y etiqueta. Pestañas como tarjetas de color; **por defecto "Todas"** (se recuerda solo en la sesión: `sessionStorage`). La ficha del cliente usa la misma tabla (sin cliente; muestra el nombre propio de la nota si lo tiene).
+- **Clientes en tabla** (`clients/ClientsTable.tsx`): con `withStats` y sin búsqueda trae **todos** (antes 200), ordenados por última visita; la pantalla los muestra de 100 en 100. Cada renglón trae `inShop` (notas en taller) y `lastItem` (primer aparato de la última nota). **Trampa:** pedir ese aparato anidado, o con `orderBy` y una lista `in` de miles de ids, hace tronar a Prisma ("no entry found for key"); se pide aparte, en tandas de 500 y sin `orderBy`.
+- **Pestaña "+90 días"** (pidió el usuario: hay muchos olvidados, entregados sin marcar o dejados): las notas sin entregar (pendientes o listas) recibidas hace más de 90 días (`OLD_IN_SHOP_DAYS` en `server/src/lib/note-status.ts` y en `renderer/lib/notes.ts`). `GET /service-notes?age=old|recent`; En taller y Listos piden `age=recent`. `/service-notes/counts` trae `old`, y `pending`/`completed` ya no cuentan lo de más de 90 días.
+- **Etiqueta DYMO nueva** (`src/main/device-label.ts`): un script corto (permitido por su hash en la CSP) acomoda el tamaño de las letras para llenar la etiqueta sin cortarse (ID + teléfono arriba; nombre, aparato, falla de 2 renglones como máximo, y pie). **Márgenes izquierdo/derecho** en `config.json` → `labelMargins` (de fábrica 6.5 / 2 mm, porque la DYMO cortaba a la izquierda), con vista previa (`chentel:label-preview`) en Configuración (`LabelMarginsEditor.tsx`). La etiqueta de prueba lleva marco. También la de recuperación usa los márgenes.
+- **Letra "Compacto"** (14 px) por defecto para 1080p; **el logo regresa a la lista de notas**.
+- **Auditoría de uso** con lo que sigue: [docs/auditoria-uso.md](auditoria-uso.md).
+
+**Pruebas:** `npm test` 117 (nuevas: `client-phones.test.ts`, "+90 días" en `api.test.ts`; nombres en `legacy-import.test.ts`). e2e: `a1-papelera`, `c-lista-clientes` (ahora revisa que entre en "Todas"), `c-dos-aparatos`, `c-productos-partes`, `dos-pcs` y `d-importar-anterior` pasan con `E2E_DB`. Revisado también con una copia de los datos reales (solo en la carpeta temporal): repetir la importación acomoda los nombres una vez y la segunda vez ya no hay nada que acomodar.
+
+**Para el usuario después de actualizar:** volver a "Traer datos del programa anterior" (acomoda los nombres), "Imprimir prueba" y ajustar los márgenes si el marco se corta, y revisar el horario (el programa viejo decía 11 AM a 7 PM).
+
 **Ojo:** en Actions, npm avisa que los scripts de instalación (`postinstall` de Prisma, etc.) "aún no están cubiertos por `allowScripts`". Hoy corren; si una versión futura de npm los bloquea por defecto, el `prisma generate` del `postinstall` no correría y el build fallaría: habría que aprobarlos (`npm install-scripts approve …`).
 
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
@@ -515,7 +532,9 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
 
 ## 8. Lo que sigue (empieza aquí)
 
-Estado al 22 dic 2026 (sesión 2): A1, A2, B y C están en `main` y en GitHub. D1, D2 y D3 están hechas en `windows/fase-d` (sección 2.4). Falta lo que solo puede hacer el usuario: las revisiones a mano (R4, R3, R2) y la prueba en Windows real (D4).
+Estado al 22 dic 2026 (sesión 3): lo de la sección 2.5 sale como **v1.0.1** (la primera actualización automática, etiquetada desde `windows/fase-d`; `main` todavía no se junta). Falta elegir qué sigue de la auditoría ([docs/auditoria-uso.md](auditoria-uso.md)).
+
+Estado anterior (sesión 2): A1, A2, B y C están en `main` y en GitHub. D1, D2 y D3 están hechas en `windows/fase-d` (sección 2.4). Falta lo que solo puede hacer el usuario: las revisiones a mano (R4, R3, R2) y la prueba en Windows real (D4).
 
 **Orden de trabajo:**
 1. ~~Juntar ramas y subir~~ (hecho, 8.2) · ~~Preguntas de D~~ (hecho, sección 3) · ~~D1–D3~~ (hecho, 2.4).

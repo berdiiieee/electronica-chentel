@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AppController } from './app-controller'
 import type { Updater, UpdateState } from './updater'
 import { getNetworkProfiles } from './network-profile'
-import { isLabelPrintMode } from './label-print'
+import { isLabelPrintMode, normalizeLabelMargins } from './label-print'
 import type { BridgeRequest } from './targets/types'
 import { PairError } from './pairing'
 import { printRecoveryLabel, saveRecoveryPdf } from './recovery-label'
@@ -12,6 +12,7 @@ import {
   labelsForNote,
   printLabels,
   saveLabelsPdf,
+  labelPreviewPng,
   SAMPLE_LABEL,
   type DeviceLabel
 } from './device-label'
@@ -97,7 +98,8 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
     return printRecoveryLabel(
       formatRecoveryCode(normalized),
       String(businessName ?? '').slice(0, 80),
-      controller.labelPrintMode()
+      controller.labelPrintMode(),
+      controller.labelMargins()
     )
   })
 
@@ -154,7 +156,8 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
           labels,
           businessName,
           controller.labelPrinter(),
-          controller.labelPrintMode()
+          controller.labelPrintMode(),
+          controller.labelMargins()
         )
       } catch (err) {
         log.error('[etiqueta] aparato:', err)
@@ -172,7 +175,8 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
           labels,
           businessName,
           `Etiquetas ${ticket}`,
-          e2eDialogAnswer('SAVE')
+          e2eDialogAnswer('SAVE'),
+          controller.labelMargins()
         )
       } catch (err) {
         log.error('[etiqueta] PDF:', err)
@@ -203,8 +207,29 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
       [SAMPLE_LABEL],
       businessName,
       controller.labelPrinter(),
-      controller.labelPrintMode()
+      controller.labelPrintMode(),
+      controller.labelMargins()
     )
+  })
+  ipcMain.handle('chentel:get-label-margins', () => controller.labelMargins())
+  ipcMain.handle('chentel:set-label-margins', (_e, margins: unknown) =>
+    controller.setLabelMargins(margins)
+  )
+  /** Imagen de la etiqueta de prueba con los márgenes que se den (o los guardados) */
+  ipcMain.handle('chentel:label-preview', async (_e, margins?: unknown) => {
+    try {
+      const res = await controller.request({ method: 'GET', path: '/settings' })
+      const businessName =
+        (res.ok && (res.data as { businessName?: string })?.businessName) || 'Electrónica Chentel'
+      return await labelPreviewPng(
+        SAMPLE_LABEL,
+        businessName,
+        margins ? normalizeLabelMargins(margins) : controller.labelMargins()
+      )
+    } catch (err) {
+      log.warn('[etiqueta] vista previa:', err)
+      return null
+    }
   })
   ipcMain.handle('chentel:get-label-print-mode', () => controller.labelPrintMode())
   ipcMain.handle('chentel:set-label-print-mode', (_e, mode: unknown) => {

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { toast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 import { SettingsCard } from './SettingsCard'
+import { LabelMarginsEditor } from './LabelMarginsEditor'
 
 const ASK = '__dialogo__'
 
@@ -12,7 +13,7 @@ const MODES: { value: PrintMode; label: string; hint: string }[] = [
   {
     value: 'vertical',
     label: 'Forma 1 (recomendada)',
-    hint: 'Etiqueta 30252 como la define DYMO, con el texto acostado.'
+    hint: 'Etiqueta 30252 como la define DYMO, con el texto acostado (la que salió mejor).'
   },
   {
     value: 'controlador',
@@ -169,6 +170,7 @@ export function LabelPrinterCard(): ReactElement {
               ))}
             </div>
           </div>
+          <LabelMarginsEditor />
           <div className="flex gap-3">
             <Button size="lg" variant="outline" disabled={busy} onClick={() => void test()}>
               <Printer aria-hidden /> {busy ? 'Imprimiendo…' : 'Imprimir prueba'}

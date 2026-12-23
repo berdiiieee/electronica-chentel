@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { ChevronRight, Loader2, Search, UserPlus, X } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Loader2, Search, UserPlus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -14,16 +14,14 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { MissingFields } from '@/components/common/MissingFields'
+import { ClientsTable, type ClientRow } from '@/components/clients/ClientsTable'
 import { useLiveRefresh } from '@/lib/system'
 import { api, ApiError } from '@/lib/api'
-import { formatDate, formatPhone, onlyDigits } from '@/lib/format'
+import { onlyDigits } from '@/lib/format'
 import { toast } from '@/hooks/use-toast'
 import type { Client } from '@/types'
 
-interface ClientRow extends Client {
-  noteCount: number
-  lastVisit: string | null
-}
+const SHOW_STEP = 100
 
 export default function Clients(): ReactElement {
   const navigate = useNavigate()
@@ -33,6 +31,8 @@ export default function Clients(): ReactElement {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
+  // Se enseñan de 100 en 100 para que la pantalla no se trabe con miles
+  const [shown, setShown] = useState(SHOW_STEP)
   const searchRef = useRef<HTMLInputElement>(null)
   const requestId = useRef(0)
 
@@ -51,6 +51,7 @@ export default function Clients(): ReactElement {
         .then((rows) => {
           if (id !== requestId.current) return
           setClients(rows)
+          if (!silent) setShown(SHOW_STEP)
           setError('')
         })
         .catch((err) => {
@@ -71,7 +72,7 @@ export default function Clients(): ReactElement {
   useLiveRefresh(['Client', 'ServiceNote'], () => load(true))
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-8 pt-6 pb-10">
+    <div className="flex w-full flex-col gap-4 px-6 pt-5 pb-10">
       <div className="flex items-center gap-3">
         <div className="relative flex-1">
           <Search
@@ -129,35 +130,25 @@ export default function Clients(): ReactElement {
           {query ? `No hay clientes que coincidan con “${query}”.` : 'Todavía no hay clientes.'}
         </p>
       ) : (
-        <ul className="flex flex-col gap-2" aria-label="Clientes">
-          {clients.map((c) => (
-            <li key={c.id}>
-              <Link
-                to={`/clients/${c.id}`}
-                className="grid grid-cols-[minmax(0,1fr)_11rem_9rem_10rem_1.5rem] items-center gap-5 rounded-xl border border-border bg-card px-5 py-4 transition-colors hover:border-primary/50 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none"
-              >
-                <span className="truncate text-lg font-semibold text-foreground">{c.name}</span>
-                <span className="text-lg text-foreground">
-                  {formatPhone(c.phone)}
-                  {c.phoneCountry === 'us' && (
-                    <span className="ml-1 text-sm text-muted-foreground">(EE. UU.)</span>
-                  )}
-                </span>
-                <span className="text-base text-muted-foreground">
-                  {c.noteCount === 0
-                    ? 'Sin notas'
-                    : c.noteCount === 1
-                      ? '1 nota'
-                      : `${c.noteCount} notas`}
-                </span>
-                <span className="text-base text-muted-foreground">
-                  {c.lastVisit ? `Vino el ${formatDate(c.lastVisit)}` : '—'}
-                </span>
-                <ChevronRight className="size-5 text-muted-foreground" aria-hidden />
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <>
+          <p className="text-base text-muted-foreground">
+            {query
+              ? `${clients.length.toLocaleString('es-MX')} cliente${clients.length === 1 ? '' : 's'} con “${query}”`
+              : `${clients.length.toLocaleString('es-MX')} clientes, los que vinieron más recientemente primero`}
+          </p>
+          <ClientsTable clients={clients.slice(0, shown)} />
+          {clients.length > shown && (
+            <Button
+              variant="outline"
+              size="lg"
+              className="self-center"
+              onClick={() => setShown((n) => n + SHOW_STEP)}
+            >
+              Ver {Math.min(SHOW_STEP, clients.length - shown)} más (faltan{' '}
+              {(clients.length - shown).toLocaleString('es-MX')})
+            </Button>
+          )}
+        </>
       )}
 
       {creating && (

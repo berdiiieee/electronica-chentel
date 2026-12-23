@@ -21,7 +21,13 @@ import {
   type PendingRestore
 } from './restore'
 import log from './logger'
-import { DEFAULT_LABEL_PRINT_MODE, isLabelPrintMode, type LabelPrintMode } from './label-print'
+import {
+  DEFAULT_LABEL_PRINT_MODE,
+  isLabelPrintMode,
+  normalizeLabelMargins,
+  type LabelMargins,
+  type LabelPrintMode
+} from './label-print'
 import path from 'path'
 
 export const LAN_PORT = Number(process.env.CHENTEL_LAN_PORT) || 47800
@@ -119,6 +125,17 @@ export class AppController extends EventEmitter {
   setLabelPrintMode(mode: LabelPrintMode): void {
     this.config = { ...this.config, labelPrintMode: mode }
     writeConfig(this.paths.configPath, this.config)
+  }
+
+  labelMargins(): LabelMargins {
+    return normalizeLabelMargins(this.config.labelMargins)
+  }
+
+  setLabelMargins(margins: unknown): LabelMargins {
+    const next = normalizeLabelMargins(margins)
+    this.config = { ...this.config, labelMargins: next }
+    writeConfig(this.paths.configPath, this.config)
+    return next
   }
 
   setLabelPrinter(name: string | null): void {

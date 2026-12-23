@@ -163,6 +163,18 @@ describe('programa anterior: pasar los datos', () => {
 
     const clients = await t.req<{ name: string; phone: string }[]>('GET', '/api/clients?q=perez')
     expect(clients.data.map((c) => c.name)).toEqual(['JUAN CARLOS PEREZ'])
+    // El otro nombre con ese teléfono se guarda y también se encuentra
+    const byOther = await t.req<{ name: string; otherNames: string }[]>(
+      'GET',
+      '/api/clients?q=lopez'
+    )
+    expect(byOther.data.map((c) => c.name)).toEqual(['JUAN CARLOS PEREZ'])
+    expect(byOther.data[0].otherNames).toBe('JUAN PEREZ LOPEZ')
+    // Cada nota conserva el nombre con el que se hizo (si era otro)
+    const names = await t.sql<{ ticket_seq: number; client_name: string | null }>(
+      'SELECT ticket_seq, client_name FROM service_notes WHERE ticket_seq IN (21, 22) ORDER BY ticket_seq'
+    )
+    expect(names.map((r) => r.client_name)).toEqual(['JUAN PEREZ LOPEZ', null])
 
     // La siguiente nota nueva es la 25
     const juan = clients.data[0] as { id?: string }
@@ -213,6 +225,22 @@ describe('programa anterior: pasar los datos', () => {
       "SELECT value FROM counters WHERE name = 'ticket'"
     )
     expect(Number(value)).toBe(26)
+  })
+
+  it('repara los nombres de lo que se trajo con una versión anterior', async () => {
+    await t.exec('UPDATE clients SET other_names = NULL')
+    await t.exec('UPDATE service_notes SET client_name = NULL')
+    const data = convertLegacy(clientes, servicios)
+    const preview = await svc.previewLegacyData('Servicio.accdb', data, 0)
+    expect(preview.notes.new).toBe(0)
+    expect(preview.names).toEqual({ clients: 1, notes: 1 })
+    await svc.importLegacyData('Servicio.accdb', data, 0, { dataDir: t.dir, device: 'PC-PRUEBA' })
+    const [n21] = await t.sql<{ client_name: string | null }>(
+      'SELECT client_name FROM service_notes WHERE ticket_seq = 21'
+    )
+    expect(n21.client_name).toBe('JUAN PEREZ LOPEZ')
+    const again = await svc.previewLegacyData('Servicio.accdb', data, 0)
+    expect(again.names).toEqual({ clients: 0, notes: 0 })
   })
 
   it('un folio hecho en el programa nuevo no se pisa: se avisa', async () => {

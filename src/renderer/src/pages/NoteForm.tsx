@@ -4,7 +4,8 @@ import { CircleCheck, MessageCircle, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { ChoiceChips } from '@/components/common/ChoiceChips'
-import { ClientPicker, type ClientChoice } from '@/components/common/ClientPicker'
+import { ClientPicker } from '@/components/common/ClientPicker'
+import { existingChoice, type ClientChoice } from '@/components/common/client-choice'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { MissingFields } from '@/components/common/MissingFields'
 import { DeviceCard } from '@/components/notes/DeviceCard'
@@ -98,7 +99,7 @@ export default function NoteForm(): ReactElement {
     if (presetClientId) {
       api<Client>(`/clients/${presetClientId}`)
         .then((c) => {
-          setClient({ kind: 'existing', client: { ...c, serviceNotes: [] } as ClientSearchResult })
+          setClient(existingChoice({ ...c, serviceNotes: [] } as ClientSearchResult))
           setTimeout(() => firstDeviceRef.current?.focus(), 0)
         })
         .catch(() => clientSearchRef.current?.focus())
@@ -134,9 +135,14 @@ export default function NoteForm(): ReactElement {
 
   /* ---------------- validación ---------------- */
 
-  const phoneTaken = client?.kind === 'new' && !!client.takenBy
+  const phoneTaken =
+    (client?.kind === 'new' && !!client.takenBy) ||
+    (client?.kind === 'existing' && client.contact.isNew && !!client.contact.takenBy)
+  const contactReady =
+    client?.kind !== 'existing' ||
+    (onlyDigits(client.contact.phone).length === 10 && !client.contact.takenBy)
   const clientReady =
-    client?.kind === 'existing' ||
+    (client?.kind === 'existing' && contactReady) ||
     (client?.kind === 'new' &&
       client.name.trim().length > 0 &&
       onlyDigits(client.phone).length === 10 &&
@@ -145,6 +151,7 @@ export default function NoteForm(): ReactElement {
 
   const missing: string[] = []
   if (phoneTaken) missing.push('un teléfono que no sea de otro cliente')
+  else if (client?.kind === 'existing' && !contactReady) missing.push('el teléfono para avisar')
   else if (!clientReady)
     missing.push(client?.kind === 'new' ? 'nombre y teléfono del cliente' : 'cliente')
   items.forEach((it, i) => {
@@ -169,11 +176,16 @@ export default function NoteForm(): ReactElement {
       let clientId: string
       let clientName: string
       let clientPhone: string | null
+      let contact: { contactPhone: string; contactCountry: 'mx' | 'us' } | undefined
 
       if (client.kind === 'existing') {
         clientId = client.client.id
         clientName = client.client.name
-        clientPhone = client.client.phone
+        clientPhone = onlyDigits(client.contact.phone)
+        contact = {
+          contactPhone: clientPhone,
+          contactCountry: client.contact.isUS ? 'us' : 'mx'
+        }
       } else {
         try {
           const newClient = await api<Client>('/clients', {
@@ -192,10 +204,7 @@ export default function NoteForm(): ReactElement {
           if (err instanceof ApiError && err.status === 409) {
             const existing = (err.data as { client?: Client })?.client
             if (existing) {
-              setClient({
-                kind: 'existing',
-                client: { ...existing, serviceNotes: [] } as ClientSearchResult
-              })
+              setClient(existingChoice({ ...existing, serviceNotes: [] } as ClientSearchResult))
               setError(
                 `Ese teléfono ya estaba registrado a nombre de ${existing.name}. Lo seleccioné; revisa que sea la persona correcta y vuelve a guardar.`
               )
@@ -221,7 +230,8 @@ export default function NoteForm(): ReactElement {
             estimatedCost: it.estimatedCost.trim() !== '' ? Number(it.estimatedCost) : undefined
           })),
           receivedById: receivedById ?? undefined,
-          sendWhatsApp
+          sendWhatsApp,
+          ...contact
         })
       })
 

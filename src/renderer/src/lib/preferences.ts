@@ -3,12 +3,14 @@
  * tamaño de letra y último técnico que recibió.
  */
 
-export type FontSize = 'normal' | 'large' | 'xlarge'
+export type FontSize = 'compact' | 'normal' | 'large' | 'xlarge'
 
 const FONT_SIZE_KEY = 'chentel-font-size'
 const LAST_TECH_KEY = 'chentel-last-technician'
 
+/** "Compacto" es el de fábrica: en una pantalla de 1080p caben más notas sin bajar. */
 export const FONT_SIZE_OPTIONS: { value: FontSize; label: string; px: number }[] = [
+  { value: 'compact', label: 'Compacto', px: 14 },
   { value: 'normal', label: 'Normal', px: 16 },
   { value: 'large', label: 'Grande', px: 18 },
   { value: 'xlarge', label: 'Muy grande', px: 20 }
@@ -16,7 +18,7 @@ export const FONT_SIZE_OPTIONS: { value: FontSize; label: string; px: number }[]
 
 export function getFontSize(): FontSize {
   const v = localStorage.getItem(FONT_SIZE_KEY)
-  return v === 'large' || v === 'xlarge' ? v : 'normal'
+  return v === 'normal' || v === 'large' || v === 'xlarge' ? v : 'compact'
 }
 
 export function applyFontSize(size: FontSize = getFontSize()): void {

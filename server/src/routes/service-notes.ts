@@ -8,6 +8,7 @@ router.get('/counts', notes.countNotes)
 router.get('/:id', notes.getNote)
 router.post('/', notes.createNote)
 router.put('/:id', notes.updateNote)
+router.put('/:id/contact', notes.updateNoteContact)
 router.delete('/:id', notes.deleteNote)
 
 // Aparatos de la nota (ID-1012-A, ID-1012-B…)

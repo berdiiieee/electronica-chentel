@@ -44,6 +44,8 @@ export function daysSince(date: string, now = new Date()): number {
 
 /** A partir de cuántos días en el taller se marca la nota (negritas y reloj, sin color). */
 export const LONG_STAY_DAYS = 15
+/** Sin entregar y de hace más de estos días: pestaña aparte "+90 días" (igual que el servidor) */
+export const OLD_IN_SHOP_DAYS = 90
 
 export function daysLabel(days: number): string {
   if (days === 0) return 'Hoy'

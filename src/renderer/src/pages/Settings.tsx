@@ -265,7 +265,7 @@ function FontSizeCard(): ReactElement {
       title="Tamaño de letra"
       description="Cambia el tamaño de todo el programa en esta computadora. No afecta a las otras PCs."
     >
-      <div role="radiogroup" aria-label="Tamaño de letra" className="grid grid-cols-3 gap-3">
+      <div role="radiogroup" aria-label="Tamaño de letra" className="grid grid-cols-4 gap-3">
         {FONT_SIZE_OPTIONS.map((opt) => {
           const selected = size === opt.value
           return (
