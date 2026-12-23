@@ -66,21 +66,30 @@ const tv = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
 const get = async (id: string): Promise<Note> =>
   (await t.req<Note>('GET', `/api/service-notes/${id}`)).data
 
+/** Los WhatsApp se guardan un momento después de responder: espera a que estén (máx. 2 s). */
+async function messagesOf(id: string, atLeast = 1): Promise<string[]> {
+  let messages = (await get(id)).whatsappMessages
+  for (let i = 0; i < 80 && messages.length < atLeast; i++) {
+    await new Promise((r) => setTimeout(r, 25))
+    messages = (await get(id)).whatsappMessages
+  }
+  return messages.map((m) => m.message)
+}
+
 describe('Recibir: accesorios y anticipo', () => {
   it('guarda lo que dejó y lo manda en el WhatsApp de recibido, con el anticipo', async () => {
     const n = await newNote({ items: [tv({ accessories: 'Control, Base' })], deposit: 200 })
     expect(n.items[0].accessories).toBe('Control, Base')
     expect(n.deposit).toBe(200)
     expect(n.depositAt).not.toBeNull()
-    const full = await get(n.id)
-    const msg = full.whatsappMessages[0].message
+    const [msg] = await messagesOf(n.id)
     expect(msg).toContain('DEJÓ: Control, Base')
     expect(msg).toContain('ANTICIPO: $200.00')
   })
 
   it('sin anticipo, la línea no sale', async () => {
     const n = await newNote({ items: [tv()] })
-    const msg = (await get(n.id)).whatsappMessages[0].message
+    const [msg] = await messagesOf(n.id)
     expect(msg).not.toContain('ANTICIPO')
     expect(msg).not.toContain('DEJÓ')
   })
@@ -93,12 +102,7 @@ describe('Recibir: accesorios y anticipo', () => {
       sendWhatsApp: true
     })
     // El aviso de listo dice cuánto resta (se encola justo después de responder)
-    let messages = (await get(n.id)).whatsappMessages
-    for (let i = 0; i < 20 && messages.length < 2; i++) {
-      await new Promise((r) => setTimeout(r, 25))
-      messages = (await get(n.id)).whatsappMessages
-    }
-    const ready = messages[0].message
+    const [ready] = await messagesOf(n.id, 2)
     expect(ready).toContain('ANTICIPO: $300.00')
     expect(ready).toContain('RESTA: $600.00')
 
