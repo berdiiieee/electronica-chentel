@@ -13,7 +13,10 @@ import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
 import { useLiveRefresh } from '@/lib/system'
 import { formatPhone, onlyDigits } from '@/lib/format'
-import type { Client, NotePage, ServiceNote } from '@/types'
+import type { Client } from '@/types'
+import { pageClass } from '@/components/layout/page-layout'
+import { TableScroll } from '@/components/common/TableScroll'
+import { useNotePages } from '@/lib/use-note-pages'
 
 interface Form {
   name: string
@@ -42,26 +45,22 @@ export default function ClientDetail(): ReactElement {
   const [confirmDialog, confirm] = useConfirm()
   const [client, setClient] = useState<(Client & { noteCount: number }) | null>(null)
   const [form, setForm] = useState<Form | null>(null)
-  const [notes, setNotes] = useState<ServiceNote[]>([])
-  const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
 
   const dirty = !!client && !!form && JSON.stringify(toForm(client)) !== JSON.stringify(form)
 
+  const notePages = useNotePages(id ? `clientId=${encodeURIComponent(id)}` : null)
+  const { notes } = notePages
+
   const load = useCallback(
     (keepForm: boolean): void => {
       if (!id) return
-      Promise.all([
-        api<Client & { noteCount: number }>(`/clients/${id}`),
-        api<NotePage>(`/service-notes?clientId=${encodeURIComponent(id)}&limit=50`)
-      ])
-        .then(([c, page]) => {
+      api<Client & { noteCount: number }>(`/clients/${id}`)
+        .then((c) => {
           setClient(c)
           if (!keepForm) setForm(toForm(c))
-          setNotes(page.notes)
-          setNextCursor(page.nextCursor)
           setError('')
         })
         .catch((err) =>
@@ -76,7 +75,10 @@ export default function ClientDetail(): ReactElement {
     return () => clearTimeout(t)
   }, [load])
   // Si llega un cambio de la otra PC mientras se edita, no se borra lo escrito
-  useLiveRefresh(['Client', 'ServiceNote', 'NoteItem'], () => load(dirty))
+  useLiveRefresh(['Client', 'ServiceNote', 'NoteItem'], () => {
+    load(dirty)
+    notePages.refresh()
+  })
 
   async function save(): Promise<void> {
     if (!client || !form) return
@@ -126,15 +128,6 @@ export default function ClientDetail(): ReactElement {
     }
   }
 
-  async function loadMore(): Promise<void> {
-    if (!id || !nextCursor) return
-    const page = await api<NotePage>(
-      `/service-notes?clientId=${encodeURIComponent(id)}&limit=50&cursor=${encodeURIComponent(nextCursor)}`
-    )
-    setNotes((prev) => [...prev, ...page.notes.filter((n) => !prev.some((p) => p.id === n.id))])
-    setNextCursor(page.nextCursor)
-  }
-
   const back = (
     <Link
       to="/clients"
@@ -146,7 +139,7 @@ export default function ClientDetail(): ReactElement {
 
   if (!client || !form) {
     return (
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-8 pt-6">
+      <div className={pageClass('detail')}>
         {back}
         {error ? (
           <p
@@ -166,7 +159,7 @@ export default function ClientDetail(): ReactElement {
   const set = (patch: Partial<Form>): void => setForm({ ...form, ...patch })
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-8 pt-6 pb-10">
+    <div className={pageClass('detail')}>
       {confirmDialog}
       {back}
 
@@ -305,22 +298,22 @@ export default function ClientDetail(): ReactElement {
         <h2 className="text-xl font-bold">
           Sus notas <span className="font-normal text-muted-foreground">({client.noteCount})</span>
         </h2>
-        {notes.length === 0 ? (
+        {notePages.loading && notes.length === 0 ? (
+          <p className="text-lg text-muted-foreground">Cargando notas…</p>
+        ) : notes.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-lg text-muted-foreground">
             Todavía no tiene notas.
           </p>
         ) : (
-          <NotesTable notes={notes} hideClient label="Notas del cliente" />
-        )}
-        {nextCursor && (
-          <Button
-            variant="outline"
-            size="lg"
-            className="self-center"
-            onClick={() => void loadMore()}
+          <TableScroll
+            className="max-h-[32rem]"
+            rows={notes.length}
+            hasMore={notePages.hasMore}
+            loadingMore={notePages.loadingMore}
+            onEndReached={notePages.loadMore}
           >
-            Cargar más notas
-          </Button>
+            <NotesTable notes={notes} hideClient label="Notas del cliente" />
+          </TableScroll>
         )}
       </section>
     </div>

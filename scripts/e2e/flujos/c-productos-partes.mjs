@@ -19,9 +19,9 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
     if (r !== 'clic') throw new Error(`No se pudo dar clic en "${text}" (${scope}): ${r}`)
     await sleep(400)
   }
-  /** El renglón (li) del producto con esa descripción */
+  /** El renglón (tr) del producto con esa descripción */
   const ROW = (desc) =>
-    `[...document.querySelectorAll('ul[aria-label="Productos"] > li')].find(li => li.querySelector('p').textContent.startsWith(${JSON.stringify(desc)}))`
+    `[...document.querySelectorAll('table[aria-label="Productos"] tbody tr')].find(tr => tr.querySelector('td').textContent.startsWith(${JSON.stringify(desc)}))`
   const clickInRow = async (desc, text) => {
     const r = await js(`(() => {
       const li = ${ROW(desc)}
@@ -147,11 +147,11 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   await waitFor(`!document.querySelector('[role="dialog"]')`, 'cerró Nueva parte')
   // Otra compra con el mismo nombre (con acento distinto) se junta en un solo renglón
   await api('POST', '/parts', { name: 'fusible prueba e2e', quantity: 1 })
-  const GROUP = `[...document.querySelectorAll('ul[aria-label="Partes"] > li')].find(li => li.innerText.includes('Fusible Prueba E2E'))`
-  await waitFor(`(${GROUP})?.innerText.includes('Quedan 3')`, 'grupo con 3')
+  const GROUP = `[...document.querySelectorAll('table[aria-label="Partes"] tr[data-group]')].find(tr => tr.innerText.includes('Fusible Prueba E2E'))`
+  await waitFor(`(${GROUP})?.querySelectorAll('td')[1].innerText.trim() === '3'`, 'grupo con 3')
   check(
     await js(
-      `[...document.querySelectorAll('ul[aria-label="Partes"] > li')].filter(li => /fusible prueba e2e/i.test(li.innerText)).length === 1`
+      `[...document.querySelectorAll('table[aria-label="Partes"] tr[data-group]')].filter(tr => /fusible prueba e2e/i.test(tr.innerText)).length === 1`
     ),
     'las dos compras se ven juntas: "Quedan 3"'
   )

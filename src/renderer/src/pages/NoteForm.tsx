@@ -17,6 +17,7 @@ import {
   type DraftItem
 } from '@/components/notes/draft-item'
 import { PrintLabels } from '@/components/notes/PrintLabels'
+import { DETAIL_WIDTH, pageClass } from '@/components/layout/page-layout'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { formatPhone, onlyDigits } from '@/lib/format'
@@ -293,7 +294,7 @@ export default function NoteForm(): ReactElement {
 
   return (
     <div className="flex w-full flex-1 flex-col">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-8 pt-6 pb-8">
+      <div className={pageClass('detail', 'pb-8')}>
         {/* 1. Cliente */}
         <Section number={1} title="Cliente" done={clientReady}>
           <ClientPicker
@@ -382,7 +383,7 @@ export default function NoteForm(): ReactElement {
 
       {/* Barra fija para guardar */}
       <div className="sticky bottom-0 z-20 mt-auto border-t border-border bg-card/95 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 px-8 py-4">
+        <div className={cn('mx-auto flex w-full flex-col gap-3 px-8 py-4', DETAIL_WIDTH)}>
           {error && (
             <p
               className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"

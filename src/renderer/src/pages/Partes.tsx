@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactElement
+} from 'react'
 import { ChevronDown, Loader2, Minus, PackagePlus, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,7 +22,9 @@ import {
 import { MissingFields } from '@/components/common/MissingFields'
 import { MoneyInput } from '@/components/common/MoneyInput'
 import { SearchBox } from '@/components/common/SearchBox'
-import { StatusTabs } from '@/components/common/StatusTabs'
+import { StatusTabs, type TabOption } from '@/components/common/StatusTabs'
+import { ROW, TABLE, TD, TH, THEAD } from '@/components/common/table-styles'
+import { TableScroll } from '@/components/common/TableScroll'
 import { useConfirm } from '@/hooks/use-confirm'
 import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
@@ -23,11 +33,12 @@ import { groupParts, originLine, partToUse, type PartGroup } from '@/lib/parts'
 import { useLiveRefresh } from '@/lib/system'
 import { cn } from '@/lib/utils'
 import type { Part } from '@/types'
+import { pageClass } from '@/components/layout/page-layout'
 
 type Tab = 'available' | 'out'
-const TABS: { value: Tab; label: string }[] = [
-  { value: 'available', label: 'Disponibles' },
-  { value: 'out', label: 'Agotadas' }
+const TABS: TabOption<Tab>[] = [
+  { value: 'available', label: 'Disponibles', tone: 'emerald' },
+  { value: 'out', label: 'Agotadas', tone: 'gray' }
 ]
 
 type OpenDialog =
@@ -140,7 +151,7 @@ export default function Partes(): ReactElement {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-8 pt-6 pb-10">
+    <div className={pageClass('list')}>
       {confirmDialog}
       <div className="flex items-center gap-3">
         <div className="flex-1">
@@ -186,77 +197,104 @@ export default function Partes(): ReactElement {
               : 'No hay partes agotadas.'}
         </div>
       ) : (
-        <ul className="flex flex-col gap-3" aria-label="Partes">
-          {shown.map((g) => {
-            const expanded = open.has(g.key)
-            const origin = originLine(g)
-            const next = partToUse(g)
-            return (
-              <li
-                key={g.key}
-                className="rounded-2xl border border-border bg-card px-5 py-4 shadow-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xl font-semibold">{g.name}</p>
-                    {origin && <p className="text-base text-muted-foreground">{origin}</p>}
-                  </div>
-                  <p className={cn('text-2xl font-bold', g.total === 0 && 'text-muted-foreground')}>
-                    {g.total === 0 ? 'Agotada' : `Quedan ${g.total}`}
-                  </p>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {g.total > 0 && (
-                    <Button
-                      size="lg"
-                      className="h-12 px-6"
-                      disabled={busy !== null}
-                      onClick={() => void takeOne(next, g.name)}
-                    >
-                      <Minus aria-hidden /> Usé 1
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="lg"
-                    className="h-12"
-                    disabled={busy !== null}
-                    onClick={() => setDialog({ kind: 'add', group: g })}
-                  >
-                    <Plus aria-hidden /> Compré más
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="lg"
-                    className="ml-auto h-12"
-                    aria-expanded={expanded}
-                    onClick={() => toggle(g.key)}
-                  >
-                    <ChevronDown
-                      className={cn('transition-transform', expanded && 'rotate-180')}
-                      aria-hidden
-                    />
-                    {expanded ? 'Ocultar detalle' : `Ver detalle (${g.parts.length})`}
-                  </Button>
-                </div>
-                {expanded && (
-                  <ul className="mt-4 flex flex-col divide-y divide-border rounded-xl border border-border">
-                    {g.parts.map((p) => (
-                      <PartLine
-                        key={p.id}
-                        part={p}
-                        busy={busy !== null}
-                        onUse={() => void takeOne(p, p.name)}
-                        onEdit={() => setDialog({ kind: 'edit', part: p })}
-                        onTrash={() => void trash(p)}
-                      />
-                    ))}
-                  </ul>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+        <TableScroll key={tab} rows={shown.length}>
+          <table className={TABLE} aria-label="Partes">
+            <colgroup>
+              <col />
+              <col className="w-[9rem]" />
+              <col className="w-[30rem]" />
+            </colgroup>
+            <thead className={THEAD}>
+              <tr>
+                <th className={TH}>Parte</th>
+                <th className={cn(TH, 'text-right')}>Quedan</th>
+                <th className={TH}>
+                  <span className="sr-only">Acciones</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((g) => {
+                const expanded = open.has(g.key)
+                const origin = originLine(g)
+                const next = partToUse(g)
+                return (
+                  <Fragment key={g.key}>
+                    <tr data-group className={cn(ROW, expanded && 'border-b-0')}>
+                      <td className={TD}>
+                        <span className="block truncate font-semibold" title={g.name}>
+                          {g.name}
+                        </span>
+                        {origin && (
+                          <span className="block truncate text-sm text-muted-foreground">
+                            {origin}
+                          </span>
+                        )}
+                      </td>
+                      <td
+                        className={cn(
+                          TD,
+                          'text-right text-xl font-bold whitespace-nowrap',
+                          g.total === 0 && 'text-base font-semibold text-muted-foreground'
+                        )}
+                      >
+                        {g.total === 0 ? 'Agotada' : g.total}
+                      </td>
+                      <td className={TD}>
+                        <div className="flex items-center justify-end gap-2">
+                          {g.total > 0 && (
+                            <Button
+                              disabled={busy !== null}
+                              onClick={() => void takeOne(next, g.name)}
+                            >
+                              <Minus aria-hidden /> Usé 1
+                            </Button>
+                          )}
+                          <Button
+                            variant="outline"
+                            disabled={busy !== null}
+                            onClick={() => setDialog({ kind: 'add', group: g })}
+                          >
+                            <Plus aria-hidden /> Compré más
+                          </Button>
+                          <Button
+                            variant="outline"
+                            aria-expanded={expanded}
+                            onClick={() => toggle(g.key)}
+                          >
+                            <ChevronDown
+                              className={cn('transition-transform', expanded && 'rotate-180')}
+                              aria-hidden
+                            />
+                            {expanded ? 'Ocultar detalle' : `Ver detalle (${g.parts.length})`}
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                    {expanded && (
+                      <tr className={cn(ROW, 'bg-secondary/40')}>
+                        <td colSpan={3} className="px-3 pb-3">
+                          <ul className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
+                            {g.parts.map((p) => (
+                              <PartLine
+                                key={p.id}
+                                part={p}
+                                busy={busy !== null}
+                                onUse={() => void takeOne(p, p.name)}
+                                onEdit={() => setDialog({ kind: 'edit', part: p })}
+                                onTrash={() => void trash(p)}
+                              />
+                            ))}
+                          </ul>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                )
+              })}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
 
       {dialog?.kind === 'edit' && (

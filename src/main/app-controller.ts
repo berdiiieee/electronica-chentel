@@ -24,8 +24,8 @@ import log from './logger'
 import {
   DEFAULT_LABEL_PRINT_MODE,
   isLabelPrintMode,
-  normalizeLabelMargins,
-  type LabelMargins,
+  normalizeLabelSettings,
+  type LabelSettings,
   type LabelPrintMode
 } from './label-print'
 import path from 'path'
@@ -127,13 +127,23 @@ export class AppController extends EventEmitter {
     writeConfig(this.paths.configPath, this.config)
   }
 
-  labelMargins(): LabelMargins {
-    return normalizeLabelMargins(this.config.labelMargins)
+  /** Diseño, tamaño de letra y márgenes de la etiqueta en esta PC */
+  labelSettings(): LabelSettings {
+    return normalizeLabelSettings({
+      design: this.config.labelDesign,
+      scale: this.config.labelScale,
+      margins: this.config.labelMargins
+    })
   }
 
-  setLabelMargins(margins: unknown): LabelMargins {
-    const next = normalizeLabelMargins(margins)
-    this.config = { ...this.config, labelMargins: next }
+  setLabelSettings(value: unknown): LabelSettings {
+    const next = normalizeLabelSettings(value)
+    this.config = {
+      ...this.config,
+      labelDesign: next.design,
+      labelScale: next.scale,
+      labelMargins: next.margins
+    }
     writeConfig(this.paths.configPath, this.config)
     return next
   }

@@ -17,6 +17,16 @@ export type ConnectionState =
       gap: 'behind' | 'ahead' | 'unknown'
     }
 
+export interface LabelSettings {
+  design: 'columnas' | 'renglones'
+  /** % del tamaño de letra */
+  scale: number
+  /** mm por lado */
+  margins: { top: number; right: number; bottom: number; left: number }
+}
+/** Lo guardado más el % más grande que cabe con esos márgenes */
+export type LabelSettingsView = LabelSettings & { maxScale: number }
+
 export interface AppInfo {
   mode: 'principal' | 'secundaria' | null
   deviceName: string | null
@@ -142,17 +152,17 @@ const chentel = {
     ipcRenderer.invoke('chentel:get-label-print-mode'),
   setLabelPrintMode: (mode: 'vertical' | 'controlador' | 'horizontal'): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('chentel:set-label-print-mode', mode),
-  /** Márgenes de la etiqueta en mm (izquierdo y derecho), de esta PC */
-  getLabelMargins: (): Promise<{ left: number; right: number }> =>
-    ipcRenderer.invoke('chentel:get-label-margins'),
-  setLabelMargins: (margins: {
-    left: number
-    right: number
-  }): Promise<{ left: number; right: number }> =>
-    ipcRenderer.invoke('chentel:set-label-margins', margins),
-  /** Imagen (data URL) de la etiqueta de prueba con esos márgenes */
-  labelPreview: (margins?: { left: number; right: number }): Promise<string | null> =>
-    ipcRenderer.invoke('chentel:label-preview', margins),
+  /** Diseño, tamaño de letra (%) y márgenes (mm) de la etiqueta en esta PC */
+  getLabelSettings: (): Promise<LabelSettingsView> =>
+    ipcRenderer.invoke('chentel:get-label-settings'),
+  setLabelSettings: (settings: LabelSettings): Promise<LabelSettingsView> =>
+    ipcRenderer.invoke('chentel:set-label-settings', settings),
+  /** Imagen (data URL) de la etiqueta de prueba o de la última nota, con los ajustes guardados */
+  labelPreview: (sample: 'test' | 'last-note'): Promise<string | null> =>
+    ipcRenderer.invoke('chentel:label-preview', sample),
+  /** Imágenes de las etiquetas de una nota, como van a salir (una por aparato) */
+  deviceLabelsPreview: (noteId: string, itemIds: string[] | null): Promise<string[]> =>
+    ipcRenderer.invoke('chentel:device-labels-preview', noteId, itemIds),
 
   chooseFolder: (defaultPath?: string): Promise<string | null> =>
     ipcRenderer.invoke('chentel:choose-folder', defaultPath),

@@ -1,4 +1,4 @@
-// Fase C: lista de notas (pestañas, conteos, buscador, "Cargar más") y ficha del cliente
+// Fase C: lista de notas (pestañas, conteos, buscador, tabla que trae más al bajar) y ficha del cliente
 // (editar teléfono repetido, "Nueva nota para este cliente"). Usa `npm run db:seed`.
 //   npm run e2e -- scripts/e2e/flujos/c-lista-clientes.mjs
 const check = (ok, msg) => {
@@ -21,7 +21,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   const rows = () => js(`document.querySelectorAll('table[aria-label="Notas"] tbody tr').length`)
 
   await sleep(2000)
-  // Más notas para probar "Cargar más": 55 notas nuevas por la API
+  // Más notas para probar que la tabla trae más al bajar: 55 notas nuevas por la API
   const fer = (await api('GET', '/clients?q=fernanda')).data[0]
   for (let i = 0; i < 55; i++) {
     const r = await api('POST', '/service-notes', {
@@ -59,15 +59,25 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
     '50 renglones'
   )
   check(
-    await js(`document.body.innerText.includes('Cargar 50 más')`),
-    'muestra 50 y el botón "Cargar 50 más"'
+    await js(`document.body.innerText.includes('Baja para ver más')`),
+    'muestra 50 y "Baja para ver más" (ya no hay botón "Cargar más")'
   )
-  await click('Cargar 50 más')
+  // La tabla tiene alto fijo y su propio scroll: al bajar hasta el final trae las siguientes
+  const box = `document.querySelector('table[aria-label="Notas"]').parentElement`
+  check(
+    await js(`(() => { const b = ${box}; return b.scrollHeight > b.clientHeight + 10 })()`),
+    'la tabla hace scroll por dentro'
+  )
+  await js(`(() => { const b = ${box}; b.scrollTop = b.scrollHeight })()`)
   await waitFor(
     `document.querySelectorAll('table[aria-label="Notas"] tbody tr').length > 50`,
-    'cargó más'
+    'trajo más al bajar'
   )
-  check((await rows()) === counts.pending, `con "Cargar más" ya están las ${counts.pending}`)
+  check((await rows()) === counts.pending, `al bajar ya están las ${counts.pending}`)
+  check(
+    await js(`!document.body.innerText.includes('Baja para ver más')`),
+    'ya no dice "Baja para ver más" al tener todas'
+  )
   await shot('cl1-lista')
 
   // 2. Una recarga en vivo no pierde lo cargado
@@ -81,6 +91,28 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
     'la nota nueva aparece sin perder lo cargado'
   )
   check(true, 'la recarga en vivo conserva lo ya cargado')
+
+  // 2b. Si llega un cambio justo mientras se traen más, no se pierden (antes regresaba a 50)
+  await click('Todas', '[role="tablist"]')
+  await waitFor(
+    `document.querySelectorAll('table[aria-label="Notas"] tbody tr').length === 50`,
+    '50 en Todas'
+  )
+  await Promise.all([
+    js(`(() => { const b = ${box}; b.scrollTop = b.scrollHeight })()`),
+    api('POST', '/service-notes', {
+      clientId: fer.id,
+      items: [{ deviceType: 'tele', brand: 'LG', defect: 'Mientras baja' }],
+      sendWhatsApp: false
+    })
+  ])
+  const total = (await api('GET', '/service-notes/counts')).data.total
+  await waitFor(
+    `document.querySelectorAll('table[aria-label="Notas"] tbody tr').length === ${total}`,
+    `las ${total} en Todas`
+  )
+  await sleep(1500)
+  check((await rows()) === total, `con un cambio a media carga siguen las ${total}`)
 
   // 3. Buscador: por ID con letra, y Enter con un solo resultado abre la nota
   await type('input[aria-label="Buscar notas"]', '1010-b')

@@ -1,12 +1,54 @@
 import type { ReactElement } from 'react'
 import { cn } from '@/lib/utils'
 
+/** Color de cada pestaña: el mismo significado en todo el programa */
+export type TabTone = 'neutral' | 'amber' | 'blue' | 'emerald' | 'rose' | 'gray'
+
+const TONES: Record<TabTone, { idle: string; active: string; count: string }> = {
+  neutral: {
+    idle: 'border-border',
+    active: 'border-foreground bg-secondary',
+    count: 'bg-foreground text-background'
+  },
+  amber: {
+    idle: 'border-amber-300',
+    active: 'border-amber-500 bg-amber-50',
+    count: 'bg-amber-500 text-white'
+  },
+  blue: {
+    idle: 'border-blue-300',
+    active: 'border-blue-600 bg-blue-50',
+    count: 'bg-blue-600 text-white'
+  },
+  emerald: {
+    idle: 'border-emerald-300',
+    active: 'border-emerald-600 bg-emerald-50',
+    count: 'bg-emerald-600 text-white'
+  },
+  rose: {
+    idle: 'border-rose-300',
+    active: 'border-rose-600 bg-rose-50',
+    count: 'bg-rose-600 text-white'
+  },
+  gray: {
+    idle: 'border-gray-300',
+    active: 'border-gray-500 bg-gray-100',
+    count: 'bg-gray-500 text-white'
+  }
+}
+
 export interface TabOption<T extends string> {
   value: T
   label: string
+  tone?: TabTone
+  /** Texto al pasar el mouse */
+  title?: string
 }
 
-/** Pestañas grandes con conteo (Notas, Productos, Partes). */
+/**
+ * Pestañas grandes con conteo, como tarjetas de color (Notas, Productos, Partes).
+ * Siempre en 5 columnas para que tengan el mismo tamaño en todas las pantallas.
+ */
 export function StatusTabs<T extends string>({
   tabs,
   value,
@@ -22,9 +64,10 @@ export function StatusTabs<T extends string>({
   label: string
 }>): ReactElement {
   return (
-    <div role="tablist" aria-label={label} className="flex gap-2 border-b border-border">
+    <div role="tablist" aria-label={label} className="grid grid-cols-5 gap-3">
       {tabs.map((t) => {
         const active = value === t.value
+        const tone = TONES[t.tone ?? 'neutral']
         const n = counts?.[t.value]
         return (
           <button
@@ -32,20 +75,24 @@ export function StatusTabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
+            title={t.title}
             onClick={() => onChange(t.value)}
             className={cn(
-              '-mb-px flex cursor-pointer items-center gap-2 border-b-[3px] px-4 py-3 text-lg font-semibold transition-colors',
+              'flex cursor-pointer items-center justify-between gap-3 rounded-xl border-2 px-4 py-3 text-left text-lg font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40',
               active
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
+                ? cn(tone.active, 'font-bold text-foreground')
+                : cn(
+                    tone.idle,
+                    'bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
+                  )
             )}
           >
             {t.label}
-            {n !== undefined && (
+            {n != null && (
               <span
                 className={cn(
-                  'min-w-8 rounded-full px-2 py-0.5 text-center text-base font-bold',
-                  active ? 'bg-primary text-primary-foreground' : 'bg-secondary text-foreground'
+                  'min-w-10 rounded-full px-2.5 py-0.5 text-center text-base font-bold',
+                  tone.count
                 )}
               >
                 {n}

@@ -3,6 +3,9 @@ import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 import { useLiveRefresh } from '@/lib/system'
 import { cn } from '@/lib/utils'
+import { TableScroll } from '@/components/common/TableScroll'
+import { ROW, TABLE, TD, TH, THEAD } from '@/components/common/table-styles'
+import { ChoiceChips } from '@/components/common/ChoiceChips'
 import { SettingsCard } from './SettingsCard'
 
 interface AuditEntry {
@@ -68,25 +71,13 @@ export function HistoryCard(): ReactElement {
 
   return (
     <SettingsCard title="Historial" description="Las últimas acciones importantes, de las dos PCs.">
-      <div role="radiogroup" aria-label="Qué mostrar" className="mb-4 flex flex-wrap gap-2">
-        {FILTERS.map((f) => (
-          <button
-            key={f.value}
-            type="button"
-            role="radio"
-            aria-checked={filter === f.value}
-            onClick={() => setFilter(f.value)}
-            className={cn(
-              'cursor-pointer rounded-full border-2 px-4 py-1.5 text-base font-semibold transition-colors',
-              filter === f.value
-                ? 'border-primary bg-primary-soft text-primary'
-                : 'border-border bg-card hover:bg-accent'
-            )}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
+      <ChoiceChips
+        label="Qué mostrar"
+        className="mb-4"
+        options={[...FILTERS]}
+        value={filter}
+        onChange={(v) => setFilter(v as typeof filter)}
+      />
       {entries === null ? (
         <p className="text-base text-muted-foreground">Cargando…</p>
       ) : shown.length === 0 ? (
@@ -94,32 +85,38 @@ export function HistoryCard(): ReactElement {
           No hay acciones registradas.
         </p>
       ) : (
-        <div className="max-h-[28rem] overflow-auto rounded-xl border border-border">
-          <table className="w-full text-left text-base">
-            <thead className="sticky top-0 bg-secondary text-sm font-semibold text-muted-foreground">
+        <TableScroll className="max-h-[28rem]" rows={shown.length}>
+          <table className={TABLE} aria-label="Historial">
+            <colgroup>
+              <col className="w-[11rem]" />
+              <col className="w-[8rem]" />
+              <col className="w-[14rem]" />
+              <col />
+            </colgroup>
+            <thead className={THEAD}>
               <tr>
-                <th className="px-4 py-2">Fecha</th>
-                <th className="px-4 py-2">PC</th>
-                <th className="px-4 py-2">Qué pasó</th>
-                <th className="px-4 py-2">Detalle</th>
+                <th className={TH}>Fecha</th>
+                <th className={TH}>PC</th>
+                <th className={TH}>Qué pasó</th>
+                <th className={TH}>Detalle</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody>
               {shown.map((e) => (
-                <tr key={e.id}>
-                  <td className="px-4 py-2 whitespace-nowrap text-muted-foreground">
+                <tr key={e.id} className={ROW}>
+                  <td className={cn(TD, 'whitespace-nowrap text-muted-foreground')}>
                     {formatDateTime(e.createdAt)}
                   </td>
-                  <td className="px-4 py-2 whitespace-nowrap">{e.device}</td>
-                  <td className="px-4 py-2 font-semibold whitespace-nowrap">
+                  <td className={cn(TD, 'truncate')}>{e.device}</td>
+                  <td className={cn(TD, 'truncate font-semibold')}>
                     {ACTION_LABELS[e.action] ?? e.action}
                   </td>
-                  <td className="px-4 py-2">{e.summary}</td>
+                  <td className={TD}>{e.summary}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
       )}
     </SettingsCard>
   )

@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AppController } from './app-controller'
 import type { Updater, UpdateState } from './updater'
 import { getNetworkProfiles } from './network-profile'
-import { isLabelPrintMode, normalizeLabelMargins } from './label-print'
+import { isLabelPrintMode, maxLabelScale } from './label-print'
 import type { BridgeRequest } from './targets/types'
 import { PairError } from './pairing'
 import { printRecoveryLabel, saveRecoveryPdf } from './recovery-label'
@@ -12,8 +12,8 @@ import {
   labelsForNote,
   printLabels,
   saveLabelsPdf,
-  labelPreviewPng,
-  SAMPLE_LABEL,
+  labelPreviewPngs,
+  sampleLabel,
   type DeviceLabel
 } from './device-label'
 import {
@@ -99,7 +99,7 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
       formatRecoveryCode(normalized),
       String(businessName ?? '').slice(0, 80),
       controller.labelPrintMode(),
-      controller.labelMargins()
+      controller.labelSettings().margins
     )
   })
 
@@ -157,7 +157,7 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
           businessName,
           controller.labelPrinter(),
           controller.labelPrintMode(),
-          controller.labelMargins()
+          controller.labelSettings()
         )
       } catch (err) {
         log.error('[etiqueta] aparato:', err)
@@ -176,7 +176,7 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
           businessName,
           `Etiquetas ${ticket}`,
           e2eDialogAnswer('SAVE'),
-          controller.labelMargins()
+          controller.labelSettings()
         )
       } catch (err) {
         log.error('[etiqueta] PDF:', err)
@@ -199,38 +199,67 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
     controller.setLabelPrinter(name ? String(name).slice(0, 200) : null)
     return { ok: true }
   })
-  ipcMain.handle('chentel:print-test-label', async () => {
+  async function businessName(): Promise<string> {
     const res = await controller.request({ method: 'GET', path: '/settings' })
-    const businessName =
+    return (
       (res.ok && (res.data as { businessName?: string })?.businessName) || 'Electrónica Chentel'
-    return printLabels(
-      [SAMPLE_LABEL],
-      businessName,
+    )
+  }
+  /** Ajustes de la etiqueta + el % más grande que cabe con esos márgenes */
+  function labelSettingsView(): ReturnType<typeof controller.labelSettings> & { maxScale: number } {
+    const settings = controller.labelSettings()
+    return { ...settings, maxScale: maxLabelScale(settings.design, settings.margins) }
+  }
+  ipcMain.handle('chentel:print-test-label', async () =>
+    printLabels(
+      [sampleLabel()],
+      await businessName(),
       controller.labelPrinter(),
       controller.labelPrintMode(),
-      controller.labelMargins()
+      controller.labelSettings()
     )
-  })
-  ipcMain.handle('chentel:get-label-margins', () => controller.labelMargins())
-  ipcMain.handle('chentel:set-label-margins', (_e, margins: unknown) =>
-    controller.setLabelMargins(margins)
   )
-  /** Imagen de la etiqueta de prueba con los márgenes que se den (o los guardados) */
-  ipcMain.handle('chentel:label-preview', async (_e, margins?: unknown) => {
+  ipcMain.handle('chentel:get-label-settings', () => labelSettingsView())
+  ipcMain.handle('chentel:set-label-settings', (_e, settings: unknown) => {
+    controller.setLabelSettings(settings)
+    return labelSettingsView()
+  })
+  /**
+   * Imagen de una etiqueta con los ajustes guardados: la de prueba, o la de la
+   * última nota (para ver cómo sale una de verdad).
+   */
+  ipcMain.handle('chentel:label-preview', async (_e, sample?: unknown) => {
     try {
-      const res = await controller.request({ method: 'GET', path: '/settings' })
-      const businessName =
-        (res.ok && (res.data as { businessName?: string })?.businessName) || 'Electrónica Chentel'
-      return await labelPreviewPng(
-        SAMPLE_LABEL,
-        businessName,
-        margins ? normalizeLabelMargins(margins) : controller.labelMargins()
+      let label = sampleLabel()
+      if (sample === 'last-note') {
+        const list = await controller.request({ method: 'GET', path: '/service-notes?limit=1' })
+        const id = (list.data as { notes?: Array<{ id: string }> } | null)?.notes?.[0]?.id
+        if (id) label = (await noteLabels(id, null, 1)).labels[0] ?? label
+      }
+      const [img] = await labelPreviewPngs(
+        [label],
+        await businessName(),
+        controller.labelSettings()
       )
+      return img ?? null
     } catch (err) {
       log.warn('[etiqueta] vista previa:', err)
       return null
     }
   })
+  /** Imágenes de las etiquetas de una nota (una por aparato, sin copias), como van a salir */
+  ipcMain.handle(
+    'chentel:device-labels-preview',
+    async (_e, noteId: string, itemIds?: string[] | null) => {
+      try {
+        const { labels, businessName: name } = await noteLabels(noteId, itemIds, 1)
+        return await labelPreviewPngs(labels.slice(0, 4), name, controller.labelSettings())
+      } catch (err) {
+        log.warn('[etiqueta] vista previa de la nota:', err)
+        return []
+      }
+    }
+  )
   ipcMain.handle('chentel:get-label-print-mode', () => controller.labelPrintMode())
   ipcMain.handle('chentel:set-label-print-mode', (_e, mode: unknown) => {
     if (!isLabelPrintMode(mode)) return { ok: false }

@@ -1,15 +1,15 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { Printer, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { RadioCards, type RadioCardOption } from '@/components/common/RadioCards'
 import { toast } from '@/hooks/use-toast'
-import { cn } from '@/lib/utils'
 import { SettingsCard } from './SettingsCard'
-import { LabelMarginsEditor } from './LabelMarginsEditor'
+import { LabelLayoutEditor } from './LabelLayoutEditor'
 
 const ASK = '__dialogo__'
 
 type PrintMode = Awaited<ReturnType<typeof window.chentel.getLabelPrintMode>>
-const MODES: { value: PrintMode; label: string; hint: string }[] = [
+const MODES: RadioCardOption<PrintMode>[] = [
   {
     value: 'vertical',
     label: 'Forma 1 (recomendada)',
@@ -23,10 +23,36 @@ const MODES: { value: PrintMode; label: string; hint: string }[] = [
   { value: 'horizontal', label: 'Forma 3', hint: 'La primera forma (en la DYMO salió en blanco).' }
 ]
 
+/** Paso numerado, igual que en "Nueva nota" */
+function Step({
+  n,
+  title,
+  description,
+  children
+}: Readonly<{
+  n: number
+  title: string
+  description?: string
+  children: ReactNode
+}>): ReactElement {
+  return (
+    <section className="flex flex-col gap-3 border-t border-border pt-5 first:border-t-0 first:pt-0">
+      <h3 className="flex items-center gap-3 text-lg font-bold">
+        <span className="flex size-7 items-center justify-center rounded-full bg-secondary text-base">
+          {n}
+        </span>
+        {title}
+      </h3>
+      {description && <p className="text-base text-muted-foreground">{description}</p>}
+      {children}
+    </section>
+  )
+}
+
 /**
- * Impresora de etiquetas de ESTA PC (la DYMO). Con una elegida, "Imprimir
- * etiqueta" va directo sin el diálogo del sistema. Se guarda en esta PC, no se
- * comparte con la otra.
+ * Etiquetas de ESTA PC (la DYMO): impresora, forma de mandarla y cómo se acomoda.
+ * Con una impresora elegida, "Imprimir etiqueta" va directo sin el diálogo del
+ * sistema. Todo se guarda en esta PC, no se comparte con la otra.
  */
 export function LabelPrinterCard(): ReactElement {
   const [printers, setPrinters] = useState<{ name: string; displayName: string }[] | null>(null)
@@ -78,109 +104,79 @@ export function LabelPrinterCard(): ReactElement {
   }
 
   const missing = selected && printers && !printers.some((p) => p.name === selected)
-  const options = [
+  const options: RadioCardOption<string>[] = [
     { value: ASK, label: 'Preguntar cada vez (diálogo del sistema)' },
-    ...(printers ?? []).map((p) => ({ value: p.name, label: p.displayName }))
+    ...(printers ?? []).map((p) => ({ value: p.name, label: p.displayName, icon: Printer }))
   ]
-  const current = selected ?? ASK
 
   return (
     <SettingsCard
-      title="Impresora de etiquetas"
-      description="La DYMO de esta computadora. Si la eliges aquí, el botón “Imprimir etiqueta” imprime directo, sin preguntar. Cada PC guarda la suya."
+      title="Etiquetas (DYMO)"
+      description="La impresora de etiquetas de esta computadora y cómo sale la etiqueta. Cada PC guarda lo suyo."
     >
-      {printers === null ? (
-        <p className="text-base text-muted-foreground">Buscando impresoras…</p>
-      ) : (
-        <div className="flex flex-col gap-4">
-          <div
-            role="radiogroup"
-            aria-label="Impresora de etiquetas"
-            className="flex flex-col gap-2"
-          >
-            {options.map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                role="radio"
-                aria-checked={current === o.value}
-                onClick={() => void choose(o.value === ASK ? null : o.value)}
-                className={cn(
-                  'flex cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-3 text-left text-base font-semibold transition-colors',
-                  current === o.value
-                    ? 'border-primary bg-primary-soft text-primary'
-                    : 'border-border bg-card text-foreground hover:bg-accent'
-                )}
-              >
-                <span
-                  className={cn(
-                    'size-5 shrink-0 rounded-full border-2',
-                    current === o.value ? 'border-[6px] border-primary' : 'border-input'
-                  )}
-                  aria-hidden
-                />
-                {o.value !== ASK && <Printer className="size-5 shrink-0" aria-hidden />}
-                {o.label}
-              </button>
-            ))}
-          </div>
-          {printers.length === 0 && (
-            <p className="text-base text-muted-foreground">
-              No se encontró ninguna impresora. Conecta y prende la DYMO, y da “Buscar de nuevo”.
-            </p>
+      <div className="flex flex-col gap-5">
+        <Step
+          n={1}
+          title="Impresora"
+          description="Si eliges la DYMO aquí, el botón “Imprimir etiqueta” imprime directo, sin preguntar."
+        >
+          {printers === null ? (
+            <p className="text-base text-muted-foreground">Buscando impresoras…</p>
+          ) : (
+            <>
+              <RadioCards
+                label="Impresora de etiquetas"
+                options={options}
+                value={selected ?? ASK}
+                onChange={(v) => void choose(v === ASK ? null : v)}
+              />
+              {printers.length === 0 && (
+                <p className="text-base text-muted-foreground">
+                  No se encontró ninguna impresora. Conecta y prende la DYMO, y da “Buscar de
+                  nuevo”.
+                </p>
+              )}
+              {missing && (
+                <p className="text-base font-semibold text-warning">
+                  La impresora elegida (“{selected}”) no aparece: revisa que esté conectada y
+                  prendida.
+                </p>
+              )}
+            </>
           )}
-          {missing && (
-            <p className="text-base font-semibold text-warning">
-              La impresora elegida (“{selected}”) no aparece: revisa que esté conectada y prendida.
-            </p>
-          )}
-          <div className="flex flex-col gap-2">
-            <p className="text-base font-semibold">Forma de imprimir</p>
-            <p className="text-base text-muted-foreground">
-              Si la etiqueta sale en blanco, girada o cortada, elige otra forma y da “Imprimir
-              prueba” hasta que salga bien.
-            </p>
-            <div role="radiogroup" aria-label="Forma de imprimir" className="flex flex-col gap-2">
-              {MODES.map((m) => (
-                <button
-                  key={m.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === m.value}
-                  onClick={() => void chooseMode(m.value)}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-3 text-left transition-colors',
-                    mode === m.value
-                      ? 'border-primary bg-primary-soft text-primary'
-                      : 'border-border bg-card text-foreground hover:bg-accent'
-                  )}
-                >
-                  <span
-                    className={cn(
-                      'size-5 shrink-0 rounded-full border-2',
-                      mode === m.value ? 'border-[6px] border-primary' : 'border-input'
-                    )}
-                    aria-hidden
-                  />
-                  <span>
-                    <span className="block text-base font-semibold">{m.label}</span>
-                    <span className="block text-sm text-muted-foreground">{m.hint}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <LabelMarginsEditor />
-          <div className="flex gap-3">
-            <Button size="lg" variant="outline" disabled={busy} onClick={() => void test()}>
-              <Printer aria-hidden /> {busy ? 'Imprimiendo…' : 'Imprimir prueba'}
-            </Button>
-            <Button size="lg" variant="ghost" onClick={() => void refresh()}>
+          <div>
+            <Button variant="outline" onClick={() => void refresh()}>
               <RotateCw aria-hidden /> Buscar de nuevo
             </Button>
           </div>
+        </Step>
+
+        <Step
+          n={2}
+          title="Forma de imprimir"
+          description="Si la etiqueta sale en blanco, girada o muy chiquita, elige otra forma y da “Imprimir prueba”."
+        >
+          <RadioCards
+            label="Forma de imprimir"
+            options={MODES}
+            value={mode}
+            onChange={chooseMode}
+          />
+        </Step>
+
+        <Step n={3} title="Acomodar la etiqueta">
+          <LabelLayoutEditor />
+        </Step>
+
+        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-5">
+          <Button disabled={busy} onClick={() => void test()}>
+            <Printer aria-hidden /> {busy ? 'Imprimiendo…' : 'Imprimir prueba'}
+          </Button>
+          <p className="text-base text-muted-foreground">
+            Sale la etiqueta de prueba con un marco en la orilla.
+          </p>
         </div>
-      )}
+      </div>
     </SettingsCard>
   )
 }

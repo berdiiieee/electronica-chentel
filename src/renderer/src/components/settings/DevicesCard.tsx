@@ -164,7 +164,7 @@ function PrincipalDevicesCard(): ReactElement {
                   {d.lastSeenAt ? formatDateTime(d.lastSeenAt) : 'todavía no se conecta'}
                 </p>
               </div>
-              <Button variant="destructive" size="sm" onClick={() => void unlink(d)}>
+              <Button variant="destructive" onClick={() => void unlink(d)}>
                 <Link2Off aria-hidden /> Desenlazar
               </Button>
             </li>

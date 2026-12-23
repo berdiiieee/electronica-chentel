@@ -92,19 +92,22 @@ function NewPasswordFields({
   confirm,
   onChange,
   onConfirm,
-  min
+  min,
+  autoFocus = false
 }: Readonly<{
   value: string
   confirm: string
   onChange: (v: string) => void
   onConfirm: (v: string) => void
   min: number
+  /** Solo en diálogos: en la tarjeta movería la página de Configuración hasta aquí */
+  autoFocus?: boolean
 }>): ReactElement {
   return (
     <>
       <div className="flex flex-col gap-2">
         <Label htmlFor="backup-pass">Contraseña de respaldos ({min} caracteres o más)</Label>
-        <PasswordInput id="backup-pass" value={value} onChange={onChange} autoFocus />
+        <PasswordInput id="backup-pass" value={value} onChange={onChange} autoFocus={autoFocus} />
         {value.length > 0 && value.length < min && (
           <p className="text-base font-semibold text-destructive">
             Le faltan {min - value.length} caracteres.
@@ -197,7 +200,7 @@ function SetupBackups({
         </div>
         <FolderPicker folder={folder ?? status.defaultFolder} onPick={setFolder} />
         <ErrorBox message={error} />
-        <Button type="submit" size="lg" disabled={!ready || busy} className="self-start">
+        <Button type="submit" disabled={!ready || busy} className="self-start">
           {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Save aria-hidden />}
           {busy ? 'Activando…' : 'Activar respaldos'}
         </Button>
@@ -267,7 +270,7 @@ function UnlockBackups({ onDone }: Readonly<{ onDone: () => void }>): ReactEleme
           <PasswordInput id="backup-unlock" value={secret} onChange={setSecret} />
         </div>
         <ErrorBox message={error} />
-        <Button type="submit" size="lg" disabled={!secret.trim() || busy} className="self-start">
+        <Button type="submit" disabled={!secret.trim() || busy} className="self-start">
           {busy && <Loader2 className="animate-spin" aria-hidden />}
           Seguir respaldando
         </Button>
@@ -369,7 +372,7 @@ function PrincipalBackups({
         </dl>
 
         <div className="flex flex-wrap gap-3">
-          <Button size="lg" disabled={running || status.running} onClick={() => void runNow()}>
+          <Button disabled={running || status.running} onClick={() => void runNow()}>
             {running || status.running ? (
               <Loader2 className="animate-spin" aria-hidden />
             ) : (
@@ -377,7 +380,7 @@ function PrincipalBackups({
             )}
             {running || status.running ? 'Respaldando…' : 'Respaldar ahora'}
           </Button>
-          <Button size="lg" variant="outline" onClick={() => void openRestore()}>
+          <Button variant="outline" onClick={() => void openRestore()}>
             <ArchiveRestore aria-hidden /> Restaurar…
           </Button>
         </div>
@@ -487,6 +490,7 @@ function ChangePasswordDialog({
           }}
         >
           <NewPasswordFields
+            autoFocus
             value={password}
             confirm={password2}
             onChange={setPassword}
@@ -494,7 +498,7 @@ function ChangePasswordDialog({
             min={min}
           />
           <ErrorBox message={error} />
-          <Button type="submit" size="lg" disabled={!ready || busy} className="self-start">
+          <Button size="lg" type="submit" disabled={!ready || busy} className="self-start">
             {busy && <Loader2 className="animate-spin" aria-hidden />}
             Guardar contraseña
           </Button>
@@ -593,7 +597,7 @@ function NewLabelDialog({
                 </p>
               )}
             </div>
-            <Button type="submit" size="lg" disabled={!confirmed} className="self-start">
+            <Button size="lg" type="submit" disabled={!confirmed} className="self-start">
               Listo, ya la guardé
             </Button>
           </form>
@@ -643,12 +647,11 @@ function SecondaryBackups({ status }: Readonly<{ status: BackupStatus }>): React
           </Row>
         </dl>
         <div className="flex flex-wrap gap-3">
-          <Button size="lg" disabled={copying} onClick={() => void copyNow()}>
+          <Button disabled={copying} onClick={() => void copyNow()}>
             {copying ? <Loader2 className="animate-spin" aria-hidden /> : <Copy aria-hidden />}
             {copying ? 'Copiando…' : 'Copiar ahora'}
           </Button>
           <Button
-            size="lg"
             variant="outline"
             onClick={() => info?.backupDir && void window.chentel.openFolder(info.backupDir)}
           >

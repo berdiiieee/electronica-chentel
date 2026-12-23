@@ -37,6 +37,9 @@ nueva **solo les llega cuando el dueño la publica**: GitHub la arma y la deja e
   nueva: avisa que hay que actualizar y no cambia nada.
 - **Un borrador no le llega a nadie.** Si algo sale mal antes de publicarlo, basta con
   borrar el borrador y la etiqueta (`git push origin :v1.0.1`) y empezar otra vez.
+- **Dos borradores con la misma etiqueta** (pasó con v1.0.1, antes de que el workflow creara
+  el borrador primero): uno trae el `.exe` y `latest.yml`, el otro solo el `.blockmap`.
+  Pasar el `.blockmap` al borrador completo, borrar el otro y publicar el completo.
 - **Una versión publicada no se debe borrar** si alguna PC ya la bajó: mejor sacar la
   siguiente (1.0.2) con el arreglo.
 - **Primera instalación:** se baja `chentel-<versión>-setup.exe` del Release publicado (o

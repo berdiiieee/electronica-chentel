@@ -2,6 +2,7 @@ import type { KeyboardEvent, ReactElement } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { formatDate, formatPhone } from '@/lib/format'
 import { deviceLabel } from '@/lib/notes'
+import { ROW_LINK, TABLE, TD, TH, THEAD } from '@/components/common/table-styles'
 import type { Client } from '@/types'
 
 export interface ClientRow extends Client {
@@ -16,40 +17,38 @@ export interface ClientRow extends Client {
 /** Tabla de clientes: cada renglón abre la ficha (clic o Enter). */
 export function ClientsTable({ clients }: Readonly<{ clients: ClientRow[] }>): ReactElement {
   const navigate = useNavigate()
-  const th = 'px-3 py-2.5 text-left text-sm font-bold whitespace-nowrap text-muted-foreground'
+  const th = TH
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card">
-      <table className="w-full table-fixed border-collapse text-base" aria-label="Clientes">
-        <colgroup>
-          <col />
-          <col className="w-[10rem]" />
-          <col className="w-[14rem]" />
-          <col className="w-[22%]" />
-          <col className="w-[8rem]" />
-          <col className="w-[5.5rem]" />
-          <col className="w-[8.5rem]" />
-        </colgroup>
-        <thead className="sticky top-0 z-10 border-b border-border bg-secondary">
-          <tr>
-            <th className={th}>Nombre</th>
-            <th className={th}>Teléfono</th>
-            <th className={th}>Otros números</th>
-            <th className={th}>Último equipo</th>
-            <th className={th} title="Equipos que siguen en el taller (en reparación o listos)">
-              En taller
-            </th>
-            <th className={`${th} text-right`}>Notas</th>
-            <th className={th}>Última visita</th>
-          </tr>
-        </thead>
-        <tbody>
-          {clients.map((c) => (
-            <ClientTableRow key={c.id} client={c} onOpen={() => navigate(`/clients/${c.id}`)} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <table className={TABLE} aria-label="Clientes">
+      <colgroup>
+        <col />
+        <col className="w-[10rem]" />
+        <col className="w-[14rem]" />
+        <col className="w-[22%]" />
+        <col className="w-[8rem]" />
+        <col className="w-[5.5rem]" />
+        <col className="w-[8.5rem]" />
+      </colgroup>
+      <thead className={THEAD}>
+        <tr>
+          <th className={th}>Nombre</th>
+          <th className={th}>Teléfono</th>
+          <th className={th}>Otros números</th>
+          <th className={th}>Último equipo</th>
+          <th className={th} title="Equipos que siguen en el taller (en reparación o listos)">
+            En taller
+          </th>
+          <th className={`${th} text-right`}>Notas</th>
+          <th className={th}>Última visita</th>
+        </tr>
+      </thead>
+      <tbody>
+        {clients.map((c) => (
+          <ClientTableRow key={c.id} client={c} onOpen={() => navigate(`/clients/${c.id}`)} />
+        ))}
+      </tbody>
+    </table>
   )
 }
 
@@ -57,7 +56,7 @@ function ClientTableRow({
   client: c,
   onOpen
 }: Readonly<{ client: ClientRow; onOpen: () => void }>): ReactElement {
-  const td = 'px-3 py-2 align-middle'
+  const td = TD
   const others = (c.phones ?? []).map((p) => formatPhone(p.phone)).join(', ')
   const otherNames = c.otherNames ? c.otherNames.split('\n').join(', ') : ''
   const lastDevice = c.lastItem ? deviceLabel(c.lastItem) : ''
@@ -70,12 +69,7 @@ function ClientTableRow({
   }
 
   return (
-    <tr
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={onKeyDown}
-      className="cursor-pointer border-b border-border transition-colors last:border-b-0 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
-    >
+    <tr tabIndex={0} onClick={onOpen} onKeyDown={onKeyDown} className={ROW_LINK}>
       <td className={td}>
         <span className="block truncate font-semibold" title={c.name}>
           {c.name}

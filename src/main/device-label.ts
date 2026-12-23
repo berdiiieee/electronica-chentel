@@ -3,26 +3,28 @@ import { createHash } from 'crypto'
 import { BrowserWindow, app, dialog } from 'electron'
 import log from './logger'
 import {
-  DEFAULT_LABEL_MARGINS,
+  DEFAULT_LABEL_SETTINGS,
+  LABEL_LINE as LINE,
+  LABEL_SIZES as SIZES,
   labelPrintOptions,
-  type LabelMargins,
-  type LabelPrintMode
+  maxLabelScale,
+  type LabelDesign,
+  type LabelPrintMode,
+  type LabelSettings
 } from './label-print'
 
 /**
  * Etiqueta del aparato para la DYMO LabelWriter 450 Turbo (etiquetas 30252:
  * 3-1/2" × 1-1/8", acostada). Se pega al aparato para saber de quién es.
  *
- * Renglones a todo lo ancho: ID y teléfono, nombre, aparato, falla (hasta 2
- * líneas) y abajo, chiquito, el taller y la fecha. El tamaño de cada renglón se
- * calcula según lo que diga (un script en la etiqueta): todo lo más grande que
- * quepa, el ID siempre lo más grande, sin espacio muerto. Solo negro (térmica).
+ * Los tamaños de letra son fijos (el % de Configuración los cambia todos por
+ * igual): la etiqueta de prueba, la vista previa y la de cada nota salen con el
+ * mismo acomodo. Lo único que se ajusta solo es un renglón que no cabe a lo
+ * ancho (un nombre muy largo se achica) y la falla, en máximo 2 líneas.
+ * Solo negro (térmica).
  */
 const WIDTH_IN = 3.5
 const HEIGHT_IN = 1.125
-/** Arriba y abajo casi no se pierde nada en la DYMO */
-const TOP_MM = 1
-const BOTTOM_MM = 1
 
 export interface DeviceLabel {
   /** ID-1012 o ID-1012-A */
@@ -55,79 +57,130 @@ function formatDate(iso: string): string {
   return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
+/** Escala con la que de verdad se dibuja: la elegida, sin pasarse de lo que cabe */
+function effectiveScale(settings: LabelSettings): number {
+  return Math.min(settings.scale, maxLabelScale(settings.design, settings.margins)) / 100
+}
+
 /**
- * Acomoda el tamaño de letra: busca la escala más grande con la que todo cabe a lo
- * alto; cada renglón se encoge si no cabe a lo ancho; la falla, en máximo 2 líneas.
- * data-base = tamaño de referencia en pt; data-max = lo más grande que puede llegar.
+ * Achica lo que no cabe a lo ancho (clase "fit", hasta 60 %), el renglón de ID y
+ * teléfono si juntos no caben, y la falla hasta que quepa en 2 líneas (hasta 75 %;
+ * si aún no cabe, se corta con "…").
  */
 const FIT_SCRIPT = `(function () {
-  var PT = 96 / 72;
-  function px(el) { return parseFloat(el.style.fontSize) || 0; }
+  function size(el) { return parseFloat(getComputedStyle(el).fontSize); }
+  function shrink(el, fits, minRatio) {
+    var s = size(el), min = s * minRatio;
+    for (var i = 0; i < 40 && !fits() && s > min; i++) {
+      s = Math.max(min, s * 0.95);
+      el.style.fontSize = s + 'px';
+    }
+  }
   document.querySelectorAll('.label').forEach(function (label) {
-    var box = label.querySelector('.box');
-    var parts = [].slice.call(box.querySelectorAll('[data-base]'));
-    var top = box.querySelector('.top');
-    var defect = box.querySelector('.defect');
-    function used() {
-      var h = 0;
-      [].forEach.call(box.children, function (c) { h += c.offsetHeight; });
-      return h;
-    }
-    function apply(s) {
-      parts.forEach(function (el) {
-        var size = Math.min(parseFloat(el.dataset.base) * s, parseFloat(el.dataset.max));
-        el.style.fontSize = size * PT + 'px';
+    label.querySelectorAll('.fit').forEach(function (el) {
+      shrink(el, function () { return el.scrollWidth <= el.clientWidth + 0.5; }, 0.6);
+    });
+    var row = label.querySelector('.toprow');
+    if (row && row.scrollWidth > row.clientWidth + 0.5) {
+      var k = (row.clientWidth / row.scrollWidth) * 0.98;
+      row.querySelectorAll('.code, .phone').forEach(function (el) {
+        el.style.fontSize = size(el) * k + 'px';
       });
-      if (top && top.scrollWidth > top.clientWidth + 0.5) {
-        var k = (top.clientWidth / top.scrollWidth) * 0.98;
-        top.querySelectorAll('[data-base]').forEach(function (el) {
-          el.style.fontSize = px(el) * k + 'px';
-        });
-      }
-      box.querySelectorAll('.line').forEach(function (el) {
-        for (var i = 0; i < 3 && el.scrollWidth > el.clientWidth + 0.5; i++)
-          el.style.fontSize = (px(el) * el.clientWidth / el.scrollWidth) * 0.98 + 'px';
-      });
-      if (defect) {
-        for (var j = 0; j < 30; j++) {
-          var lh = parseFloat(getComputedStyle(defect).lineHeight);
-          if (defect.scrollHeight <= lh * 2 + 1) break;
-          defect.style.fontSize = px(defect) * 0.94 + 'px';
-        }
-      }
-      return used() <= box.clientHeight + 0.5;
     }
-    var lo = 0.25, hi = 3;
-    for (var i = 0; i < 16; i++) {
-      var mid = (lo + hi) / 2;
-      if (apply(mid)) lo = mid; else hi = mid;
+    var defect = label.querySelector('.defect');
+    if (defect) {
+      defect.style.display = 'block';
+      shrink(defect, function () {
+        return defect.offsetHeight <= parseFloat(getComputedStyle(defect).lineHeight) * 2 + 1;
+      }, 0.75);
+      defect.style.display = '';
     }
-    apply(lo);
     label.classList.add('ready');
   });
 })();`
 const FIT_HASH = createHash('sha256').update(FIT_SCRIPT).digest('base64')
 
+const pt = (n: number, s: number): string => `${(n * s).toFixed(2)}pt`
+
+function columnasHtml(l: DeviceLabel, business: string): string {
+  const phone = escapeHtml(groupPhone(l.phone))
+  return `<div class="head"><span class="biz">${business}</span><span>${escapeHtml(formatDate(l.date))}</span></div>
+  <div class="body">
+    <div class="left">
+      <div class="code fit">${escapeHtml(l.code)}</div>
+      ${phone ? `<div class="phone fit">${phone}</div>` : ''}
+    </div>
+    <div class="right">
+      <div class="name fit">${escapeHtml(l.clientName)}</div>
+      ${l.device ? `<div class="device fit">${escapeHtml(l.device)}</div>` : ''}
+      ${l.defect ? `<div class="defect">${escapeHtml(l.defect)}</div>` : ''}
+    </div>
+  </div>`
+}
+
+function renglonesHtml(l: DeviceLabel, business: string): string {
+  const phone = escapeHtml(groupPhone(l.phone))
+  return `<div class="toprow">
+    <span class="code">${escapeHtml(l.code)}</span>
+    ${phone ? `<span class="phone">${phone}</span>` : ''}
+  </div>
+  <div class="name fit">${escapeHtml(l.clientName)}</div>
+  ${l.device ? `<div class="device fit">${escapeHtml(l.device)}</div>` : ''}
+  ${l.defect ? `<div class="defect">${escapeHtml(l.defect)}</div>` : ''}
+  <div class="foot"><span>${business}</span><span>${escapeHtml(formatDate(l.date))}</span></div>`
+}
+
+function designCss(design: LabelDesign, s: number): string {
+  if (design === 'columnas') {
+    const z = SIZES.columnas
+    return `
+  .head { display: flex; justify-content: space-between; gap: 1em; font-size: ${pt(z.head, s)};
+          line-height: ${LINE.normal}; font-weight: bold; letter-spacing: 0.05em; white-space: nowrap;
+          overflow: hidden; border-bottom: 0.6pt solid #000; padding-bottom: 1pt; }
+  .head .biz { overflow: hidden; text-overflow: ellipsis; }
+  .body { flex: 1; min-height: 0; display: flex; align-items: stretch; gap: 0.07in; padding-top: 1.5pt; }
+  .left { flex: none; max-width: 56%; display: flex; flex-direction: column; justify-content: center; }
+  .code { font-family: "Arial Black", Arial, Helvetica, sans-serif; font-weight: 900;
+          font-size: ${pt(z.code, s)}; line-height: ${LINE.tight}; letter-spacing: -0.01em; }
+  .phone { font-size: ${pt(z.phone, s)}; line-height: ${LINE.normal}; font-weight: bold;
+           letter-spacing: 0.02em; margin-top: 1.5pt; font-variant-numeric: tabular-nums; }
+  .right { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center;
+           border-left: 0.6pt solid #000; padding-left: 0.07in; }
+  .name { font-size: ${pt(z.name, s)}; line-height: ${LINE.loose}; font-weight: bold; }
+  .device { font-size: ${pt(z.device, s)}; line-height: ${LINE.loose}; }
+  .defect { font-size: ${pt(z.defect, s)}; line-height: ${LINE.loose}; }`
+  }
+  const z = SIZES.renglones
+  return `
+  .box { justify-content: space-between; }
+  .toprow { display: flex; align-items: baseline; justify-content: space-between; gap: 0.3em;
+            white-space: nowrap; overflow: hidden; border-bottom: 0.75pt solid #000; padding-bottom: 1pt; }
+  .code { font-family: "Arial Black", Arial, Helvetica, sans-serif; font-weight: 900;
+          font-size: ${pt(z.code, s)}; line-height: ${LINE.tight}; letter-spacing: -0.01em; }
+  .phone { font-size: ${pt(z.phone, s)}; line-height: ${LINE.tight}; font-weight: bold;
+           letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+  .name { font-size: ${pt(z.name, s)}; line-height: ${LINE.normal}; font-weight: bold; }
+  .device { font-size: ${pt(z.device, s)}; line-height: ${LINE.normal}; font-weight: bold; }
+  .defect { font-size: ${pt(z.defect, s)}; line-height: ${LINE.normal}; }
+  .foot { display: flex; justify-content: space-between; gap: 1em; font-size: ${pt(z.foot, s)};
+          line-height: ${LINE.normal}; font-weight: bold; letter-spacing: 0.04em; white-space: nowrap;
+          overflow: hidden; }`
+}
+
 export function labelsHtml(
   labels: DeviceLabel[],
   businessName: string,
-  margins: LabelMargins = DEFAULT_LABEL_MARGINS
+  settings: LabelSettings = DEFAULT_LABEL_SETTINGS
 ): string {
   const business = escapeHtml(businessName.toUpperCase())
+  const s = effectiveScale(settings)
+  const m = settings.margins
+  const body = settings.design === 'columnas' ? columnasHtml : renglonesHtml
   const pages = labels
-    .map((l) => {
-      const phone = escapeHtml(groupPhone(l.phone))
-      return `<section class="label${l.test ? ' test' : ''}"><div class="box">
-  <div class="top">
-    <span class="code" data-base="30" data-max="40">${escapeHtml(l.code)}</span>
-    ${phone ? `<span class="phone" data-base="19" data-max="26">${phone}</span>` : ''}
-  </div>
-  <div class="line name" data-base="13" data-max="18">${escapeHtml(l.clientName)}</div>
-  ${l.device ? `<div class="line device" data-base="12" data-max="16">${escapeHtml(l.device)}</div>` : ''}
-  ${l.defect ? `<div class="defect" data-base="10.5" data-max="14">${escapeHtml(l.defect)}</div>` : ''}
-  <div class="foot"><span>${business}</span><span>${escapeHtml(formatDate(l.date))}</span></div>
-</div></section>`
-    })
+    .map(
+      (l) =>
+        `<section class="label${l.test ? ' test' : ''}"><div class="box">\n  ${body(l, business)}\n</div></section>`
+    )
     .join('\n')
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${FIT_HASH}'">
@@ -136,25 +189,15 @@ export function labelsHtml(
   html, body { margin: 0; padding: 0; }
   body { font-family: Arial, Helvetica, sans-serif; color: #000; }
   .label { width: ${WIDTH_IN}in; height: ${HEIGHT_IN}in; box-sizing: border-box; overflow: hidden;
-           padding: ${TOP_MM}mm ${margins.right}mm ${BOTTOM_MM}mm ${margins.left}mm;
+           padding: ${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;
            page-break-after: always; break-after: page; }
   .label:last-child { page-break-after: auto; break-after: auto; }
-  .box { height: 100%; display: flex; flex-direction: column; justify-content: space-between;
-         overflow: hidden; }
+  .box { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
   .test .box { outline: 0.75pt solid #000; outline-offset: -0.4pt; }
-  .top { display: flex; align-items: baseline; justify-content: space-between; gap: 0.3em;
-         white-space: nowrap; overflow: hidden; border-bottom: 0.75pt solid #000; }
-  .code { font-family: "Arial Black", Arial, Helvetica, sans-serif; font-weight: 900;
-          line-height: 1; letter-spacing: -0.01em; }
-  .phone { font-weight: bold; line-height: 1; letter-spacing: 0.02em;
-           font-variant-numeric: tabular-nums; }
-  .line { white-space: nowrap; overflow: hidden; line-height: 1.1; }
-  .name { font-weight: bold; }
-  .device { font-weight: bold; }
-  .defect { line-height: 1.1; overflow: hidden; overflow-wrap: anywhere; }
-  .foot { display: flex; justify-content: space-between; gap: 1em; font-size: 5.5pt;
-          line-height: 1.1; font-weight: bold; letter-spacing: 0.04em; white-space: nowrap;
-          overflow: hidden; }
+  .fit { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .defect { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box;
+            -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+${designCss(settings.design, s)}
 </style></head><body>
 ${pages}
 <script>${FIT_SCRIPT}</script>
@@ -195,12 +238,12 @@ export function printLabels(
   businessName: string,
   printer: string | null,
   mode: LabelPrintMode,
-  margins: LabelMargins = DEFAULT_LABEL_MARGINS
+  settings: LabelSettings = DEFAULT_LABEL_SETTINGS
 ): Promise<PrintResult> {
   if (labels.length === 0)
     return Promise.resolve({ ok: false, error: 'No hay etiquetas que imprimir' })
   return withLabelWindow(
-    labelsHtml(labels, businessName, margins),
+    labelsHtml(labels, businessName, settings),
     (win) =>
       new Promise<PrintResult>((resolve) => {
         win.webContents.print(labelPrintOptions(mode, printer), (success, reason) => {
@@ -219,14 +262,15 @@ export function printLabels(
 }
 
 /**
- * Imagen de cómo queda la etiqueta (para verla en Configuración sin gastar
- * etiquetas). Se dibuja 3 veces más grande para que se lea bien en pantalla.
+ * Imágenes de cómo quedan las etiquetas (la misma página que se imprime), para
+ * verlas en pantalla sin gastar etiquetas. Se dibujan 3 veces más grandes para
+ * que se lean bien. Una imagen por etiqueta.
  */
-export async function labelPreviewPng(
-  label: DeviceLabel,
+export async function labelPreviewPngs(
+  labels: DeviceLabel[],
   businessName: string,
-  margins: LabelMargins = DEFAULT_LABEL_MARGINS
-): Promise<string> {
+  settings: LabelSettings = DEFAULT_LABEL_SETTINGS
+): Promise<string[]> {
   const zoom = 3
   const win = new BrowserWindow({
     show: false,
@@ -242,12 +286,15 @@ export async function labelPreviewPng(
     }
   })
   try {
-    await win.loadURL(
-      'data:text/html;charset=utf-8,' +
-        encodeURIComponent(labelsHtml([label], businessName, margins))
-    )
-    const image = await win.webContents.capturePage()
-    return image.toDataURL()
+    const out: string[] = []
+    for (const label of labels) {
+      await win.loadURL(
+        'data:text/html;charset=utf-8,' +
+          encodeURIComponent(labelsHtml([label], businessName, settings))
+      )
+      out.push((await win.webContents.capturePage()).toDataURL())
+    }
+    return out
   } finally {
     win.destroy()
   }
@@ -259,7 +306,7 @@ export async function saveLabelsPdf(
   businessName: string,
   suggestedName: string,
   targetPath?: string | null,
-  margins: LabelMargins = DEFAULT_LABEL_MARGINS
+  settings: LabelSettings = DEFAULT_LABEL_SETTINGS
 ): Promise<{ ok: boolean; path?: string }> {
   let file = targetPath ?? undefined
   if (!file) {
@@ -271,7 +318,7 @@ export async function saveLabelsPdf(
     if (result.canceled || !result.filePath) return { ok: false }
     file = result.filePath
   }
-  const pdf = await withLabelWindow(labelsHtml(labels, businessName, margins), (win) =>
+  const pdf = await withLabelWindow(labelsHtml(labels, businessName, settings), (win) =>
     win.webContents.printToPDF({
       preferCSSPageSize: true,
       printBackground: true,
@@ -326,12 +373,15 @@ export function labelsForNote(
   return out
 }
 
-export const SAMPLE_LABEL: DeviceLabel = {
-  code: 'ID-0000-A',
-  clientName: 'ETIQUETA DE PRUEBA',
-  phone: '0000000000',
-  device: 'DEBE VERSE EL MARCO COMPLETO',
-  defect: 'Si el marco se corta de un lado, sube el margen de ese lado en Configuración.',
-  date: new Date().toISOString(),
-  test: true
+/** Etiqueta de prueba: datos de ejemplo y un marco en la orilla de lo que se imprime. */
+export function sampleLabel(): DeviceLabel {
+  return {
+    code: 'ID-0000-A',
+    clientName: 'ETIQUETA DE PRUEBA',
+    phone: '0000000000',
+    device: 'El marco debe verse completo',
+    defect: 'Si un lado del marco no sale, sube el margen de ese lado.',
+    date: new Date().toISOString(),
+    test: true
+  }
 }

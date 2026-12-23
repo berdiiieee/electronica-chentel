@@ -34,7 +34,7 @@ function labelHtml(code: string, businessName: string, margins: LabelMargins): s
   @page { size: ${WIDTH_IN}in ${HEIGHT_IN}in; margin: 0; }
   html, body { margin: 0; padding: 0; }
   body { width: ${WIDTH_IN}in; height: ${HEIGHT_IN}in; box-sizing: border-box;
-         padding: 1.2mm ${margins.right}mm 1.2mm ${margins.left}mm; font-family: Arial, Helvetica, sans-serif; color: #000;
+         padding: ${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm; font-family: Arial, Helvetica, sans-serif; color: #000;
          display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
   .title { font-size: 6.5pt; font-weight: bold; letter-spacing: 0.04em; white-space: nowrap;
            overflow: hidden; text-overflow: ellipsis; }

@@ -1,6 +1,7 @@
-import { useState, type ReactElement } from 'react'
-import { FileDown, Minus, Plus, Printer } from 'lucide-react'
+import { useEffect, useState, type ReactElement } from 'react'
+import { FileDown, Printer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Stepper } from '@/components/common/Stepper'
 import { toast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 
@@ -19,8 +20,8 @@ interface PrintLabelsProps {
 }
 
 /**
- * "Imprimir etiqueta" para la DYMO, con número de copias y "Guardar como PDF".
- * Nunca imprime sola: siempre es este botón.
+ * "Imprimir etiqueta" para la DYMO, con la vista previa (exactamente lo que sale),
+ * número de copias y "Guardar como PDF". Nunca imprime sola: siempre es este botón.
  */
 export function PrintLabels({
   noteId,
@@ -33,7 +34,19 @@ export function PrintLabels({
 }: Readonly<PrintLabelsProps>): ReactElement {
   const [copies, setCopies] = useState(1)
   const [busy, setBusy] = useState(false)
+  const [previews, setPreviews] = useState<string[] | null>(null)
   const total = count * copies
+  const idsKey = itemIds?.join(',') ?? ''
+
+  useEffect(() => {
+    let cancelled = false
+    void window.chentel
+      .deviceLabelsPreview(noteId, idsKey ? idsKey.split(',') : null)
+      .then((imgs) => !cancelled && setPreviews(imgs))
+    return () => {
+      cancelled = true
+    }
+  }, [noteId, idsKey])
 
   async function print(): Promise<void> {
     setBusy(true)
@@ -74,7 +87,8 @@ export function PrintLabels({
   const label = count === 1 ? 'Imprimir etiqueta' : `Imprimir ${count} etiquetas (una por aparato)`
 
   return (
-    <div className={cn('flex flex-col gap-2', className)}>
+    <div className={cn('flex flex-col gap-3', className)}>
+      <LabelPreviews previews={previews} count={count} />
       <Button
         size="lg"
         variant={primary ? 'default' : 'outline'}
@@ -87,33 +101,52 @@ export function PrintLabels({
         {busy ? 'Imprimiendo…' : label}
       </Button>
       <div className="flex items-center justify-between gap-3 text-base">
-        <div className="flex items-center gap-2" role="group" aria-label="Copias">
+        <div className="flex items-center gap-2">
           <span className="text-muted-foreground">Copias{count > 1 ? ' de cada una' : ''}:</span>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label="Menos copias"
-            disabled={copies <= 1 || busy}
-            onClick={() => setCopies((c) => Math.max(1, c - 1))}
-          >
-            <Minus aria-hidden />
-          </Button>
-          <span className="w-6 text-center text-lg font-bold" aria-live="polite">
-            {copies}
-          </span>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label="Más copias"
-            disabled={copies >= 5 || busy}
-            onClick={() => setCopies((c) => Math.min(5, c + 1))}
-          >
-            <Plus aria-hidden />
-          </Button>
+          <Stepper
+            size="sm"
+            label="copias"
+            value={copies}
+            disabled={busy}
+            canDown={copies > 1}
+            canUp={copies < 5}
+            onStep={(d) => setCopies((c) => Math.min(5, Math.max(1, c + d)))}
+          />
         </div>
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => void savePdf()}>
           <FileDown aria-hidden /> Guardar como PDF
         </Button>
+      </div>
+    </div>
+  )
+}
+
+/** Cómo va a salir cada etiqueta (las mismas imágenes que la DYMO recibe) */
+function LabelPreviews({
+  previews,
+  count
+}: Readonly<{ previews: string[] | null; count: number }>): ReactElement {
+  const shown = Math.min(count, 4)
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-left text-sm font-semibold text-muted-foreground">
+        {count === 1 ? 'Así va a salir:' : 'Así van a salir:'}
+      </p>
+      <div className={cn('grid gap-2', shown > 1 && 'grid-cols-2')}>
+        {Array.from({ length: shown }, (_, i) => (
+          <div
+            key={i}
+            className="aspect-[3.5/1.125] w-full overflow-hidden rounded-md bg-white shadow-sm ring-1 ring-black/10"
+          >
+            {previews?.[i] && (
+              <img
+                src={previews[i]}
+                alt={`Vista previa de la etiqueta ${i + 1}`}
+                className="block size-full"
+              />
+            )}
+          </div>
+        ))}
       </div>
     </div>
   )

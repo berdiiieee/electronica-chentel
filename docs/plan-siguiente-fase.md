@@ -186,6 +186,17 @@ El usuario instaló `c1ba8ea` en Windows 11, trajo `Servicio.accdb` y la DYMO ya
 
 **Ojo:** en Actions, npm avisa que los scripts de instalación (`postinstall` de Prisma, etc.) "aún no están cubiertos por `allowScripts`". Hoy corren; si una versión futura de npm los bloquea por defecto, el `prisma generate` del `postinstall` no correría y el build fallaría: habría que aprobarlos (`npm install-scripts approve …`).
 
+## 2.6 Sesión 4: etiqueta, tablas con scroll y pantallas parejas
+
+El usuario probó la v1.0.1: la etiqueta se cortaba de alto, la prueba no se veía igual que la de una nota, "Cargar más" no cargaba y las pantallas se veían distintas entre sí. Hecho en `windows/fase-d` (reemplaza lo de la etiqueta y los márgenes de 2.5):
+- **Etiqueta DYMO** (`src/main/label-print.ts`, `device-label.ts`): tamaños fijos en lugar del autoajuste; el script solo encoge el renglón que no cabe. La prueba, la vista previa y las notas usan el mismo dibujo. En `config.json`: `labelMargins` (4 lados), `labelDesign` (`columnas` de fábrica o `renglones`) y `labelScale` (70 a 130 %). Se ajusta en Configuración → "Etiquetas (DYMO)" (`LabelLayoutEditor.tsx`, antes `LabelMarginsEditor.tsx`). **Falta probarla en la DYMO real:** que el corte venga de la orilla de arriba es una deducción.
+- **Tablas con su propio scroll** (`common/TableScroll.tsx`, `lib/use-note-pages.ts`) en lugar de "Cargar más"; encabezado fijo y un `key` por pestaña o búsqueda.
+  - En la 1.0.1, si "Cargar más" se tocaba unos 0.3 s después de un cambio en vivo, la lista regresaba (2 de 41 intentos con 1,712 notas inventadas). Fuera de ese cruce sí cargaba, así que no es seguro que sea lo que vio el usuario. En la nueva: 0 de 41.
+  - **Trampa:** el servidor da hasta 1,000 notas con `through`; `refresh` sigue pidiendo con `cursor` + `through` para no recortar la lista.
+- **Pantallas parejas:** `layout/page-layout.ts`, `common/StatusTabs.tsx`, `common/table-styles.ts`, `RadioCards.tsx`, `Stepper.tsx`; Productos y Partes ahora son tablas.
+
+**Pruebas:** `npm test` 122 (nueva: `label-settings.test.ts`). e2e con `E2E_DB`: `a1-papelera`, `c-lista-clientes`, `c-dos-aparatos`, `c-productos-partes`, `dos-pcs`, `respaldo-restaurar`, `d-actualizacion`, `d-base-nueva` y `d-red-publica`. No se repitieron `d-importar-anterior` ni el instalador de Windows.
+
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
 - **SQLite local**, sin servidor externo. ~~Empezar de cero~~ **Cambió (sesión 2):** el usuario pidió traer los clientes y las notas del programa anterior (base de Access), las viejas tal cual, y que el folio siga después del último (sección 2.4).

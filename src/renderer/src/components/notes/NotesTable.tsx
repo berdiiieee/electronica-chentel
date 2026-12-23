@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Clock } from 'lucide-react'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { cn } from '@/lib/utils'
+import { TABLE, TD, TH, THEAD } from '@/components/common/table-styles'
 import { formatDate, formatMoney, formatPhone } from '@/lib/format'
 import {
   daysLabel,
@@ -42,51 +43,49 @@ export function NotesTable({
   label
 }: Readonly<{ notes: ServiceNote[]; hideClient?: boolean; label: string }>): ReactElement {
   const navigate = useNavigate()
-  const th = 'px-3 py-2.5 text-left text-sm font-bold whitespace-nowrap text-muted-foreground'
+  const th = TH
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card">
-      <table className="w-full table-fixed border-collapse text-base" aria-label={label}>
-        <colgroup>
-          <col className="w-[7.5rem]" />
-          <col className="w-[7rem]" />
-          <col className="w-[7rem]" />
-          {!hideClient && <col className="w-[14rem]" />}
-          {!hideClient && <col className="w-[8.5rem]" />}
-          <col />
-          <col />
-          <col className="w-[8rem]" />
-          <col className="w-[7rem]" />
-          <col className="w-[12.5rem]" />
-        </colgroup>
-        <thead className="sticky top-0 z-10 border-b border-border bg-secondary">
-          <tr>
-            <th className={th}>ID</th>
-            <th className={th}>Recibido</th>
-            <th className={th} title="Días en el taller, o el día que se entregó">
-              Días / entrega
-            </th>
-            {!hideClient && <th className={th}>Cliente</th>}
-            {!hideClient && <th className={th}>Teléfono</th>}
-            <th className={th}>Aparato</th>
-            <th className={th}>Falla</th>
-            <th className={cn(th, 'text-right')}>Costo</th>
-            <th className={th}>Recibió</th>
-            <th className={th}>Estado</th>
-          </tr>
-        </thead>
-        <tbody>
-          {notes.map((n) => (
-            <NoteTableRow
-              key={n.id}
-              note={n}
-              hideClient={hideClient}
-              onOpen={() => navigate(`/notes/${n.id}`)}
-            />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <table className={TABLE} aria-label={label}>
+      <colgroup>
+        <col className="w-[7.5rem]" />
+        <col className="w-[7rem]" />
+        <col className="w-[7rem]" />
+        {!hideClient && <col className="w-[14rem]" />}
+        {!hideClient && <col className="w-[8.5rem]" />}
+        <col />
+        <col />
+        <col className="w-[8rem]" />
+        <col className="w-[7rem]" />
+        <col className="w-[12.5rem]" />
+      </colgroup>
+      <thead className={THEAD}>
+        <tr>
+          <th className={th}>ID</th>
+          <th className={th}>Recibido</th>
+          <th className={th} title="Días en el taller, o el día que se entregó">
+            Días / entrega
+          </th>
+          {!hideClient && <th className={th}>Cliente</th>}
+          {!hideClient && <th className={th}>Teléfono</th>}
+          <th className={th}>Aparato</th>
+          <th className={th}>Falla</th>
+          <th className={cn(th, 'text-right')}>Costo</th>
+          <th className={th}>Recibió</th>
+          <th className={th}>Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        {notes.map((n) => (
+          <NoteTableRow
+            key={n.id}
+            note={n}
+            hideClient={hideClient}
+            onOpen={() => navigate(`/notes/${n.id}`)}
+          />
+        ))}
+      </tbody>
+    </table>
   )
 }
 
@@ -105,7 +104,7 @@ function NoteTableRow({
   const old = inShop && days >= OLD_IN_SHOP_DAYS
   // Con un solo aparato se muestra su estado exacto (por ejemplo "No tiene arreglo")
   const status = single ? items[0].status : note.status
-  const td = 'px-3 py-2 align-middle'
+  const td = TD
   const device = single
     ? deviceLabel(items[0]) || 'Aparato'
     : items.map((it) => deviceLabel(it)).join(' · ')

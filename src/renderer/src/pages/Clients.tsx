@@ -20,6 +20,8 @@ import { api, ApiError } from '@/lib/api'
 import { onlyDigits } from '@/lib/format'
 import { toast } from '@/hooks/use-toast'
 import type { Client } from '@/types'
+import { pageClass } from '@/components/layout/page-layout'
+import { TableScroll } from '@/components/common/TableScroll'
 
 const SHOW_STEP = 100
 
@@ -31,7 +33,7 @@ export default function Clients(): ReactElement {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
-  // Se enseñan de 100 en 100 para que la pantalla no se trabe con miles
+  // Se dibujan de 100 en 100 (al bajar se agregan más) para que no se trabe con miles
   const [shown, setShown] = useState(SHOW_STEP)
   const searchRef = useRef<HTMLInputElement>(null)
   const requestId = useRef(0)
@@ -72,7 +74,7 @@ export default function Clients(): ReactElement {
   useLiveRefresh(['Client', 'ServiceNote'], () => load(true))
 
   return (
-    <div className="flex w-full flex-col gap-4 px-6 pt-5 pb-10">
+    <div className={pageClass('list')}>
       <div className="flex items-center gap-3">
         <div className="relative flex-1">
           <Search
@@ -136,18 +138,14 @@ export default function Clients(): ReactElement {
               ? `${clients.length.toLocaleString('es-MX')} cliente${clients.length === 1 ? '' : 's'} con “${query}”`
               : `${clients.length.toLocaleString('es-MX')} clientes, los que vinieron más recientemente primero`}
           </p>
-          <ClientsTable clients={clients.slice(0, shown)} />
-          {clients.length > shown && (
-            <Button
-              variant="outline"
-              size="lg"
-              className="self-center"
-              onClick={() => setShown((n) => n + SHOW_STEP)}
-            >
-              Ver {Math.min(SHOW_STEP, clients.length - shown)} más (faltan{' '}
-              {(clients.length - shown).toLocaleString('es-MX')})
-            </Button>
-          )}
+          <TableScroll
+            key={query}
+            rows={Math.min(shown, clients.length)}
+            hasMore={clients.length > shown}
+            onEndReached={() => setShown((n) => n + SHOW_STEP)}
+          >
+            <ClientsTable clients={clients.slice(0, shown)} />
+          </TableScroll>
         </>
       )}
 

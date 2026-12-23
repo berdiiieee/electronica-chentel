@@ -20,6 +20,7 @@ import { LabelPrinterCard } from '@/components/settings/LabelPrinterCard'
 import { UpdateCard } from '@/components/settings/UpdateCard'
 import { LegacyImportCard } from '@/components/settings/LegacyImportCard'
 import { useLocation } from 'react-router-dom'
+import { pageClass } from '@/components/layout/page-layout'
 
 export default function Settings(): ReactElement {
   const location = useLocation()
@@ -32,7 +33,7 @@ export default function Settings(): ReactElement {
   }, [focus, location.key])
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-8 py-6">
+    <div className={pageClass('detail')}>
       <TechniciansCard />
       <MessagesCard />
       <FontSizeCard />
@@ -185,16 +186,11 @@ function TechniciansCard(): ReactElement {
                     onChange={(e) => setEditName(e.target.value)}
                     onKeyDown={(e) => e.key === 'Escape' && setEditingId(null)}
                   />
-                  <Button type="submit" size="sm">
+                  <Button type="submit">
                     <Check aria-hidden />
                     Guardar
                   </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setEditingId(null)}
-                  >
+                  <Button type="button" variant="ghost" onClick={() => setEditingId(null)}>
                     Cancelar
                   </Button>
                 </form>
@@ -211,7 +207,6 @@ function TechniciansCard(): ReactElement {
                   </span>
                   <Button
                     variant="ghost"
-                    size="sm"
                     onClick={() => {
                       setEditingId(t.id)
                       setEditName(t.name)
@@ -221,15 +216,11 @@ function TechniciansCard(): ReactElement {
                     Cambiar nombre
                   </Button>
                   {t.active ? (
-                    <Button variant="outline" size="sm" onClick={() => setToDeactivate(t)}>
+                    <Button variant="outline" onClick={() => setToDeactivate(t)}>
                       Desactivar
                     </Button>
                   ) : (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void update(t, { active: true })}
-                    >
+                    <Button variant="outline" onClick={() => void update(t, { active: true })}>
                       Activar
                     </Button>
                   )}

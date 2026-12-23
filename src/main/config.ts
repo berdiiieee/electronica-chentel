@@ -26,8 +26,12 @@ export interface AppConfig {
   labelPrinter?: string | null
   /** Forma de mandar la etiqueta a esa impresora (ver label-print.ts) */
   labelPrintMode?: string
-  /** Márgenes de la etiqueta en mm (ver label-print.ts) */
-  labelMargins?: { left?: number; right?: number }
+  /** Márgenes de la etiqueta en mm (ver label-print.ts); antes solo izquierdo y derecho */
+  labelMargins?: { top?: number; right?: number; bottom?: number; left?: number }
+  /** Diseño de la etiqueta del aparato: 'columnas' o 'renglones' */
+  labelDesign?: string
+  /** Tamaño de letra de la etiqueta en % */
+  labelScale?: number
 }
 
 export function readConfig(configPath: string): AppConfig {

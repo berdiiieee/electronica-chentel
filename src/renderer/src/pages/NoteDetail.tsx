@@ -38,6 +38,7 @@ import { codeOf, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/no
 import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
 import type { AppSettings, NoteItem, ServiceNote, Technician } from '@/types'
 import { MENU_ITEM } from '@/components/common/menu'
+import { pageClass } from '@/components/layout/page-layout'
 
 type Dialog =
   | { kind: 'ready'; item: NoteItem }
@@ -111,7 +112,7 @@ export default function NoteDetail(): ReactElement {
 
   if (error && !note) {
     return (
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-8 pt-6">
+      <div className={pageClass('detail')}>
         <BackLink />
         <p
           role="alert"
@@ -356,7 +357,7 @@ export default function NoteDetail(): ReactElement {
   /* ---------------- pantalla ---------------- */
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-8 pt-6 pb-10">
+    <div className={pageClass('detail')}>
       {confirmDialog}
       <BackLink />
 

@@ -57,6 +57,18 @@ jobs:
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: npm run build:win -- --publish never
 
+      # electron-builder sube los archivos al mismo tiempo y, si el Release no existe, cada
+      # subida crea el suyo (con v1.0.1 salieron dos borradores). Se crea antes, una sola vez.
+      - name: Crear el Release en borrador
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --draft --title "${GITHUB_REF_NAME#v}" --notes ""
+          fi
+
       - name: Armar y subir la versión (Release en borrador)
         if: startsWith(github.ref, 'refs/tags/v')
         env:

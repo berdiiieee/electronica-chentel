@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { Loader2, PackagePlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SearchBox } from '@/components/common/SearchBox'
-import { StatusTabs } from '@/components/common/StatusTabs'
-import { ProductRow, type ProductAction } from '@/components/products/ProductRow'
+import { StatusTabs, type TabOption } from '@/components/common/StatusTabs'
+import { ProductsTable, type ProductAction } from '@/components/products/ProductsTable'
 import {
   EditProductDialog,
   FromPartsDialog,
@@ -17,12 +17,15 @@ import { api } from '@/lib/api'
 import { PRODUCT_STATUS_LABEL, type ProductStatus } from '@/lib/products'
 import { useLiveRefresh } from '@/lib/system'
 import type { Product } from '@/types'
+import { pageClass } from '@/components/layout/page-layout'
+import { TableScroll } from '@/components/common/TableScroll'
 
-const TABS: { value: ProductStatus; label: string }[] = [
-  { value: 'in_progress', label: 'En proceso' },
-  { value: 'for_sale', label: 'En venta' },
-  { value: 'sold', label: 'Vendidos' },
-  { value: 'scrapped', label: 'A partes' }
+/** Mismos colores que las notas: en proceso (ámbar), listo (azul), terminado (verde) */
+const TABS: TabOption<ProductStatus>[] = [
+  { value: 'in_progress', label: 'En proceso', tone: 'amber' },
+  { value: 'for_sale', label: 'En venta', tone: 'blue' },
+  { value: 'sold', label: 'Vendidos', tone: 'emerald' },
+  { value: 'scrapped', label: 'A partes', tone: 'gray' }
 ]
 const TAB_KEY = 'chentel-products-tab'
 
@@ -170,7 +173,7 @@ export default function Products(): ReactElement {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-8 pt-6 pb-10">
+    <div className={pageClass('list')}>
       {confirmDialog}
       <div className="flex items-center gap-3">
         <div className="flex-1">
@@ -227,18 +230,14 @@ export default function Products(): ReactElement {
           </p>
         </div>
       ) : (
-        <ul className="flex flex-col gap-3" aria-label="Productos">
-          {shown.map((p) => (
-            <li key={p.id}>
-              <ProductRow
-                product={p}
-                showStatus={!!query}
-                busy={busyId === p.id}
-                onAction={onAction}
-              />
-            </li>
-          ))}
-        </ul>
+        <TableScroll key={query ? `q:${query}` : tab} rows={shown.length}>
+          <ProductsTable
+            products={shown}
+            showStatus={!!query}
+            busyId={busyId}
+            onAction={onAction}
+          />
+        </TableScroll>
       )}
 
       {dialog?.kind === 'new' && <NewProductDialog onClose={close} onDone={done} />}

@@ -142,7 +142,7 @@ export function TrashCard(): ReactElement {
         </div>
       )}
       {rows && rows.length > 0 && (
-        <ul className="divide-y divide-border rounded-xl border border-border">
+        <ul className="max-h-[28rem] divide-y divide-border overflow-auto rounded-xl border border-border">
           {rows.map((row) => (
             <li key={`${row.type}-${row.id}`} className="flex items-center gap-4 px-4 py-3">
               <span className="w-20 shrink-0 rounded-md bg-muted px-2 py-1 text-center text-sm font-semibold">

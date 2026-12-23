@@ -5,7 +5,7 @@ import { AdminIndicator } from '@/components/admin/PinProvider'
 
 const pageTitles: Record<string, string> = {
   '/clients': 'Clientes',
-  '/notes': 'Notas de servicio',
+  '/notes': 'Notas',
   '/notes/new': 'Nueva nota',
   '/products': 'Mis productos',
   '/partes': 'Partes',
