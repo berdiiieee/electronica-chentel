@@ -1,12 +1,17 @@
 import { app } from 'electron'
 import { EventEmitter } from 'events'
 import log from './logger'
+import { describeUpdateError } from './update-errors'
 
 /**
  * Actualizaciones automáticas desde GitHub Releases (fase D2, decisión del usuario):
  * - Revisa al abrir (después de un minuto) y cada 4 horas; baja la versión nueva sola.
  * - Avisa en la pantalla: "se instala al cerrar" + botón "Reiniciar y actualizar".
  * - NUNCA reinicia solo: a media atención en el mostrador sería un desastre.
+ * - Se instala con elevate.exe (permiso de administrador) porque la instalación es para
+ *   toda la PC. Eso lo decide el latest.yml de la versión NUEVA (isAdminRightsRequired,
+ *   gracias a nsis.packElevateHelper). Hasta la 1.0.3 no venía: el instalador se abría
+ *   sin permiso, Windows lo rechazaba y el programa ya se había cerrado: nunca instalaba.
  * - Antes de instalar se detiene el servidor en orden (WhatsApp y base); después
  *   corre el instalador (para toda la PC: Windows pide permiso de administrador).
  * Solo funciona en la app instalada en Windows; en desarrollo y en Mac queda apagado.
@@ -18,12 +23,10 @@ export type UpdateState =
   | { status: 'downloading'; version: string; percent: number }
   | { status: 'ready'; version: string }
   | { status: 'installing'; version: string }
-  | { status: 'error'; message: string; lastCheck: string | null }
+  | { status: 'error'; message: string; detail?: string; lastCheck: string | null }
 
 const FIRST_CHECK_MS = 60_000
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
-const NO_INTERNET =
-  'No se pudo revisar si hay una versión nueva. Revisa que esta PC tenga internet e intenta más tarde.'
 
 type AutoUpdater = (typeof import('electron-updater'))['autoUpdater']
 
@@ -91,12 +94,14 @@ export class Updater extends EventEmitter {
       this.setState({ status: 'ready', version: info.version })
     })
     autoUpdater.on('error', (err) => {
-      log.warn(`[update] ${err?.message ?? err}`)
+      const { message, detail } = describeUpdateError(err)
+      log.warn(`[update] Error (${this.state.status}): ${err?.stack ?? err}`)
       if (this.state.status === 'installing') {
         // quitAndInstall no pudo correr el instalador: la app sigue abierta sin servidor
         this.setState({
           status: 'error',
           message: 'No se pudo instalar la versión nueva. Cierra el programa y ábrelo otra vez.',
+          detail,
           lastCheck: this.lastCheck
         })
         this.hooks.onInstallFailed()
@@ -104,7 +109,7 @@ export class Updater extends EventEmitter {
       }
       // Si ya estaba lista, un error al volver a revisar no la quita
       if (this.state.status === 'ready') return
-      this.setState({ status: 'error', message: NO_INTERNET, lastCheck: this.lastCheck })
+      this.setState({ status: 'error', message, detail, lastCheck: this.lastCheck })
     })
 
     this.timers.push(setTimeout(() => this.check(), FIRST_CHECK_MS))
@@ -122,7 +127,13 @@ export class Updater extends EventEmitter {
       s === 'installing'
     )
       return this.state
-    this.updater.checkForUpdates().catch(() => undefined) // el error llega por el evento 'error'
+    log.info(`[update] Buscando versión nueva (esta es la ${app.getVersion()})`)
+    this.updater.checkForUpdates().catch((err) => {
+      // Casi siempre llega también por el evento 'error'; si no, que no se quede en "Buscando…"
+      if (this.state.status !== 'checking') return
+      const { message, detail } = describeUpdateError(err)
+      this.setState({ status: 'error', message, detail, lastCheck: this.lastCheck })
+    })
     return this.state
   }
 
@@ -136,7 +147,7 @@ export class Updater extends EventEmitter {
       log.info(`[update] (prueba) se instalaría la versión ${version}`)
       return { ok: true }
     }
-    log.info(`[update] Instalando la versión ${version}`)
+    log.info(`[update] Instalando la versión ${version} (Windows pide permiso de administrador)`)
     try {
       await this.hooks.beforeInstall()
     } catch (err) {

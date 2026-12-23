@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { useSystem } from '@/lib/system'
 import { InstallUpdateButton } from '@/components/update/InstallUpdateButton'
 import { useUpdateInfo } from '@/components/update/use-update'
+import { UpdateError } from '@/components/update/UpdateError'
 import { SettingsCard } from './SettingsCard'
 
 function when(iso: string | null): string {
@@ -42,7 +43,8 @@ export function UpdateCard(): ReactElement {
         status = (
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-base font-semibold">
-              La versión {state.version} ya se bajó. Se instala sola al cerrar el programa.
+              La versión {state.version} ya se bajó. Se instala sola al cerrar el programa (Windows
+              pregunta si permites cambios: dale “Sí”).
             </p>
             <InstallUpdateButton version={state.version} isPrincipal={info?.mode === 'principal'} />
           </div>
@@ -52,7 +54,7 @@ export function UpdateCard(): ReactElement {
         status = <p className="text-base font-semibold">Instalando la versión {state.version}…</p>
         break
       case 'error':
-        status = <p className="text-base font-semibold text-warning">{state.message}</p>
+        status = <UpdateError message={state.message} detail={state.detail} />
         break
       case 'idle':
         status = state.upToDate ? (

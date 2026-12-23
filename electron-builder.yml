@@ -57,6 +57,10 @@ nsis:
   # al actualizar, queda en Archivos de programa y la regla del firewall sí se crea.
   # Los datos siguen en el AppData del usuario de Windows.
   perMachine: true
+  # Sin esto, latest.yml no dice "isAdminRightsRequired" y el actualizador abre el instalador
+  # SIN permiso: Windows lo rechaza y el programa ya se cerró, así que nunca se instalaba
+  # (pasó de la 1.0.1 a la 1.0.3). Con esto lo abre con elevate.exe y Windows pregunta "¿Sí?".
+  packElevateHelper: true
   allowToChangeInstallationDirectory: false
 mac:
   entitlementsInherit: build/entitlements.mac.plist

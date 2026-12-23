@@ -23,7 +23,7 @@ export function UpdateBanner(): ReactElement | null {
       <span className="flex-1">
         {state.status === 'installing'
           ? `Instalando la versión ${state.version}… El programa se cierra y se abre solo.`
-          : `Hay una versión nueva del programa (${state.version}). Se instala sola al cerrar el programa.`}
+          : `Hay una versión nueva del programa (${state.version}). Se instala sola al cerrar el programa; Windows pregunta si permites cambios: dale “Sí”.`}
       </span>
       {state.status === 'ready' && (
         <InstallUpdateButton version={state.version} isPrincipal={info?.mode === 'principal'} />

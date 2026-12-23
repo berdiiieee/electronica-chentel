@@ -3,6 +3,7 @@ import { Download, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { InstallUpdateButton } from './InstallUpdateButton'
 import { useUpdateInfo } from './use-update'
+import { UpdateError } from './UpdateError'
 
 /**
  * "Actualizar esta PC" (pantalla de versiones distintas cuando esta PC quedó atrás,
@@ -45,7 +46,9 @@ export function UpdateThisPc({
     default:
       return (
         <div className="flex flex-col items-center gap-3">
-          {state.status === 'error' && message(state.message)}
+          {state.status === 'error' && (
+            <UpdateError message={state.message} detail={state.detail} large />
+          )}
           {state.status === 'idle' &&
             state.upToDate &&
             message(

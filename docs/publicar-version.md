@@ -40,6 +40,18 @@ nueva **solo les llega cuando el dueño la publica**: GitHub la arma y la deja e
 - **Dos borradores con la misma etiqueta** (pasó con v1.0.1, antes de que el workflow creara
   el borrador primero): uno trae el `.exe` y `latest.yml`, el otro solo el `.blockmap`.
   Pasar el `.blockmap` al borrador completo, borrar el otro y publicar el completo.
+- **Hasta la 1.0.3 las PCs bajaban la versión pero nunca la instalaban.** El programa está
+  instalado para toda la PC, así que el instalador necesita permiso de administrador, y
+  `latest.yml` no lo decía (`isAdminRightsRequired`): el actualizador abría el instalador sin
+  permiso, Windows lo rechazaba y el programa ya se había cerrado. Desde la 1.0.4,
+  `nsis.packElevateHelper: true` hace que `latest.yml` lo diga y el instalador se abre con
+  `elevate.exe` (Windows pregunta "¿Permites cambios?": dar "Sí"). Lo lee la PC de la versión
+  **nueva**, así que hasta una 1.0.1 instala bien la 1.0.4. GitHub Actions revisa que esa
+  línea venga en cada versión.
+- **Si algo falla al actualizar**, Configuración → Versión del programa dice por qué (ya no
+  culpa siempre al internet), con el detalle en chiquito y el botón "Bajar el instalador a
+  mano". En la PC, el registro está en `%APPDATA%\Electronica Chentel\logs\main.log`
+  (renglones `[update]`).
 - **Una versión publicada no se debe borrar** si alguna PC ya la bajó: mejor sacar la
   siguiente (1.0.2) con el arreglo.
 - **Primera instalación:** se baja `chentel-<versión>-setup.exe` del Release publicado (o

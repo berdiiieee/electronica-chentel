@@ -78,7 +78,7 @@ export type UpdateState =
   | { status: 'downloading'; version: string; percent: number }
   | { status: 'ready'; version: string }
   | { status: 'installing'; version: string }
-  | { status: 'error'; message: string; lastCheck: string | null }
+  | { status: 'error'; message: string; detail?: string; lastCheck: string | null }
 
 export interface UpdateInfo {
   /** Versión instalada en esta PC */
