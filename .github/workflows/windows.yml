@@ -85,7 +85,7 @@ jobs:
           if (-not ($engines -match 'windows')) { throw 'Falta el motor de Prisma de Windows' }
           if ($engines -match 'darwin') { throw 'Se empacó el motor de Mac' }
           # Instalación para toda la PC: sin esta línea en latest.yml las PCs bajan la versión
-          # pero el instalador nunca arranca (pasó hasta la 1.0.3)
+          # pero el instalador no arranca
           if (-not (Test-Path dist/win-unpacked/resources/elevate.exe)) { throw 'Falta elevate.exe' }
           if ($env:GITHUB_REF -like 'refs/tags/v*' -and -not (Test-Path dist/latest.yml)) { throw 'Falta dist/latest.yml' }
           if (Test-Path dist/latest.yml) {

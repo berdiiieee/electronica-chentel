@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react'
-import { KeyRound } from 'lucide-react'
+import { KeyRound, Lock, ShieldCheck } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -11,8 +12,8 @@ import {
 import { api, isCancelledPin } from '@/lib/api'
 import { toast } from '@/hooks/use-toast'
 import { PinPad } from '@/components/admin/PinPad'
-import { useAdmin } from '@/components/admin/admin-context'
-import { SettingsCard } from './SettingsCard'
+import { formatClock, useAdmin } from '@/components/admin/admin-context'
+import { SettingsGroup, SettingsRow } from './rows'
 
 /** PIN del encargado: cambiarlo y bloquear el permiso a mano. */
 export function SecurityCard(): ReactElement {
@@ -22,6 +23,7 @@ export function SecurityCard(): ReactElement {
   const [first, setFirst] = useState('')
   const [second, setSecond] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
 
   function reset(): void {
     setStage('first')
@@ -48,6 +50,7 @@ export function SecurityCard(): ReactElement {
   }
 
   async function save(pin: string): Promise<void> {
+    setSaving(true)
     try {
       await api('/admin/change-pin', { method: 'POST', body: JSON.stringify({ pin }) })
       setOpen(false)
@@ -57,24 +60,39 @@ export function SecurityCard(): ReactElement {
       setFirst('')
       setSecond('')
       setStage('first')
+    } finally {
+      setSaving(false)
     }
   }
 
   return (
-    <SettingsCard
-      title="PIN del encargado"
-      description="Se pide para las opciones del encargado, Estadísticas, enlazar PCs, WhatsApp, vaciar la Papelera y respaldos. El permiso se acaba a los 5 minutos sin usarlo."
-    >
-      <div className="flex flex-wrap gap-3">
+    <SettingsGroup>
+      <SettingsRow
+        id="opt-pin"
+        icon={KeyRound}
+        title="PIN del encargado"
+        description="4 números. Sirve en las dos PCs."
+      >
         <Button variant="outline" onClick={() => void begin()}>
-          <KeyRound aria-hidden /> Cambiar PIN
+          Cambiar PIN
         </Button>
-        {remainingMs > 0 && (
+      </SettingsRow>
+      {remainingMs > 0 && (
+        <SettingsRow
+          icon={Lock}
+          title="Está abierto con el PIN"
+          description={`Se cierra solo en ${formatClock(remainingMs)} sin usarlo`}
+        >
           <Button variant="outline" onClick={() => void lock()}>
             Bloquear ahora
           </Button>
-        )}
-      </div>
+        </SettingsRow>
+      )}
+      <SettingsRow
+        icon={ShieldCheck}
+        title="Qué pide el PIN"
+        description="Las opciones del encargado, Estadísticas, enlazar PCs, WhatsApp, vaciar la Papelera y respaldos."
+      />
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
@@ -82,21 +100,17 @@ export function SecurityCard(): ReactElement {
             <DialogTitle className="text-2xl">
               {stage === 'first' ? 'PIN nuevo' : 'Escribe el PIN nuevo otra vez'}
             </DialogTitle>
-            <DialogDescription className="text-base">4 números.</DialogDescription>
+            <DialogDescription className="text-base">
+              {saving ? 'Guardando el PIN…' : '4 números.'}
+            </DialogDescription>
           </DialogHeader>
-          {error && (
-            <p
-              role="alert"
-              className="rounded-lg bg-red-50 px-4 py-3 text-base font-semibold text-destructive"
-            >
-              {error}
-            </p>
-          )}
+          {error && <InfoBar tone="error">{error}</InfoBar>}
           <div className="flex justify-center py-2">
             <PinPad
               label={stage === 'first' ? 'PIN nuevo' : 'Confirmar PIN'}
               value={stage === 'first' ? first : second}
               onChange={stage === 'first' ? setFirst : setSecond}
+              disabled={saving}
               onComplete={(v) => {
                 if (stage === 'first') {
                   setError(null)
@@ -111,6 +125,6 @@ export function SecurityCard(): ReactElement {
           </div>
         </DialogContent>
       </Dialog>
-    </SettingsCard>
+    </SettingsGroup>
   )
 }

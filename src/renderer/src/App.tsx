@@ -2,6 +2,7 @@ import { useEffect, type ReactElement } from 'react'
 import { createHashRouter, RouterProvider, Navigate, Outlet, useNavigate } from 'react-router-dom'
 import { Sidebar } from './components/layout/Sidebar'
 import { Header } from './components/layout/Header'
+import { AppErrorBoundary, LayoutFailed, PageFailed } from './components/layout/Failures'
 import { BackupBanner } from '@/components/backup/BackupBanner'
 import { UpdateBanner } from '@/components/update/UpdateBanner'
 import Clients from './pages/Clients'
@@ -11,6 +12,7 @@ import NoteForm from './pages/NoteForm'
 import NoteDetail from './pages/NoteDetail'
 import Products from './pages/Products'
 import Partes from './pages/Partes'
+import Labels from './pages/Labels'
 import Stats from './pages/Stats'
 import Settings from './pages/Settings'
 import { Toaster } from './components/ui/toaster'
@@ -21,13 +23,17 @@ import { PinProvider } from './components/admin/PinProvider'
 function Layout(): ReactElement {
   const navigate = useNavigate()
 
-  // F2 abre "Nueva nota" desde cualquier pantalla. Ctrl+F (como en todo Windows) pone el
+  // F2 abre "Nueva nota" y F3 "Etiquetas" desde cualquier pantalla. Ctrl+F (como en todo Windows) pone el
   // cursor en el buscador de la pantalla; si la pantalla no tiene, va al de Notas.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'F2') {
         e.preventDefault()
         navigate('/notes/new')
+      }
+      if (e.key === 'F3') {
+        e.preventDefault()
+        navigate('/labels')
       }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') {
         e.preventDefault()
@@ -43,13 +49,14 @@ function Layout(): ReactElement {
   }, [navigate])
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    // relative: los textos solo para lector de pantalla no se salen y no hacen otra barra de scroll
+    <div className="relative flex h-screen overflow-hidden bg-background">
       <Sidebar />
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header />
         <UpdateBanner />
         <BackupBanner />
-        <main className="flex flex-1 overflow-auto bg-background">
+        <main className="relative flex flex-1 overflow-auto bg-background">
           <Outlet />
           <Toaster />
         </main>
@@ -62,29 +69,40 @@ function Layout(): ReactElement {
 const router = createHashRouter([
   {
     element: <Layout />,
+    errorElement: <LayoutFailed />,
     children: [
-      { index: true, element: <Navigate to="/notes" replace /> },
-      { path: 'clients', element: <Clients /> },
-      { path: 'clients/:id', element: <ClientDetail /> },
-      { path: 'notes', element: <Notes /> },
-      { path: 'notes/new', element: <NoteForm /> },
-      { path: 'notes/:id', element: <NoteDetail /> },
-      { path: 'products', element: <Products /> },
-      { path: 'partes', element: <Partes /> },
-      { path: 'stats', element: <Stats /> },
-      { path: 'settings', element: <Settings /> }
+      {
+        // Si una pantalla falla, se dice en su lugar y el menú se queda
+        errorElement: <PageFailed />,
+        children: [
+          { index: true, element: <Navigate to="/notes" replace /> },
+          { path: 'clients', element: <Clients /> },
+          { path: 'clients/:id', element: <ClientDetail /> },
+          { path: 'notes', element: <Notes /> },
+          { path: 'notes/new', element: <NoteForm /> },
+          { path: 'notes/:id', element: <NoteDetail /> },
+          { path: 'products', element: <Products /> },
+          { path: 'partes', element: <Partes /> },
+          { path: 'labels', element: <Labels /> },
+          { path: 'stats', element: <Stats /> },
+          { path: 'settings', element: <Settings /> },
+          { path: '*', element: <Navigate to="/notes" replace /> }
+        ]
+      }
     ]
   }
 ])
 
 export default function App(): ReactElement {
   return (
-    <SystemProvider>
-      <SystemGate>
-        <PinProvider>
-          <RouterProvider router={router} />
-        </PinProvider>
-      </SystemGate>
-    </SystemProvider>
+    <AppErrorBoundary>
+      <SystemProvider>
+        <SystemGate>
+          <PinProvider>
+            <RouterProvider router={router} />
+          </PinProvider>
+        </SystemGate>
+      </SystemProvider>
+    </AppErrorBoundary>
   )
 }

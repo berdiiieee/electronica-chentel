@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Link, useBlocker, useLocation, useNavigate } from 'react-router-dom'
 import { CircleCheck, MessageCircle, Plus } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
+import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { ChoiceChips } from '@/components/common/ChoiceChips'
@@ -56,6 +58,7 @@ export default function NoteForm(): ReactElement {
   // Datos de la nota
   const [client, setClient] = useState<ClientChoice | null>(null)
   const [items, setItems] = useState<DraftItem[]>(() => [emptyItem()])
+  const [techniciansError, setTechniciansError] = useState('')
   const [receivedById, setReceivedById] = useState<string | null>(null)
   const [sendWhatsApp, setSendWhatsApp] = useState(true)
   /** Anticipo (casi nunca): se descuenta al entregar */
@@ -74,6 +77,17 @@ export default function NoteForm(): ReactElement {
 
   /* ---------------- carga inicial ---------------- */
 
+  const loadTechnicians = useCallback((): void => {
+    api<Technician[]>('/technicians')
+      .then((list) => {
+        setTechnicians(list)
+        const last = getLastTechnicianId()
+        if (last && list.some((t) => t.id === last)) setReceivedById(last)
+        else if (list.length === 1) setReceivedById(list[0].id)
+      })
+      .catch(() => setTechniciansError('No se pudo cargar la lista de técnicos.'))
+  }, [])
+
   useEffect(() => {
     api<DeviceTypeResponse[]>('/device-types')
       .then((data) => setDeviceTypes(data.filter((d) => d.name !== 'Otro...')))
@@ -84,23 +98,23 @@ export default function NoteForm(): ReactElement {
           variant: 'destructive'
         })
       )
-    api<Technician[]>('/technicians')
-      .then((list) => {
-        setTechnicians(list)
-        const last = getLastTechnicianId()
-        if (last && list.some((t) => t.id === last)) setReceivedById(last)
-        else if (list.length === 1) setReceivedById(list[0].id)
-      })
-      .catch(() => setTechnicians([]))
+    loadTechnicians()
     if (presetClientId) {
       api<Client>(`/clients/${presetClientId}`)
         .then((c) => {
           setClient(existingChoice({ ...c, serviceNotes: [] } as ClientSearchResult))
           setTimeout(() => firstDeviceRef.current?.focus(), 0)
         })
-        .catch(() => clientSearchRef.current?.focus())
+        .catch(() => {
+          toast({
+            title: 'No se pudo cargar el cliente',
+            description: 'Búscalo aquí por nombre o teléfono.',
+            variant: 'destructive'
+          })
+          clientSearchRef.current?.focus()
+        })
     } else clientSearchRef.current?.focus()
-  }, [presetClientId])
+  }, [presetClientId, loadTechnicians])
 
   /* ---------------- aparatos ---------------- */
 
@@ -366,6 +380,14 @@ export default function NoteForm(): ReactElement {
               value={receivedById}
               onChange={setReceivedById}
             />
+          ) : techniciansError ? (
+            <LoadError
+              error={techniciansError}
+              onRetry={() => {
+                setTechniciansError('')
+                loadTechnicians()
+              }}
+            />
           ) : (
             <p className="text-base text-muted-foreground">
               No hay técnicos registrados.{' '}
@@ -403,15 +425,8 @@ export default function NoteForm(): ReactElement {
         ref={toastLiftRef}
         className="sticky bottom-0 z-20 mt-auto border-t border-border bg-card/95 backdrop-blur"
       >
-        <div className={cn('mx-auto flex w-full flex-col gap-3 px-8 py-4', DETAIL_WIDTH)}>
-          {error && (
-            <p
-              className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
-              role="alert"
-            >
-              {error}
-            </p>
-          )}
+        <div className={cn('flex w-full flex-col gap-3 px-8 py-4', DETAIL_WIDTH)}>
+          {error && <InfoBar tone="error">{error}</InfoBar>}
           <div className="flex items-center gap-5">
             <label className="flex cursor-pointer items-center gap-3 text-base font-semibold whitespace-nowrap text-foreground">
               <Switch checked={sendWhatsApp} onCheckedChange={setSendWhatsApp} />

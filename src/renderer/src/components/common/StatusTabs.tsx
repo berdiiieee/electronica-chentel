@@ -40,6 +40,8 @@ const TONES: Record<TabTone, { idle: string; active: string; count: string }> = 
 export interface TabOption<T extends string> {
   value: T
   label: string
+  /** Lo que se lee cuando la ventana es chica y el nombre completo no cabe en un renglón */
+  short?: string
   tone?: TabTone
   /** Texto al pasar el mouse */
   title?: string
@@ -64,44 +66,54 @@ export function StatusTabs<T extends string>({
   label: string
 }>): ReactElement {
   return (
-    <div role="tablist" aria-label={label} className="grid grid-cols-5 gap-3">
-      {tabs.map((t) => {
-        const active = value === t.value
-        const tone = TONES[t.tone ?? 'neutral']
-        const n = counts?.[t.value]
-        return (
-          <button
-            key={t.value}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            title={t.title}
-            onClick={() => onChange(t.value)}
-            className={cn(
-              'flex cursor-pointer items-center justify-between gap-3 rounded-xl border-2 px-4 py-3 text-left text-lg font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40',
-              active
-                ? cn(tone.active, 'font-bold text-foreground')
-                : cn(
-                    tone.idle,
-                    'bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
-                  )
-            )}
-          >
-            {t.label}
-            {n != null && (
-              <span
-                className={cn(
-                  'min-w-10 rounded-full px-2.5 py-0.5 text-center text-base font-bold',
-                  // En cero va en gris: no alarmar cuando no hay nada
-                  n > 0 ? tone.count : 'bg-secondary text-muted-foreground'
-                )}
-              >
-                {n}
-              </span>
-            )}
-          </button>
-        )
-      })}
+    <div className="@container/tabs">
+      <div role="tablist" aria-label={label} className="grid grid-cols-5 gap-3">
+        {tabs.map((t) => {
+          const active = value === t.value
+          const tone = TONES[t.tone ?? 'neutral']
+          const n = counts?.[t.value]
+          return (
+            <button
+              key={t.value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-label={n != null ? `${t.label}: ${n}` : t.label}
+              title={t.title ?? (t.short && t.label)}
+              onClick={() => onChange(t.value)}
+              className={cn(
+                'flex cursor-pointer items-center justify-between gap-2 rounded-xl border-2 px-3.5 py-3 text-left text-base font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 @min-[88rem]/tabs:px-4 @min-[88rem]/tabs:text-lg',
+                active
+                  ? cn(tone.active, 'font-bold text-foreground')
+                  : cn(
+                      tone.idle,
+                      'bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
+                    )
+              )}
+            >
+              {t.short ? (
+                <>
+                  <span className="hidden @min-[78rem]/tabs:inline">{t.label}</span>
+                  <span className="@min-[78rem]/tabs:hidden">{t.short}</span>
+                </>
+              ) : (
+                t.label
+              )}
+              {n != null && (
+                <span
+                  className={cn(
+                    'min-w-10 rounded-full px-2.5 py-0.5 text-center text-base font-bold',
+                    // En cero va en gris: no alarmar cuando no hay nada
+                    n > 0 ? tone.count : 'bg-secondary text-muted-foreground'
+                  )}
+                >
+                  {n}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }

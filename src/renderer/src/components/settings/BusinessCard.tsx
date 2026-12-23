@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react'
+import { Clock, ShieldCheck, Store } from 'lucide-react'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { SettingsCard } from './SettingsCard'
+import { SettingsGroup, SettingsLoading, SettingsRow } from './rows'
 import { SaveBar } from './SaveBar'
 import { useSettingsForm } from './use-settings-form'
 
@@ -11,47 +11,54 @@ const KEYS = ['businessName', 'businessHours', 'warrantyDays'] as const
 export function BusinessCard(): ReactElement {
   const s = useSettingsForm(KEYS)
   const { form } = s
+  if (!form) return <SettingsLoading error={s.loadError} onRetry={s.reload} />
   return (
-    <SettingsCard
-      title="Taller"
-      description="Salen en los mensajes de WhatsApp y al entregar. Aplica en todas las computadoras."
-    >
-      {form ? (
-        <>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_1fr_10rem]">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="biz-name">Nombre del taller</Label>
-              <Input
-                id="biz-name"
-                value={form.businessName}
-                onChange={(e) => s.set('businessName', e.target.value)}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="biz-hours">Horario</Label>
-              <Input
-                id="biz-hours"
-                value={form.businessHours}
-                onChange={(e) => s.set('businessHours', e.target.value)}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="biz-warranty">Días de garantía</Label>
-              <Input
-                id="biz-warranty"
-                inputMode="numeric"
-                value={String(form.warrantyDays)}
-                onChange={(e) =>
-                  s.set('warrantyDays', Number(e.target.value.replace(/\D/g, '')) || 0)
-                }
-              />
-            </div>
-          </div>
-          <SaveBar form={s} />
-        </>
-      ) : (
-        <p className="text-base text-muted-foreground">Cargando…</p>
-      )}
-    </SettingsCard>
+    <SettingsGroup description="Salen en los mensajes de WhatsApp y al entregar. Aplica en todas las computadoras.">
+      <SettingsRow
+        id="opt-nombre"
+        icon={Store}
+        title="Nombre del taller"
+        description="Sale en los mensajes y en la etiqueta"
+        htmlFor="biz-name"
+      >
+        <Input
+          id="biz-name"
+          className="w-80"
+          value={form.businessName}
+          onChange={(e) => s.set('businessName', e.target.value)}
+        />
+      </SettingsRow>
+      <SettingsRow
+        id="opt-horario"
+        icon={Clock}
+        title="Horario"
+        description="Se le dice al cliente para que pase por su equipo"
+        htmlFor="biz-hours"
+      >
+        <Input
+          id="biz-hours"
+          className="w-80"
+          value={form.businessHours}
+          onChange={(e) => s.set('businessHours', e.target.value)}
+        />
+      </SettingsRow>
+      <SettingsRow
+        id="opt-garantia"
+        icon={ShieldCheck}
+        title="Días de garantía"
+        description="Se cuentan desde el día en que se entrega"
+        htmlFor="biz-warranty"
+      >
+        <Input
+          id="biz-warranty"
+          inputMode="numeric"
+          className="w-24"
+          value={String(form.warrantyDays)}
+          onChange={(e) => s.set('warrantyDays', Number(e.target.value.replace(/\D/g, '')) || 0)}
+        />
+        <span className="text-base">días</span>
+      </SettingsRow>
+      <SaveBar form={s} />
+    </SettingsGroup>
   )
 }

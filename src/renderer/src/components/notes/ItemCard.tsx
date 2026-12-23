@@ -1,4 +1,4 @@
-import { useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import {
   Archive,
   Ban,
@@ -90,6 +90,8 @@ interface ItemCardProps {
   onSave: (patch: Partial<ItemEdit>) => Promise<boolean>
   /** Avisa si se está editando (para no recargar encima de lo que se escribe) */
   onEditingChange: (editing: boolean) => void
+  /** Avisa si hay cambios sin guardar (para preguntar antes de salir). Debe ser estable */
+  onUnsaved: (itemId: string, unsaved: boolean) => void
 }
 
 /**
@@ -105,7 +107,8 @@ export function ItemCard({
   busy,
   onAction,
   onSave,
-  onEditingChange
+  onEditingChange,
+  onUnsaved
 }: Readonly<ItemCardProps>): ReactElement {
   const [edit, setEdit] = useState<ItemEdit | null>(null)
   const [saving, setSaving] = useState(false)
@@ -115,6 +118,12 @@ export function ItemCard({
   const waiting = isItemWaitingPickup(item)
   const warrantyActive =
     !!item.warranty?.isActive && new Date(item.warranty.endDate).getTime() > now
+
+  const unsaved = edit !== null && JSON.stringify(edit) !== JSON.stringify(editOf(item))
+  useEffect(() => {
+    onUnsaved(item.id, unsaved)
+    return () => onUnsaved(item.id, false)
+  }, [item.id, unsaved, onUnsaved])
 
   function startEdit(): void {
     setEdit(editOf(item))

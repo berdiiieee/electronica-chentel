@@ -30,15 +30,26 @@ export interface BackupStatus {
 }
 
 /** Estado de los respaldos de la PC principal, al día (eventos + cada 5 min). */
-export function useBackupStatus(): { status: BackupStatus | null; reload: () => void } {
+export function useBackupStatus(): {
+  status: BackupStatus | null
+  /** Por qué no se pudo saber (vacío si todo va bien) */
+  error: string
+  reload: () => void
+} {
   const { connection } = useSystem()
   const [status, setStatus] = useState<BackupStatus | null>(null)
+  const [error, setError] = useState('')
   const ready = connection?.status === 'ready'
 
   const reload = useCallback(() => {
-    api<BackupStatus>('/backup/status')
-      .then(setStatus)
-      .catch(() => undefined)
+    api<BackupStatus>('/backup/status', { quiet: true })
+      .then((s) => {
+        setStatus(s)
+        setError('')
+      })
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : 'No se pudo revisar los respaldos')
+      )
   }, [])
 
   useEffect(() => {
@@ -49,7 +60,7 @@ export function useBackupStatus(): { status: BackupStatus | null; reload: () => 
   }, [ready, reload])
   useLiveRefresh(['BackupLog', 'Setting'], reload)
 
-  return { status, reload }
+  return { status, error, reload }
 }
 
 /** Qué hay que arreglar, en palabras simples (null si todo está bien). */

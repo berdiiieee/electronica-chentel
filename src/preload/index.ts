@@ -27,6 +27,34 @@ export interface LabelSettings {
 /** Lo guardado más el % más grande que cabe con esos márgenes */
 export type LabelSettingsView = LabelSettings & { maxScale: number }
 
+/**
+ * Una etiqueta de la sección "Etiquetas", como se escribe en la pantalla. Lo vacío no sale
+ * (se revisa en server/src/lib/label-data.ts).
+ */
+export type LabelDraft =
+  | { kind: 'price'; price: string | number | null }
+  | {
+      kind: 'laptop'
+      model: string | null
+      cpu: string | null
+      ram: string | null
+      storage: string | null
+      os: string | null
+      price: string | number | null
+    }
+  | { kind: 'hotspot'; number: string | null; network: string | null; password: string | null }
+  | {
+      kind: 'id'
+      code: string
+      phone: string | null
+      clientName: string | null
+      device: string | null
+      defect: string | null
+      /** "2026-12-23" */
+      date: string | null
+    }
+  | { kind: 'text'; text: string }
+
 export interface AppInfo {
   mode: 'principal' | 'secundaria' | null
   deviceName: string | null
@@ -124,7 +152,10 @@ const chentel = {
   newRecoveryCode: (): Promise<string> => ipcRenderer.invoke('chentel:new-recovery-code'),
   printRecovery: (code: string, businessName: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('chentel:print-recovery', code, businessName),
-  saveRecoveryPdf: (code: string, businessName: string): Promise<{ ok: boolean; path?: string }> =>
+  saveRecoveryPdf: (
+    code: string,
+    businessName: string
+  ): Promise<{ ok: boolean; path?: string; error?: string }> =>
     ipcRenderer.invoke('chentel:save-recovery-pdf', code, businessName),
 
   /** Etiquetas DYMO de los aparatos de una nota (itemIds null = todos) */
@@ -163,6 +194,20 @@ const chentel = {
   /** Imágenes de las etiquetas de una nota, como van a salir (una por aparato) */
   deviceLabelsPreview: (noteId: string, itemIds: string[] | null): Promise<string[]> =>
     ipcRenderer.invoke('chentel:device-labels-preview', noteId, itemIds),
+
+  /** Sección "Etiquetas": imagen de cómo va a salir (null si no se pudo dibujar) */
+  customLabelPreview: (label: LabelDraft): Promise<string | null> =>
+    ipcRenderer.invoke('chentel:custom-label-preview', label),
+  printCustomLabel: (
+    label: LabelDraft,
+    copies: number
+  ): Promise<{ ok: boolean; error?: string; cancelled?: boolean }> =>
+    ipcRenderer.invoke('chentel:print-custom-label', label, copies),
+  saveCustomLabelPdf: (
+    label: LabelDraft,
+    copies: number
+  ): Promise<{ ok: boolean; path?: string; error?: string }> =>
+    ipcRenderer.invoke('chentel:save-custom-label-pdf', label, copies),
 
   chooseFolder: (defaultPath?: string): Promise<string | null> =>
     ipcRenderer.invoke('chentel:choose-folder', defaultPath),

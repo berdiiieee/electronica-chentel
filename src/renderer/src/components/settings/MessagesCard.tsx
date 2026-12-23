@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
+import { Braces, CircleCheck, Clock, PackageCheck, PackagePlus } from 'lucide-react'
 import { Label } from '@/components/ui/label'
-import { SettingsCard } from './SettingsCard'
+import { SettingsExpander, SettingsGroup, SettingsLoading } from './rows'
 import { SaveBar } from './SaveBar'
 import { useSettingsForm } from './use-settings-form'
 
@@ -45,19 +46,27 @@ const TEMPLATES = [
   {
     key: 'templateReceived',
     label: 'Al recibir el equipo',
+    icon: PackagePlus,
     when: 'Se manda al guardar una nota nueva.'
   },
   {
     key: 'templateReady',
     label: 'Cuando ya está listo',
+    icon: CircleCheck,
     when: 'Se manda con "Avisar que está listo".'
   },
   {
     key: 'templateReminder',
     label: 'Recordatorio para que pase',
+    icon: Clock,
     when: 'Solo cuando alguien da clic en "Mandar recordatorio". Nunca se manda solo.'
   },
-  { key: 'templateDelivered', label: 'Al entregar', when: 'Se manda al entregar el equipo.' }
+  {
+    key: 'templateDelivered',
+    label: 'Al entregar',
+    icon: PackageCheck,
+    when: 'Se manda al entregar el equipo.'
+  }
 ] as const
 
 const KEYS = TEMPLATES.map((t) => t.key)
@@ -92,13 +101,7 @@ const VARIABLES: [string, string][] = [
 export function MessagesCard(): ReactElement {
   const s = useSettingsForm(KEYS)
   const { form } = s
-  if (!form) {
-    return (
-      <SettingsCard title="Mensajes de WhatsApp" description="Cargando…">
-        <div className="h-24" />
-      </SettingsCard>
-    )
-  }
+  if (!form) return <SettingsLoading error={s.loadError} onRetry={s.reload} />
   const vars = {
     ...EXAMPLE,
     horario: s.all?.businessHours ?? '',
@@ -106,40 +109,43 @@ export function MessagesCard(): ReactElement {
   }
 
   return (
-    <SettingsCard
-      title="Mensajes de WhatsApp"
-      description="Lo que se le manda al cliente. Aplica en todas las computadoras."
-    >
-      <div className="flex flex-col gap-6">
-        {TEMPLATES.map((t) => (
-          <div key={t.key} className="grid grid-cols-1 gap-3 md:grid-cols-2">
+    <SettingsGroup description="Lo que se le manda al cliente. Abre un mensaje para cambiarlo. Aplica en todas las computadoras.">
+      {TEMPLATES.map((t) => (
+        <SettingsExpander
+          key={t.key}
+          id={`opt-${t.key}`}
+          icon={t.icon}
+          title={t.label}
+          description={t.when}
+        >
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(18rem,1fr))] gap-4">
             <div className="flex flex-col gap-2">
-              <Label htmlFor={t.key}>{t.label}</Label>
-              <p className="text-sm text-muted-foreground">{t.when}</p>
+              <Label htmlFor={t.key}>Mensaje</Label>
               <textarea
                 id={t.key}
-                rows={8}
+                rows={10}
                 value={form[t.key]}
                 onChange={(e) => s.set(t.key, e.target.value)}
-                className="rounded-lg border border-input bg-card px-3 py-2 font-mono text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex-1 rounded-lg border border-black/[0.09] bg-card px-3 py-2 font-mono text-sm leading-relaxed shadow-[inset_0_-1px_0_#8a8a8a] outline-none hover:bg-[#fbfbfb] focus-visible:bg-card focus-visible:shadow-[inset_0_-2px_0_var(--color-primary)]"
               />
             </div>
             <div className="flex flex-col gap-2">
               <span className="text-base font-semibold">Así le llega al cliente (ejemplo)</span>
-              <p className="text-sm text-muted-foreground">Las líneas sin dato no se mandan.</p>
               <pre className="flex-1 rounded-lg bg-[#e7f6e7] px-3 py-2 font-sans text-sm leading-relaxed whitespace-pre-wrap text-foreground">
                 {preview(form[t.key], vars)}
               </pre>
+              <p className="text-sm text-muted-foreground">Las líneas sin dato no se mandan.</p>
             </div>
           </div>
-        ))}
-      </div>
+        </SettingsExpander>
+      ))}
 
-      <details className="mt-5 rounded-lg border border-border px-4 py-3">
-        <summary className="cursor-pointer text-base font-semibold">
-          Datos que puedes usar en los mensajes
-        </summary>
-        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+      <SettingsExpander
+        icon={Braces}
+        title="Datos que puedes usar en los mensajes"
+        description="Se cambian solos por lo que diga la nota"
+      >
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           {VARIABLES.map(([name, what]) => (
             <div key={name} className="contents">
               <dt>
@@ -149,9 +155,9 @@ export function MessagesCard(): ReactElement {
             </div>
           ))}
         </dl>
-      </details>
+      </SettingsExpander>
 
       <SaveBar form={s} />
-    </SettingsCard>
+    </SettingsGroup>
   )
 }

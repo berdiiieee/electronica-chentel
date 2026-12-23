@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { BellRing, History, Loader2, Plus, Search, X } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
+import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NotesTable } from '@/components/notes/NotesTable'
@@ -19,7 +21,7 @@ type Tab = 'pending' | 'completed' | 'delivered' | 'old' | 'all'
 const TABS: TabOption<Tab>[] = [
   { value: 'all', label: 'Todas', tone: 'neutral' },
   { value: 'pending', label: 'En taller', tone: 'amber' },
-  { value: 'completed', label: 'Listos para entregar', tone: 'blue' },
+  { value: 'completed', label: 'Listos para entregar', short: 'Listos', tone: 'blue' },
   { value: 'delivered', label: 'Entregados', tone: 'emerald' },
   // Sin entregar y de hace más de 90 días: no cuentan en "En taller" ni en "Listos"
   {
@@ -75,7 +77,8 @@ export default function Notes(): ReactElement {
     }
     return p.toString()
   }, [tab, query])
-  const { notes, loading, loadingMore, hasMore, error, loadMore, refresh } = useNotePages(filter)
+  const { notes, loading, loadingMore, hasMore, error, loadMore, refresh, retry } =
+    useNotePages(filter)
 
   const loadCounts = useCallback((): void => {
     api<Counts>('/service-notes/counts')
@@ -157,18 +160,22 @@ export default function Notes(): ReactElement {
       )}
 
       {!query && !!counts?.remind && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-blue-300 bg-blue-50 px-4 py-2.5 text-base text-blue-900">
-          <BellRing className="size-5 shrink-0" aria-hidden />
-          <span className="flex-1">
-            {counts.remind === 1
+        <InfoBar
+          live={false}
+          icon={<BellRing />}
+          title={
+            counts.remind === 1
               ? '1 cliente no ha pasado por su equipo'
-              : `${counts.remind} clientes no han pasado por su equipo`}{' '}
-            (listo desde hace {daysLabel(counts.remindDays ?? 7).toLowerCase()} o más).
-          </span>
-          <Button variant="outline" onClick={() => setShowReminders(true)}>
-            Ver y mandar recordatorio
-          </Button>
-        </div>
+              : `${counts.remind} clientes no han pasado por su equipo`
+          }
+          action={
+            <Button variant="outline" onClick={() => setShowReminders(true)}>
+              Ver y mandar recordatorio
+            </Button>
+          }
+        >
+          Listo desde hace {daysLabel(counts.remindDays ?? 7).toLowerCase()} o más.
+        </InfoBar>
       )}
       {showReminders && (
         <RemindersDialog
@@ -180,24 +187,14 @@ export default function Notes(): ReactElement {
       )}
 
       {tab === 'old' && !query && (
-        <p className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-base text-rose-900">
-          <History className="mt-0.5 size-5 shrink-0" aria-hidden />
-          <span>
-            Equipos sin entregar que llegaron hace más de {OLD_IN_SHOP_DAYS} días. Muchos ya se
-            entregaron sin marcarlos, no tienen arreglo o los dejaron: ábrelos y márcalos como
-            corresponda.
-          </span>
-        </p>
+        <InfoBar live={false} icon={<History />}>
+          Equipos sin entregar que llegaron hace más de {OLD_IN_SHOP_DAYS} días. Muchos ya se
+          entregaron sin marcarlos, no tienen arreglo o los dejaron: ábrelos y márcalos como
+          corresponda.
+        </InfoBar>
       )}
 
-      {error && (
-        <p
-          role="alert"
-          className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
-        >
-          {error}
-        </p>
-      )}
+      {error && <LoadError error={error} onRetry={retry} />}
 
       {/* Renglones: la tabla ocupa lo que queda y hace scroll; trae más sola al bajar */}
       {loading && notes.length === 0 ? (
@@ -205,7 +202,7 @@ export default function Notes(): ReactElement {
           <Loader2 className="size-5 animate-spin" aria-hidden /> Cargando notas…
         </p>
       ) : notes.length === 0 ? (
-        <EmptyState tab={tab} query={query} />
+        !error && <EmptyState tab={tab} query={query} />
       ) : (
         <TableScroll
           key={filter}

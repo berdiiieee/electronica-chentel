@@ -12,7 +12,10 @@ const RECHECK_MS = 15 * 60 * 1000
 export function useReminderCount(): { remind: number; days: number; reload: () => void } {
   const [state, setState] = useState({ remind: 0, days: 7 })
   const reload = useCallback((): void => {
-    api<{ remind?: number; remindDays?: number }>('/service-notes/counts', { retry: 1 })
+    api<{ remind?: number; remindDays?: number }>('/service-notes/counts', {
+      retry: 1,
+      quiet: true
+    })
       .then((c) => setState({ remind: c.remind ?? 0, days: c.remindDays ?? 7 }))
       .catch(() => undefined)
   }, [])

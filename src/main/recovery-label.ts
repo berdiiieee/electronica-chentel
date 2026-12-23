@@ -94,7 +94,11 @@ export function printRecoveryLabel(
           resolve(
             success
               ? { ok: true }
-              : { ok: false, error: isPrintCancel(reason) ? undefined : reason }
+              : {
+                  ok: false,
+                  // Sin motivo también se avisa: si no, la pantalla no decía nada
+                  error: isPrintCancel(reason) ? undefined : reason || 'error desconocido'
+                }
           )
         })
       }),

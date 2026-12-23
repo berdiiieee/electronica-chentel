@@ -256,6 +256,56 @@ La 1.0.2 (`a87b1a3`) se publicó el 23 dic a pedido del usuario; esta vez salió
 
 **Pruebas:** `npm test` 149 (5 nuevas en `reception.test.ts`). e2e: `c-anticipo-recordatorios` (campo con sugerencias de una TV, precio que se cambia al entregar, sección Recordatorios) y `c-dos-aparatos` ("Falta el precio", "Ponerle precio", "Entregar sin precio").
 
+## 2.8 Sesión 5: diseño como Windows 11 y respuesta en todo
+
+Pedido del usuario (23 dic, después de la 1.0.4): que la falla muy larga no salga en la etiqueta, que "En el taller" de Estadísticas siga el periodo, que siempre se diga cómo va la actualización, "que haya respuesta al usuario en todas las acciones" y **todo el programa** con el estilo de la Configuración de Windows 11. Las decisiones están en la sección 3.
+
+- **Etiqueta** (`src/main/device-label.ts`): la falla se achica hasta 75 %; si ni así cabe en 2 renglones, no sale (quedan ID, teléfono, nombre y equipo).
+- **Estadísticas → "En el taller"** (`server/src/lib/stats.ts`, `services/stats.ts`): los 3 cuadros cuentan lo que **entró** en el periodo y sigue sin entregar.
+- **Piezas del estilo nuevo.** Úsalas en lo que se agregue, para que todo se vea igual:
+
+| Para                                                               | Pieza                                                                                                  |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Un aviso que se queda en la pantalla (error, advertencia, listo)   | `common/InfoBar.tsx`                                                                                   |
+| Algo que no cargó, con "Intentar otra vez"                         | `common/LoadError.tsx`. Nunca pongas "No hay…" si lo que falló fue la carga                            |
+| Por qué está gris un botón                                         | `common/MissingFields.tsx`                                                                             |
+| Pantalla completa con un solo asunto (sin la principal, versiones) | `layout/StatusScreen.tsx`                                                                              |
+| Una pantalla que falla al dibujarse                                | `layout/Failures.tsx` (`errorElement` del enrutador en `App.tsx`)                                      |
+| Opciones de Configuración, en renglones                            | `settings/rows.tsx` (`SettingsRow`, `SettingsExpander`, `SettingsStatus`)                              |
+| Título tipo "Notas › ID-1012" con la flecha para regresar          | `lib/breadcrumb.ts`                                                                                    |
+| "¿Salir sin guardar?"                                              | `hooks/use-leave-guard.tsx`                                                                            |
+| "Cargando…", "Guardando…", "Imprimiendo…" en el encabezado         | sale solo con `api()`; para lo demás, `withActivity()` de `lib/activity.ts`. Lo de fondo lleva `quiet` |
+
+- **Según el espacio:** el menú se reduce a íconos con menos de 92 rem (`layout/use-nav-mode.ts`); el encabezado, las tablas y las pestañas también se encogen (consultas de contenedor de Tailwind y `columnsFor` en `NotesTable.tsx`).
+- **Actualizaciones** (`layout/UpdateStatus.tsx`, `settings/UpdateCard.tsx`): indicador en el encabezado y avisos al buscar.
+- **El programa instalado nunca había buscado versiones** (de la 1.0.1 a la 1.0.4, ni solo ni con el botón). `import('electron-updater')` no da `autoUpdater` por nombre, solo dentro de `default`: `Updater.start()` tronaba al abrir y el error se quedaba en `main.log` (`Cannot set properties of undefined (setting 'logger')`). El permiso de administrador que se arregló en la 1.0.4 hacía falta, pero no era la causa. Ya corregido en `src/main/updater.ts`: si algo falla se dice en pantalla, y si no pudo buscar lo intenta otra vez a los 10 minutos. **Una PC con 1.0.1–1.0.4 no se puede actualizar sola: la siguiente versión se instala a mano, una vez.**
+- **WhatsApp:** la ventana distingue "conectando" de "hay que escanear el QR", y dice por qué no se pudo conectar.
+- **"Reintentar ahora"** en la segunda PC de verdad intenta en ese momento (`targets/remote.ts`).
+
+**Trampas:**
+
+- `d-actualizacion` da clic en el **primer** `[role="status"]` de la pantalla: los avisos de Notas llevan `live={false}` y el indicador de versión no usa ese rol.
+- La clase `sr-only` es `position: absolute`. Dentro de algo con scroll necesita un padre `relative`; si no, sale una segunda barra de desplazamiento en la orilla de la ventana.
+- El enrutador acepta **un solo** `useBlocker` por pantalla.
+- El actualizador solo corre en la app instalada en Windows; en desarrollo y en Mac está apagado, y `d-actualizacion` finge que la versión ya se bajó. Por eso nadie vio que no cargaba. `d-buscar-version` sí busca, con el `electron-updater` de verdad y un servidor local: córrela antes de publicar.
+- El tamaño de letra de fábrica es 14 px (Compacto): los `rem` de las consultas de contenedor cambian con la letra.
+
+**Pruebas:** `npm test` 167 (10 nuevas: `updater.test.ts`) y todas las e2e menos `empacada`, con la nueva `d-buscar-version` (`d-importar-anterior`, con una copia que se borró). `c-anticipo-recordatorios` cambió: los mensajes de WhatsApp ahora son renglones que se abren. Además se descompuso a propósito cada tabla en una base de prueba: las 12 pantallas lo dicen y se recuperan con "Intentar otra vez". Falta ver la etiqueta en la DYMO y el diseño en Windows.
+
+## 2.9 Sesión 6: sección "Etiquetas"
+
+Pedido del usuario (23 dic): no tener que abrir la app de DYMO para precios, laptops, hotspots e IDs. Sale junto con lo de 2.8 en la **1.0.5**.
+
+- **Pantalla** `pages/Labels.tsx` (`#/labels`, **F3**), con cinco tipos: Precio, Laptop / PC, Hotspot, ID y Texto libre. Vista previa mientras se escribe (`lib/use-label-preview.ts`), copias (1 a 20), PDF y **Ctrl+Enter** para imprimir.
+- **Dibujo** (`src/main/custom-label.ts`, textos en `label-text.ts`): la letra crece hasta llenar la etiqueta. Usa los márgenes de esa PC; el diseño y el % de letra de Configuración son solo de la etiqueta del aparato. El ID a mano usa el mismo dibujo que la nota (`labelsHtml`).
+- **`src/main/label-output.ts`:** imprimir, vista previa y PDF, ahora compartidos por la etiqueta del aparato y las nuevas.
+- **Qué es obligatorio** (`server/src/lib/label-data.ts`, lo usan main y el servidor): el precio en Precio, el ID en ID, el texto en Texto libre y al menos un dato en Laptop y Hotspot. Nada más.
+- **Últimas 5** (tabla `saved_labels`, `services/labels.ts`, `GET/POST /labels`, `DELETE /labels/:id`): solo las impresas (no los PDF), en total y no por tipo; una igual no se repite y las que ya no caben se borran de verdad. Incluye hotspots con su contraseña a la vista, y entra en los respaldos: el usuario lo pidió sabiéndolo.
+- **Mis productos:** botón "Etiqueta" en lo que está en venta (en ventanas chicas y en lo que está en proceso, va en "Más") y datos opcionales `shortName`, `cpu`, `ram`, `storage`, `os`. Si el producto no los tiene, se proponen a partir de la descripción (`lib/label-specs.ts`) y se ofrece guardarlos; nunca se guardan solos.
+- **Migración** `20261225000000_labels`.
+
+**Pruebas:** `npm test` 185 contando lo de 2.8 (nueva: `labels.test.ts`) y e2e nuevo `c-etiquetas`. En e2e no hay impresora: `CHENTEL_E2E_PICK_PRINT=<archivo.pdf>` recibe lo que se imprimiría. Falta verlas en la DYMO.
+
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
 - **SQLite local**, sin servidor externo. ~~Empezar de cero~~ **Cambió (sesión 2):** el usuario pidió traer los clientes y las notas del programa anterior (base de Access), las viejas tal cual, y que el folio siga después del último (sección 2.4).
@@ -276,7 +326,9 @@ La 1.0.2 (`a87b1a3`) se publicó el 23 dic a pedido del usuario; esta vez salió
 - **Respuestas de la sección 5 (22 dic):** la principal es **"Taller"** y la secundaria **"Mostrador"**; PIN de **4 dígitos**; vaciar la Papelera borra **solo lo de más de 30 días**; la impresora es una **DYMO LabelWriter 450 Turbo con etiquetas 30252 de 1-1/8" × 3-1/2"** (no hay impresora carta); **no hay segunda computadora** por ahora: la prueba en red real queda para D.
 - **Respuestas de B (22 dic):** los respaldos van **solo en Documentos de la PC** (`Documentos\Respaldos Chentel`, se puede cambiar la carpeta), más la copia diaria en la otra PC; contraseña de respaldos de **mínimo 8 caracteres**.
 - **Respuestas de D (22 dic, sesión 2):** instalación **para toda la PC** (`perMachine`, pide administrador; la regla del firewall sí se crea); **sin firma** por ahora; **actualizaciones automáticas desde GitHub Releases** (baja sola, "se instala al cerrar" + "Reiniciar y actualizar", nunca reinicia sola; Actions deja el release **en borrador** y el usuario lo publica); **solo Windows** (sin instalador de Mac). PC de prueba: **una sola**, **Windows 11**, **un solo usuario de Windows, administrador, sin acentos**, **sin OneDrive**. La red real entre dos PCs se prueba después.
+- **Respuestas de la sesión 5 (23 dic):** la falla larga de la etiqueta primero se achica y luego se quita; "En el taller" cuenta lo que **entró** en el periodo; las notas viejas del programa anterior **se quedan como están** (ni cerrarlas de golpe ni esconderlas); diseño inspirado en la Configuración de Windows 11 en todo el programa, con acento **negro**, íconos cuando no cabe el texto y siempre diciendo qué se está haciendo.
 - **Git (22 dic, sesión 2):** `master` se renombró a `main`, se avanzó hasta lo de C y **ya está en GitHub** (`1f713fd`). El repo es de la cuenta `berdiiieee` (la cuenta activa de `gh` en la Mac; `22041153ems` solo puede leer). **Seguir preguntando antes de cada commit.**
+- **Etiquetas a mano (23 dic, sesión 6):** solo el rollo de 28×89. Precio: nada más el precio, enorme. Laptop: detalles a la izquierda y precio a la derecha (modelo corto, CPU, RAM, SSD, sistema). Hotspot: número, red y contraseña grandes, **sin QR**. ID a mano igual a la de la nota. Una o copias de la misma (sin lista de varias). Se guardan las **últimas 5**. "No obligues al usuario a esas cosas no tan necesarias".
 
 ## 4. Fase A2: dos PCs y seguridad
 
@@ -624,6 +676,8 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
 
 ## 8. Lo que sigue (empieza aquí)
 
+Estado al 23 dic 2026 (sesiones 5 y 6): lo de las secciones 2.8 y 2.9 sale en la **1.0.5**. La PC con Windows la necesita instalada **a mano, una vez** (ver 2.8). Falta confirmar con el usuario: que quedó instalada, las etiquetas en la DYMO, el diseño en Windows y, con la versión que siga, la primera actualización sola.
+
 Estado al 22 dic 2026 (sesión 3): lo de la sección 2.5 sale como **v1.0.1** (la primera actualización automática, etiquetada desde `windows/fase-d`; `main` todavía no se junta). Falta elegir qué sigue de la auditoría ([docs/auditoria-uso.md](auditoria-uso.md)).
 
 Estado anterior (sesión 2): A1, A2, B y C están en `main` y en GitHub. D1, D2 y D3 están hechas en `windows/fase-d` (sección 2.4). Falta lo que solo puede hacer el usuario: las revisiones a mano (R4, R3, R2) y la prueba en Windows real (D4).
@@ -741,7 +795,7 @@ Rama nueva (p. ej. `windows/fase-d`) desde `main` ya juntado. Sub-fases con revi
 - **Red "Pública":** si la red de la PC está como Pública, debe salir el aviso en Configuración → PCs enlazadas; cambiarla a Privada y "revisar de nuevo". Revisar que `netsh` creó la regla "Electronica Chentel" (`netsh advfirewall firewall show rule name="Electronica Chentel"`).
 - **DYMO en Windows:** elegir la DYMO en "Impresora de etiquetas" y probar Forma 1, 2 y 3 con "Imprimir prueba" (2.4). Anotar cuál sale bien y, si es la 2 o la 3, pensar en dejarla por defecto. Si ninguna, revisar `[etiqueta]` en `main.log`.
 - **Traer el programa anterior:** en Taller, con el programa viejo cerrado, Configuración → "Traer datos del programa anterior" → elegir `Servicio.accdb` → revisar el resumen (la siguiente nota debe ser la que sigue al último folio del programa viejo) → traer. Revisar unas notas a mano (nombres, teléfonos, estados, entregadas con garantía) y que la siguiente nota nueva sea la que dijo el resumen.
-- **Primera actualización real:** subir a 1.0.1, etiqueta `v1.0.1` (ver `docs/publicar-version.md`), publicar el borrador y ver que la PC la baje, avise y se instale con "Reiniciar y actualizar" (y al cerrar). Revisar `AppData\Roaming\Electronica Chentel\logs\main.log` (`[update]`).
+- **Primera actualización real:** subir a 1.0.1, etiqueta `v1.0.1` (ver `docs/publicar-version.md`), publicar el borrador y ver que la PC la baje, avise y se instale con "Reiniciar y actualizar" (y al cerrar). Hasta la 1.0.4 no podía pasar (ver 2.8): la 1.0.5 se instala a mano y la prueba de verdad es la que siga. Revisar `AppData\Roaming\Electronica Chentel\logs\main.log` (`[update]`).
 
 ### 8.5 Después de D: funciones de negocio por preguntar
 

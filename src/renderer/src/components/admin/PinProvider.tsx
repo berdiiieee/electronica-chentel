@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { KeyRound, Loader2 } from 'lucide-react'
+import { KeyRound, Loader2, Lock } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -7,6 +8,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
@@ -40,7 +42,7 @@ export function PinProvider({ children }: Readonly<{ children: ReactNode }>): Re
 
   // El permiso lo lleva el servidor; aquí solo se muestra la cuenta regresiva
   const refresh = useCallback((): void => {
-    api<{ remainingMs: number; lockedForMs: number }>('/admin/status')
+    api<{ remainingMs: number; lockedForMs: number }>('/admin/status', { quiet: true })
       .then((s) => {
         setDeadline(s.remainingMs ? Date.now() + s.remainingMs : 0)
         setLockedUntil(s.lockedForMs ? Date.now() + s.lockedForMs : 0)
@@ -189,18 +191,12 @@ export function PinProvider({ children }: Readonly<{ children: ReactNode }>): Re
             </DialogDescription>
           </DialogHeader>
 
-          {error && (
-            <p
-              role="alert"
-              className="rounded-lg bg-red-50 px-4 py-3 text-base font-semibold text-destructive"
-            >
-              {error}
-            </p>
-          )}
+          {error && <InfoBar tone="error">{error}</InfoBar>}
           {locked && (
-            <p className="text-center text-base font-semibold text-warning">
-              Bloqueado por demasiados intentos. Espera {formatClock(lockedMs)}.
-            </p>
+            <InfoBar tone="warning" live={false}>
+              Bloqueado por demasiados intentos. Espera{' '}
+              <span className="font-semibold tabular-nums">{formatClock(lockedMs)}</span>.
+            </InfoBar>
           )}
 
           {step === 'recover-code' ? (
@@ -229,12 +225,14 @@ export function PinProvider({ children }: Readonly<{ children: ReactNode }>): Re
                   spellCheck={false}
                 />
               </div>
-              <Button type="submit" size="lg" disabled={locked}>
-                Siguiente
-              </Button>
-              <Button type="button" variant="ghost" onClick={() => setStep('pin')}>
-                Volver al PIN
-              </Button>
+              <DialogFooter>
+                <Button type="button" variant="outline" size="lg" onClick={() => setStep('pin')}>
+                  Volver al PIN
+                </Button>
+                <Button type="submit" size="lg" disabled={locked}>
+                  Siguiente
+                </Button>
+              </DialogFooter>
             </form>
           ) : (
             <div className="flex flex-col items-center gap-4 py-2">
@@ -280,13 +278,24 @@ export function AdminIndicator(): ReactElement | null {
   const { remainingMs, lock } = useAdmin()
   if (remainingMs <= 0) return null
   return (
-    <div className="flex items-center gap-2 rounded-full border border-amber-300 bg-amber-50 py-1 pr-1 pl-3 text-base font-semibold text-amber-800">
+    <div
+      title={`Abierto con el PIN del encargado: se cierra en ${formatClock(remainingMs)} sin usarlo`}
+      className="flex h-9 items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 py-1 pr-1 pl-2.5 text-sm font-semibold text-amber-800"
+    >
       <KeyRound className="size-4" aria-hidden />
       <span>
-        Encargado <span className="tabular-nums">{formatClock(remainingMs)}</span>
+        <span className="hidden @min-[60rem]/header:inline">Encargado </span>
+        <span className="tabular-nums">{formatClock(remainingMs)}</span>
       </span>
-      <Button size="xs" variant="outline" onClick={() => void lock()}>
-        Bloquear
+      <Button
+        size="xs"
+        variant="outline"
+        onClick={() => void lock()}
+        title="Bloquear: cerrar lo del encargado"
+      >
+        <Lock aria-hidden />
+        <span className="hidden @min-[60rem]/header:inline">Bloquear</span>
+        <span className="sr-only @min-[60rem]/header:hidden">Bloquear</span>
       </Button>
     </div>
   )

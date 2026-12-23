@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react'
 import { MessageCircle, Pencil } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -88,12 +89,8 @@ export function ContactPhone({
               onChange={setChoice}
             />
           )}
-          {error && (
-            <p role="alert" className="text-base font-semibold text-destructive">
-              {error}
-            </p>
-          )}
-          <DialogFooter className="gap-2">
+          {error && <InfoBar tone="error">{error}</InfoBar>}
+          <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
               Cancelar
             </Button>

@@ -6,7 +6,8 @@ nueva **solo les llega cuando el dueño la publica**: GitHub la arma y la deja e
 ## Pasos
 
 1. **El dueño pide la versión** ("saca la versión"). Antes, todo debe estar en `main` y
-   las pruebas en verde (`npm test`, `npm run typecheck`).
+   las pruebas en verde (`npm test`, `npm run typecheck` y el flujo `d-buscar-version`, que
+   revisa que el programa sí busque versiones nuevas; el comando está en su encabezado).
 2. **Subir el número** en `package.json`, sin crear la etiqueta todavía:
    - arreglos pequeños: `npm version patch --no-git-tag-version` (1.0.0 → 1.0.1);
    - funciones nuevas: `npm version minor --no-git-tag-version` (1.0.1 → 1.1.0).
@@ -40,14 +41,17 @@ nueva **solo les llega cuando el dueño la publica**: GitHub la arma y la deja e
 - **Dos borradores con la misma etiqueta** (pasó con v1.0.1, antes de que el workflow creara
   el borrador primero): uno trae el `.exe` y `latest.yml`, el otro solo el `.blockmap`.
   Pasar el `.blockmap` al borrador completo, borrar el otro y publicar el completo.
-- **Hasta la 1.0.3 las PCs bajaban la versión pero nunca la instalaban.** El programa está
-  instalado para toda la PC, así que el instalador necesita permiso de administrador, y
-  `latest.yml` no lo decía (`isAdminRightsRequired`): el actualizador abría el instalador sin
-  permiso, Windows lo rechazaba y el programa ya se había cerrado. Desde la 1.0.4,
-  `nsis.packElevateHelper: true` hace que `latest.yml` lo diga y el instalador se abre con
-  `elevate.exe` (Windows pregunta "¿Permites cambios?": dar "Sí"). Lo lee la PC de la versión
-  **nueva**, así que hasta una 1.0.1 instala bien la 1.0.4. GitHub Actions revisa que esa
-  línea venga en cada versión.
+- **Una PC con 1.0.1, 1.0.2, 1.0.3 o 1.0.4 hay que actualizarla a mano, una vez.** En esas
+  versiones el programa instalado nunca buscó actualizaciones, ni solo ni con el botón: el
+  actualizador fallaba callado al abrir. En `main.log` sale así:
+  `Cannot set properties of undefined (setting 'logger')`. Se corrigió para la 1.0.5: bajar
+  su `chentel-<versión>-setup.exe` del Release y abrirlo encima, sin desinstalar (los datos
+  se quedan). De ahí en adelante ya se actualiza sola.
+- **Permiso de administrador.** El programa está instalado para toda la PC, así que el
+  instalador lo necesita. `nsis.packElevateHelper: true` (desde la 1.0.4) hace que
+  `latest.yml` lo diga (`isAdminRightsRequired`) y el instalador se abre con `elevate.exe`
+  (Windows pregunta "¿Permites cambios?": dar "Sí"). GitHub Actions revisa que esa línea
+  venga en cada versión.
 - **Si algo falla al actualizar**, Configuración → Versión del programa dice por qué (ya no
   culpa siempre al internet), con el detalle en chiquito y el botón "Bajar el instalador a
   mano". En la PC, el registro está en `%APPDATA%\Electronica Chentel\logs\main.log`

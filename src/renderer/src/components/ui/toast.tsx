@@ -27,8 +27,9 @@ export function ToastContent({
     <div
       role={isError ? 'alert' : 'status'}
       className={cn(
-        'pointer-events-auto flex w-[26rem] max-w-[calc(100vw-2rem)] items-start gap-3 rounded-xl border-l-4 bg-card px-4 py-3.5 text-base shadow-lg ring-1 ring-black/5',
-        isError ? 'border-l-destructive' : 'border-l-success'
+        // Como las notificaciones de Windows 11: tarjeta clara que flota, el ícono dice si salió bien
+        'pointer-events-auto flex w-[26rem] max-w-[calc(100vw-2rem)] animate-[toast-in_180ms_ease-out] items-start gap-3 rounded-xl border bg-card px-4 py-3.5 text-base shadow-xl',
+        isError ? 'border-destructive/40' : 'border-black/10'
       )}
     >
       <Icon
@@ -51,7 +52,7 @@ export function ToastContent({
               action.onClick()
               onDismiss()
             }}
-            className="mt-2 inline-flex h-10 cursor-pointer items-center rounded-lg border border-border bg-background px-4 font-semibold text-foreground transition-colors hover:bg-accent"
+            className="mt-2 inline-flex h-10 cursor-pointer items-center rounded-lg border border-black/[0.09] border-b-black/[0.2] bg-card px-4 font-semibold text-foreground transition-colors hover:bg-[#f9f9f9]"
           >
             {action.label}
           </button>

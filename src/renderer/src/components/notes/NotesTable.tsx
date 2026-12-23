@@ -45,30 +45,58 @@ interface Columns {
   receivedBy: boolean
   /** Aparato y falla juntos en una columna de dos renglones */
   merged: boolean
+  /** Con muy poco espacio: el estado solo con su ícono, y al último sin teléfono */
+  iconStatus?: boolean
+  phone?: boolean
+  /** Ancho (rem) de Cliente */
+  client?: number
   /** Si ni así cabe: ancho mínimo (rem) y la tabla se desliza de lado */
   minWidth?: number
 }
 
-const ALL_COLUMNS: Columns = { received: true, receivedBy: true, merged: false }
 /** Lo mínimo para Aparato + Falla, y para la columna juntada */
 const SPLIT_MIN = 26
 const MERGED_MIN = 15
+/** Anchos fijos: con palabra o solo el ícono del estado; Cliente normal o angosta; Teléfono */
+const STATUS = 12.5
+const STATUS_ICON = 5
+const CLIENT = 14
+const CLIENT_MIN = 11
+const PHONE = 8.5
+
+const ALL_COLUMNS: Columns = {
+  received: true,
+  receivedBy: true,
+  merged: false,
+  phone: true,
+  client: CLIENT
+}
 
 /**
  * Con poco espacio se quitan primero "Recibió" y "Recibido" (la columna de días sigue
- * diciendo cuánto lleva) y luego se juntan Aparato y Falla. Antes se aplastaban
- * Aparato y Falla hasta no leerse nada.
+ * diciendo cuánto lleva), luego se juntan Aparato y Falla, después el estado se reduce a su
+ * ícono de color y al último se quita el teléfono (sale en la nota). Antes se aplastaban
+ * Aparato y Falla hasta no leerse nada, o había que deslizar la tabla para ver el estado.
  */
 function columnsFor(width: number, hideClient?: boolean): Columns {
-  const fixed = 7.5 + 7 + 8 + 12.5 + (hideClient ? 0 : 14 + 8.5)
+  const base = 7.5 + 7 + 8 // ID, días y costo
+  const fixed = base + STATUS + (hideClient ? 0 : CLIENT + PHONE)
   if (!width || width >= fixed + 14 + SPLIT_MIN) return ALL_COLUMNS
   if (width >= fixed + 7 + SPLIT_MIN) return { ...ALL_COLUMNS, receivedBy: false }
-  if (width >= fixed + SPLIT_MIN) return { received: false, receivedBy: false, merged: false }
+  const few: Columns = { ...ALL_COLUMNS, received: false, receivedBy: false }
+  if (width >= fixed + SPLIT_MIN) return few
+  if (width >= fixed + MERGED_MIN) return { ...few, merged: true }
+  const icons: Columns = { ...few, merged: true, iconStatus: true }
+  const small = base + STATUS_ICON + MERGED_MIN
+  if (hideClient) return { ...icons, minWidth: width < small ? small : undefined }
+  if (width >= small + CLIENT + PHONE) return icons
+  if (width >= small + CLIENT_MIN + PHONE) return { ...icons, client: CLIENT_MIN }
+  const least = small + CLIENT_MIN
   return {
-    received: false,
-    receivedBy: false,
-    merged: true,
-    minWidth: width < fixed + MERGED_MIN ? fixed + MERGED_MIN : undefined
+    ...icons,
+    client: CLIENT_MIN,
+    phone: false,
+    minWidth: width < least ? least : undefined
   }
 }
 
@@ -97,13 +125,13 @@ export function NotesTable({
         <col className="w-[7.5rem]" />
         {cols.received && <col className="w-[7rem]" />}
         <col className="w-[7rem]" />
-        {!hideClient && <col className="w-[14rem]" />}
-        {!hideClient && <col className="w-[8.5rem]" />}
+        {!hideClient && <col style={{ width: `${cols.client}rem` }} />}
+        {!hideClient && cols.phone && <col style={{ width: `${PHONE}rem` }} />}
         <col />
         {!cols.merged && <col />}
         <col className="w-[8rem]" />
         {cols.receivedBy && <col className="w-[7rem]" />}
-        <col className="w-[12.5rem]" />
+        <col style={{ width: `${cols.iconStatus ? STATUS_ICON : STATUS}rem` }} />
       </colgroup>
       <thead className={THEAD}>
         <tr>
@@ -113,7 +141,7 @@ export function NotesTable({
             Días / entrega
           </th>
           {!hideClient && <th className={th}>Cliente</th>}
-          {!hideClient && <th className={th}>Teléfono</th>}
+          {!hideClient && cols.phone && <th className={th}>Teléfono</th>}
           {cols.merged ? (
             <th className={th}>Aparato y falla</th>
           ) : (
@@ -174,6 +202,7 @@ function NoteTableRow({
     : items.map((it) => deviceLabel(it)).join(' · ')
   const defects = items.map((it) => it.defect).join(' · ')
   const name = note.clientName ?? note.client?.name
+  const phone = formatPhone(note.contactPhone ?? note.client?.phone)
 
   function onKeyDown(e: KeyboardEvent<HTMLTableRowElement>): void {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -225,14 +254,15 @@ function NoteTableRow({
         )}
       </td>
       {!hideClient && (
-        <td className={cn(td, 'truncate font-semibold')} title={name}>
+        <td
+          className={cn(td, 'truncate font-semibold')}
+          title={cols.phone ? name : `${name} · ${phone}`}
+        >
           {name}
         </td>
       )}
-      {!hideClient && (
-        <td className={cn(td, 'font-mono whitespace-nowrap')}>
-          {formatPhone(note.contactPhone ?? note.client?.phone)}
-        </td>
+      {!hideClient && cols.phone && (
+        <td className={cn(td, 'font-mono whitespace-nowrap')}>{phone}</td>
       )}
       <td
         className={cn(td, !cols.merged && 'truncate')}
@@ -270,10 +300,14 @@ function NoteTableRow({
         <td className={cn(td, 'truncate text-muted-foreground')}>{note.receivedBy?.name ?? '—'}</td>
       )}
       <td className={td}>
-        <StatusBadge status={status} />
+        <StatusBadge status={status} iconOnly={cols.iconStatus} />
         {!single && open.length > 0 && open.length < items.length && (
-          <span className="mt-0.5 block text-sm text-muted-foreground">
-            Faltan {open.length} de {items.length}
+          <span
+            className="mt-0.5 block text-sm whitespace-nowrap text-muted-foreground"
+            title={`Faltan ${open.length} de ${items.length}`}
+          >
+            {!cols.iconStatus && 'Faltan '}
+            {open.length} de {items.length}
           </span>
         )}
       </td>

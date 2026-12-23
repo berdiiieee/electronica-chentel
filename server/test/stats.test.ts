@@ -84,29 +84,52 @@ describe('cuentas (sin base)', () => {
     expect(s.months).toHaveLength(12)
   })
 
-  it('lo que hay hoy en el taller no depende del periodo', () => {
-    const s = computeStats(
-      {
-        ...empty,
-        items: [
-          item({ status: 'pending', receivedAt: d('2026-12-18') }),
-          item({ status: 'completed', finalCost: 400, receivedAt: d('2026-12-10') }),
-          item({ status: 'unrepairable', estimatedCost: 100, receivedAt: d('2026-12-10') }),
-          item({ status: 'completed', receivedAt: d('2026-08-01') }), // +90 días, sin precio
-          item({ status: 'unrepairable', deliveredAt: d('2026-12-11') }) // ya se regresó
-        ]
-      },
-      NOV,
-      NOW
-    )
-    expect(s.shop).toEqual({
+  it('lo que sigue en el taller cuenta solo lo que entró en el periodo', () => {
+    const input: StatsInput = {
+      ...empty,
+      items: [
+        item({ status: 'pending', receivedAt: d('2026-12-18') }),
+        item({ status: 'completed', finalCost: 400, receivedAt: d('2026-12-10') }),
+        item({ status: 'unrepairable', estimatedCost: 100, receivedAt: d('2026-12-10') }),
+        item({ status: 'completed', receivedAt: d('2026-08-01') }), // +90 días, sin precio
+        item({ status: 'unrepairable', receivedAt: d('2026-12-05'), deliveredAt: d('2026-12-11') }), // ya se regresó
+        item({ status: 'cancelled', receivedAt: d('2026-12-06') })
+      ],
+      // El anticipo de una nota de diciembre con aparatos listos se resta de lo por cobrar
+      deposits: [
+        {
+          amount: 50,
+          at: d('2026-12-10'),
+          usedAt: null,
+          receivedAt: d('2026-12-10'),
+          waiting: true
+        }
+      ]
+    }
+    const DEC = { from: new Date(2026, 11, 1), to: new Date(2027, 0, 1) }
+    expect(computeStats(input, DEC, NOW).shop).toEqual({
+      received: 4,
+      open: 3,
+      inRepair: 1,
+      waiting: 2,
+      waitingValue: 450,
+      waitingWithoutPrice: 0,
+      old: 0,
+      oldValue: 0
+    })
+    // Todo: también las viejas
+    expect(computeStats(input, { from: null, to: null }, NOW).shop).toEqual({
+      received: 5,
+      open: 4,
       inRepair: 1,
       waiting: 3,
-      waitingValue: 500,
+      waitingValue: 450,
       waitingWithoutPrice: 1,
       old: 1,
       oldValue: 0
     })
+    // Noviembre: no entró nada
+    expect(computeStats(input, NOV, NOW).shop).toMatchObject({ received: 0, open: 0, old: 0 })
   })
 
   it('productos: ganancia por venta con las refacciones repartidas en el lote', () => {

@@ -16,7 +16,16 @@ export const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
 export const SOURCE_DB = process.env.E2E_DB ?? path.join(APP, '.dev-data', 'chentel.db')
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const KEYS = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, Backspace: 8, Tab: 9, F2: 113 }
+const KEYS = {
+  Enter: 13,
+  Escape: 27,
+  ArrowDown: 40,
+  ArrowUp: 38,
+  Backspace: 8,
+  Tab: 9,
+  F2: 113,
+  F3: 114
+}
 
 /**
  * @param {object} o

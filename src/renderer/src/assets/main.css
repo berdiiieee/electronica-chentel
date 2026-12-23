@@ -3,50 +3,90 @@
 
 @theme {
   /*
+   * Estilo inspirado en la Configuración de Windows 11 (decisión del usuario, 23 dic 2026):
+   * fondo gris claro tipo "Mica", tarjetas blancas con borde fino, esquinas de 4 px en los
+   * controles y de 8 px en tarjetas y ventanas, letra Segoe UI Variable.
+   *
    * Reglas de color (docs/auditoria-ux.md, "Sistema de colores"):
    * - La interfaz es neutra: fondos claros y texto casi negro.
-   * - Las acciones van en tinta (botón principal negro, secundarios con borde).
+   * - Las acciones van en tinta (botón principal negro, secundarios con borde). El acento
+   *   de Windows (lo elegido, los interruptores) también es negro, no azul.
    * - El color siempre significa algo:
    *   · rojo Chentel = la marca (logo y "Nueva nota", la acción número uno);
    *   · ámbar / azul / verde / gris / rojo = estado del equipo (en taller, listo,
    *     entregado, sin arreglo, cancelado o vencido);
    *   · rojo de peligro = borrar y errores (siempre con ícono y palabra);
    *   · azul de foco = solo el marco de lo que tiene el teclado.
-   * Antes el rojo era todo a la vez (botón, foco, lo elegido, errores) y un campo
-   * vacío parecía tener un error.
    */
-  --color-background: #f7f7f8;
-  --color-foreground: #111827;
+  --color-background: #f3f3f3; /* "Mica": fondo de la ventana */
+  --color-foreground: #1a1a1a;
   --color-card: #ffffff;
-  --color-card-foreground: #111827;
+  --color-card-foreground: #1a1a1a;
   --color-popover: #ffffff;
-  --color-popover-foreground: #111827;
+  --color-popover-foreground: #1a1a1a;
 
-  --color-primary: #111827; /* tinta: botones principales y lo elegido */
-  --color-primary-hover: #374151;
+  --color-primary: #1b1b1b; /* tinta: botones principales y lo elegido */
+  --color-primary-hover: #3a3a3a;
   --color-primary-foreground: #ffffff;
-  --color-primary-soft: #eef1f5; /* fondo suave de lo elegido o resaltado */
+  --color-primary-soft: rgb(0 0 0 / 0.06); /* fondo suave de lo elegido (menú, renglones) */
 
   --color-brand: #d7141a; /* rojo Chentel: logo y "Nueva nota" */
   --color-brand-hover: #b51016;
   --color-brand-foreground: #ffffff;
 
-  --color-secondary: #f3f4f6;
-  --color-secondary-foreground: #111827;
-  --color-muted: #f3f4f6;
-  --color-muted-foreground: #4b5563; /* gris oscuro: contraste AA sobre blanco */
-  --color-accent: #f3f4f6;
-  --color-accent-foreground: #111827;
+  --color-secondary: #f7f7f7; /* sólido: lo usan encabezados de tabla que se quedan fijos */
+  --color-secondary-foreground: #1a1a1a;
+  --color-muted: #f5f5f5;
+  --color-muted-foreground: #5c5c5c; /* gris oscuro: contraste AA sobre blanco y sobre Mica */
+  --color-accent: rgb(0 0 0 / 0.045); /* al pasar el mouse: sirve sobre blanco y sobre Mica */
+  --color-accent-foreground: #1a1a1a;
 
   --color-destructive: #b42318;
   --color-destructive-foreground: #ffffff;
-  --color-success: #067647;
-  --color-warning: #b54708;
+  --color-success: #0f7b0f;
+  --color-warning: #9d5d00;
 
-  --color-border: #e5e7eb;
-  --color-input: #d1d5db;
+  --color-border: #e5e5e5;
+  --color-input: #d4d4d4;
   --color-ring: #2563eb; /* azul de foco (teclado) */
-  --radius: 0.625rem;
+  --radius: 0.25rem;
+
+  /* Esquinas de Windows 11: 4 px en controles (rounded-lg) y 8 px en tarjetas (rounded-xl/2xl) */
+  --radius-sm: 0.1875rem;
+  --radius-md: 0.25rem;
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.5rem;
+  --radius-3xl: 0.5rem;
+
+  /* Sombras de Windows 11: casi nada en tarjetas; marcadas solo en lo que flota */
+  --shadow-xs: 0 1px 0 rgb(0 0 0 / 0.04);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.06);
+  --shadow-md: 0 4px 8px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 8px 16px rgb(0 0 0 / 0.14);
+  --shadow-xl: 0 32px 64px rgb(0 0 0 / 0.19), 0 2px 21px rgb(0 0 0 / 0.15);
+
+  --font-sans:
+    'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont,
+    Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* Títulos (Segoe UI Variable Display en Windows 11) */
+  --font-display:
+    'Segoe UI Variable Display', 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont,
+    Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  /* Barra de "Cargando…" que va y viene */
+  --animate-indeterminate: indeterminate 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  @keyframes indeterminate {
+    0% {
+      transform: translateX(-100%) scaleX(0.4);
+    }
+    60% {
+      transform: translateX(60%) scaleX(0.6);
+    }
+    100% {
+      transform: translateX(160%) scaleX(0.4);
+    }
+  }
 }
 
 /*
@@ -56,14 +96,7 @@
  */
 html {
   font-size: 16px;
-  font-family:
-    'Segoe UI',
-    -apple-system,
-    BlinkMacSystemFont,
-    Roboto,
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   color: var(--color-foreground);
 }
@@ -94,6 +127,15 @@ table {
   outline-offset: 2px;
 }
 
+/* …pero no alrededor de una ventana o un menú completo (ahí el foco solo dice que está
+   abierto) ni en las opciones de un menú (ya se marcan con el fondo gris) */
+[role='dialog']:focus-visible,
+[role='alertdialog']:focus-visible,
+[role='menu']:focus-visible,
+[role='menuitem']:focus-visible {
+  outline: none;
+}
+
 /* Scrollbar sutil pero fácil de agarrar */
 ::-webkit-scrollbar {
   width: 10px;
@@ -105,7 +147,7 @@ table {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #c4c7cc;
+  background: #b8b8b8;
   border-radius: 6px;
   border: 2px solid transparent;
   background-clip: content-box;
@@ -117,4 +159,32 @@ fieldset[data-offline='true'] > * {
   opacity: 0.5;
   pointer-events: none;
   user-select: none;
+}
+
+/* El renglón que encontró el buscador de Configuración se marca un momento */
+.option-found {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Los avisos entran desde abajo, como las notificaciones de Windows */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -10,12 +10,14 @@ const buttonVariants = cva(
     variants: {
       variant: {
         // Acción principal de la pantalla (una sola por pantalla)
-        default: 'bg-primary text-primary-foreground shadow-sm hover:bg-primary-hover',
+        default:
+          'border border-black/10 bg-primary text-primary-foreground hover:bg-primary-hover active:bg-[#4a4a4a]',
         // Acciones peligrosas: contorno rojo para no confundirse con la principal
         destructive:
           'border-2 border-destructive bg-card text-destructive hover:bg-destructive hover:text-destructive-foreground',
-        outline: 'border border-input bg-card text-foreground shadow-xs hover:bg-accent',
-        secondary: 'bg-secondary text-secondary-foreground hover:bg-[#e5e7eb]',
+        outline:
+          'border border-black/[0.09] border-b-black/[0.2] bg-card text-foreground hover:bg-[#f9f9f9] active:bg-[#f5f5f5] active:text-foreground/80',
+        secondary: 'bg-black/[0.05] text-secondary-foreground hover:bg-black/[0.08]',
         ghost: 'text-foreground hover:bg-accent',
         link: 'text-primary underline-offset-4 hover:underline'
       },

@@ -83,6 +83,9 @@ export class RemotePrincipalTarget extends EventEmitter implements ApiTarget {
 
   retry(): void {
     if (this.state.status === 'unlinked') return
+    // Ya hay un intento programado (cada 3 s): "Reintentar ahora" lo adelanta
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryTimer = null
     this.scheduleReconnect(0)
   }
 

@@ -5,6 +5,7 @@ export interface ConfirmOptions {
   title: string
   description?: string
   confirmLabel: string
+  cancelLabel?: string
   destructive?: boolean
 }
 
@@ -34,6 +35,7 @@ export function useConfirm(): [ReactElement, (options: ConfirmOptions) => Promis
       title={pending?.title ?? ''}
       description={pending?.description}
       confirmLabel={pending?.confirmLabel ?? 'Aceptar'}
+      cancelLabel={pending?.cancelLabel}
       destructive={pending?.destructive}
       onConfirm={() => close(true)}
       onCancel={() => close(false)}

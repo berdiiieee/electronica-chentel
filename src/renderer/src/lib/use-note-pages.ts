@@ -32,15 +32,20 @@ export function useNotePages(filter: string | null): {
   error: string
   loadMore: () => void
   refresh: () => void
+  /** Vuelve a pedir lo que falló (la primera página o las siguientes) */
+  retry: () => void
 } {
   const [notes, setNotes] = useState<ServiceNote[]>([])
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const [error, setError] = useState('')
+  /** Sube para volver a pedir la primera página cuando falló */
+  const [attempt, setAttempt] = useState(0)
   /** Cambia con cada filtro nuevo: lo que llegue de antes se ignora */
   const gen = useRef(0)
   const loaded = useRef(false)
+  const failed = useRef(false)
   const next = useRef<string | null>(null)
   const last = useRef<string | null>(null)
   const busyMore = useRef(false)
@@ -77,6 +82,7 @@ export function useNotePages(filter: string | null): {
     if (filter === null) return
     const g = ++gen.current
     loaded.current = false
+    failed.current = false
     next.current = null
     last.current = null
     const t = setTimeout(() => {
@@ -89,16 +95,25 @@ export function useNotePages(filter: string | null): {
           loaded.current = true
         })
         .catch((err) => {
-          if (g === gen.current) setError(errorText(err, 'No se pudieron cargar las notas'))
+          if (g !== gen.current) return
+          failed.current = true
+          setNotes([])
+          setHasMore(false)
+          setError(errorText(err, 'No se pudieron cargar las notas'))
         })
         .finally(() => {
           if (g === gen.current) setLoading(false)
         })
     }, 0)
     return () => clearTimeout(t)
-  }, [filter, url, apply])
+  }, [filter, url, apply, attempt])
 
   const refresh = useCallback((): void => {
+    // La primera página falló: con el cambio (o al volver la conexión) se pide otra vez
+    if (failed.current) {
+      setAttempt((n) => n + 1)
+      return
+    }
     const g = gen.current
     serial(async () => {
       if (g !== gen.current || !loaded.current) return
@@ -148,5 +163,11 @@ export function useNotePages(filter: string | null): {
     })
   }, [serial, url, apply])
 
-  return { notes, loading, loadingMore, hasMore, error, loadMore, refresh }
+  const retry = useCallback((): void => {
+    setError('')
+    if (loaded.current) loadMore()
+    else setAttempt((n) => n + 1)
+  }, [loadMore])
+
+  return { notes, loading, loadingMore, hasMore, error, loadMore, refresh, retry }
 }

@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react'
-import { AlertTriangle, FileArchive, FolderOpen, Loader2 } from 'lucide-react'
+import { FileArchive, FolderOpen, Loader2 } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -45,10 +46,12 @@ export function RestoreFlow({
 
   async function choose(name?: string): Promise<void> {
     setError(null)
+    setBusy(true)
     const r =
       name && folder
         ? await window.chentel.inspectBackup(folder, name)
         : await window.chentel.pickBackupFile(folder ?? undefined)
+    setBusy(false)
     if (!r) return
     if (!r.ok) {
       setError(r.error)
@@ -80,14 +83,7 @@ export function RestoreFlow({
     else if (r.code !== 'ADMIN_REQUIRED') setError(r.error)
   }
 
-  const errorBox = error && (
-    <p
-      role="alert"
-      className="rounded-xl bg-red-50 px-4 py-3 text-base font-semibold text-destructive"
-    >
-      {error}
-    </p>
-  )
+  const errorBox = error && <InfoBar tone="error">{error}</InfoBar>
 
   // 1. Elegir el respaldo
   if (!info) {
@@ -98,13 +94,14 @@ export function RestoreFlow({
             <p className="text-base text-muted-foreground">
               Respaldos en la carpeta (el más nuevo primero):
             </p>
-            <ul className="max-h-72 divide-y divide-border overflow-auto rounded-xl border border-border">
+            <ul className="max-h-72 divide-y divide-border overflow-auto rounded-lg border border-border bg-card">
               {files.map((f) => (
                 <li key={f.name}>
                   <button
                     type="button"
                     onClick={() => void choose(f.name)}
-                    className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-accent"
+                    disabled={busy}
+                    className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-accent disabled:cursor-default disabled:opacity-50"
                   >
                     <FileArchive className="size-5 text-primary" aria-hidden />
                     <span className="text-lg font-semibold">{formatDateTime(f.date)}</span>
@@ -120,8 +117,9 @@ export function RestoreFlow({
             variant={files.length ? 'outline' : 'default'}
             size="lg"
             onClick={() => void choose()}
+            disabled={busy}
           >
-            <FolderOpen aria-hidden />{' '}
+            {busy ? <Loader2 className="animate-spin" aria-hidden /> : <FolderOpen aria-hidden />}
             {files.length ? 'Elegir otro archivo…' : 'Elegir el archivo del respaldo…'}
           </Button>
           <Button variant="ghost" size="lg" onClick={onCancel}>
@@ -133,7 +131,7 @@ export function RestoreFlow({
   }
 
   const facts = (v: { notes: number; clients: number; lastFolio: string | null }): ReactElement => (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-xl bg-secondary px-5 py-4 text-base">
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-lg border border-border bg-secondary px-5 py-4 text-base">
       <dt className="text-muted-foreground">Fecha del respaldo</dt>
       <dd className="font-semibold">{formatDateTime(info.createdAt)}</dd>
       <dt className="text-muted-foreground">Hecho en la PC</dt>
@@ -181,9 +179,7 @@ export function RestoreFlow({
   // 3. Confirmar
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-base font-semibold text-success">
-        ✓ El respaldo se abrió y está completo.
-      </p>
+      <InfoBar tone="success">El respaldo se abrió y está completo.</InfoBar>
       {facts(verified)}
       {wizard ? (
         <div className="flex flex-col gap-2">
@@ -202,14 +198,11 @@ export function RestoreFlow({
           </p>
         </div>
       ) : (
-        <p className="flex items-start gap-3 rounded-xl border-2 border-warning px-4 py-3 text-base">
-          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
-          <span>
-            Todo regresará a como estaba el <strong>{formatDateTime(info.createdAt)}</strong>: lo
-            que se guardó después se pierde. La información actual se guarda aparte por si acaso. El
-            programa se detiene unos segundos en las dos PCs.
-          </span>
-        </p>
+        <InfoBar tone="warning">
+          Todo regresará a como estaba el <strong>{formatDateTime(info.createdAt)}</strong>: lo que
+          se guardó después se pierde. La información actual se guarda aparte por si acaso. El
+          programa se detiene unos segundos en las dos PCs.
+        </InfoBar>
       )}
       {errorBox}
       <div className="flex flex-wrap gap-3">

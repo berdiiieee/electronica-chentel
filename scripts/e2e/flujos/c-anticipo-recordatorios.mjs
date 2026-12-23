@@ -286,6 +286,9 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, dataDir }) => 
   await shot('r9-recordatorios')
   await click('Mensajes de WhatsApp', 'nav')
   await waitFor(`document.body.innerText.includes('Recordatorio para que pase')`, 'mensajes')
+  // Cada mensaje es un renglón que se abre
+  await click('Recordatorio para que pase', 'main')
+  await waitFor(`!!document.querySelector('#templateReminder')`, 'mensaje del recordatorio')
   check(
     (await text()).includes('te espera en el taller desde el 20/12/2026'),
     'el ejemplo del recordatorio se ve como le llega'

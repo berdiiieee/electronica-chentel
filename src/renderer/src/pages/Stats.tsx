@@ -8,9 +8,11 @@ import {
   type ReactNode
 } from 'react'
 import { Link } from 'react-router-dom'
-import { CircleAlert, KeyRound, Loader2, RefreshCw } from 'lucide-react'
+import { KeyRound, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ChoiceChips } from '@/components/common/ChoiceChips'
+import { InfoBar } from '@/components/common/InfoBar'
+import { LoadError } from '@/components/common/LoadError'
 import { MonthlyChart } from '@/components/stats/MonthlyChart'
 import { RankedBars } from '@/components/stats/RankedBars'
 import { pageClass } from '@/components/layout/page-layout'
@@ -20,6 +22,7 @@ import {
   PRESETS,
   daysText,
   money0,
+  monthName,
   monthsInRange,
   periodRange,
   plural,
@@ -79,9 +82,29 @@ export default function StatsPage(): ReactElement {
     [data, range]
   )
 
-  if (!data) {
+  const loading = state === 'loading'
+  /** El periodo: todo lo de abajo cambia con él, también lo del taller */
+  const periodBar = (
+    <div className="sticky top-0 z-20 -mx-8 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-background/95 px-8 py-3 backdrop-blur">
+      <span className="text-base font-semibold text-foreground">Periodo:</span>
+      <ChoiceChips
+        label="Periodo de las cuentas"
+        options={PRESETS}
+        value={period.kind === 'pickedMonth' ? null : period.kind}
+        onChange={(v) => setPeriod({ kind: v as Exclude<Period['kind'], 'pickedMonth'> })}
+      />
+      <span className="flex items-center gap-2 text-base text-muted-foreground">
+        {loading && <Loader2 className="size-4 animate-spin" aria-hidden />}
+        {range.label}
+      </span>
+    </div>
+  )
+
+  // Si las cuentas del periodo elegido no llegaron, no se dejan a la vista las de otro periodo
+  if (!data || state === 'pin' || state === 'error') {
     return (
-      <div className={pageClass('detail')}>
+      <div className={pageClass('detail', 'gap-6')}>
+        {data && periodBar}
         {state === 'pin' ? (
           <Notice
             icon={<KeyRound className="size-6" aria-hidden />}
@@ -93,15 +116,7 @@ export default function StatsPage(): ReactElement {
             }
           />
         ) : state === 'error' ? (
-          <Notice
-            icon={<CircleAlert className="size-6" aria-hidden />}
-            title={error}
-            action={
-              <Button size="lg" variant="outline" onClick={() => void load()}>
-                <RefreshCw aria-hidden /> Intentar otra vez
-              </Button>
-            }
-          />
+          <LoadError error={error} onRetry={() => void load()} />
         ) : (
           <p className="flex items-center gap-2 py-10 text-lg text-muted-foreground">
             <Loader2 className="size-5 animate-spin" aria-hidden /> Sacando las cuentas…
@@ -112,62 +127,57 @@ export default function StatsPage(): ReactElement {
   }
 
   const { repairs: r, shop, products: p, parts, totals } = data
-  const loading = state === 'loading'
 
   return (
     <div className={pageClass('detail', 'gap-6')}>
-      {/* Lo de hoy: no depende del periodo */}
-      <section aria-labelledby="st-shop" className="flex flex-col gap-3">
-        <h2 id="st-shop" className="text-xl font-bold text-foreground">
-          Ahora en el taller
-        </h2>
-        <div className="grid grid-cols-3 gap-4">
-          <Tile label="En reparación" value={plural(shop.inRepair, 'aparato', 'aparatos')} />
-          <Tile
-            label="Listos, esperando al cliente"
-            value={plural(shop.waiting, 'aparato', 'aparatos')}
-            detail={
-              shop.waiting > 0
-                ? `${money0(shop.waitingValue)} por cobrar${shop.waitingWithoutPrice > 0 ? ` · ${shop.waitingWithoutPrice} sin precio` : ''}`
-                : undefined
-            }
-          />
-          <Tile
-            label="Más de 90 días sin entregar"
-            value={plural(shop.old, 'aparato', 'aparatos')}
-            detail={
-              shop.old > 0 ? (
-                <>
-                  {money0(shop.oldValue)} detenidos ·{' '}
-                  <Link to="/notes" className="text-foreground underline underline-offset-4">
-                    pestaña “+90 días”
-                  </Link>
-                </>
-              ) : undefined
-            }
-          />
-        </div>
-      </section>
-
-      {/* El periodo: todo lo de abajo cambia con él */}
-      <div className="sticky top-0 z-20 -mx-8 flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-border bg-background/95 px-8 py-3 backdrop-blur">
-        <span className="text-base font-semibold text-foreground">Periodo:</span>
-        <ChoiceChips
-          label="Periodo de las cuentas"
-          options={PRESETS}
-          value={period.kind === 'pickedMonth' ? null : period.kind}
-          onChange={(v) => setPeriod({ kind: v as Exclude<Period['kind'], 'pickedMonth'> })}
-        />
-        <span className="flex items-center gap-2 text-base text-muted-foreground">
-          {loading && <Loader2 className="size-4 animate-spin" aria-hidden />}
-          {range.label}
-        </span>
-      </div>
+      {periodBar}
 
       <div
         className={cn('flex flex-col gap-6 transition-opacity', loading && 'opacity-60')}
         aria-busy={loading}
       >
+        <section aria-labelledby="st-shop" className="flex flex-col gap-3">
+          <header>
+            <h2 id="st-shop" className="text-xl font-bold text-foreground">
+              En el taller
+            </h2>
+            <p className="text-base text-muted-foreground">
+              De los aparatos que entraron en el periodo, lo que sigue sin entregar
+            </p>
+          </header>
+          <div className="grid grid-cols-3 gap-4">
+            <Tile label="En reparación" value={plural(shop.inRepair, 'aparato', 'aparatos')} />
+            <Tile
+              label="Listos, esperando al cliente"
+              value={plural(shop.waiting, 'aparato', 'aparatos')}
+              detail={
+                shop.waiting > 0
+                  ? `${money0(shop.waitingValue)} por cobrar${shop.waitingWithoutPrice > 0 ? ` · ${shop.waitingWithoutPrice} sin precio` : ''}`
+                  : undefined
+              }
+            />
+            <Tile
+              label={pendingTitle(period)}
+              value={plural(shop.open, 'aparato', 'aparatos')}
+              detail={
+                shop.received > 0
+                  ? `de ${plural(shop.received, 'que entró', 'que entraron')}`
+                  : 'No entró nada en este periodo'
+              }
+            />
+          </div>
+          {shop.old > 0 && (
+            <p className="text-base text-muted-foreground">
+              De esos, {plural(shop.old, 'lleva', 'llevan')} más de 90 días sin entregar
+              {shop.oldValue > 0 && <> ({money0(shop.oldValue)})</>}: revísalos en la{' '}
+              <Link to="/notes" className="text-foreground underline underline-offset-4">
+                pestaña “+90 días”
+              </Link>
+              .
+            </p>
+          )}
+        </section>
+
         <div className="grid grid-cols-3 gap-4">
           <Tile
             hero
@@ -363,12 +373,39 @@ export default function StatsPage(): ReactElement {
               <b className="text-foreground">No incluye</b> renta, sueldos, luz ni otros gastos:
               “Entró menos lo que se compró” no es la ganancia final del negocio.
             </li>
+            <li>
+              <b className="text-foreground">En el taller</b> cuenta solo los aparatos que entraron
+              en el periodo (por la fecha de la nota). Con “Todo” salen también las notas viejas que
+              nunca se marcaron como entregadas.
+            </li>
             <li>Las notas y productos en la Papelera no cuentan.</li>
           </ul>
         </details>
       </div>
     </div>
   )
+}
+
+/** "Pendientes de este mes": el título del tercer cuadro dice el periodo elegido */
+function pendingTitle(p: Period): string {
+  switch (p.kind) {
+    case 'today':
+      return 'Pendientes de hoy'
+    case 'week':
+      return 'Pendientes de esta semana'
+    case 'month':
+      return 'Pendientes de este mes'
+    case 'lastMonth':
+      return 'Pendientes del mes pasado'
+    case 'year':
+      return 'Pendientes de este año'
+    case 'all':
+      return 'Todos los pendientes'
+    case 'pickedMonth':
+      return `Pendientes de ${monthName(p.month)
+        .replace(/ de \d{4}$/, '')
+        .toLowerCase()}`
+  }
 }
 
 function Tile({
@@ -438,12 +475,7 @@ function Muted({ children }: Readonly<{ children: ReactNode }>): ReactElement {
 }
 
 function Warning({ children }: Readonly<{ children: ReactNode }>): ReactElement {
-  return (
-    <p className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-base text-amber-900">
-      <CircleAlert className="mt-0.5 size-5 shrink-0" aria-hidden />
-      <span>{children}</span>
-    </p>
-  )
+  return <InfoBar tone="warning">{children}</InfoBar>
 }
 
 function Notice({

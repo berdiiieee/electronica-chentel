@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
-import { RotateCcw, Trash2 } from 'lucide-react'
+import {
+  ClipboardList,
+  Package,
+  PackagePlus,
+  RotateCcw,
+  Trash2,
+  Users,
+  type LucideIcon
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { api, isCancelledPin } from '@/lib/api'
 import { useLiveRefresh } from '@/lib/system'
@@ -7,7 +15,7 @@ import { useConfirm } from '@/hooks/use-confirm'
 import { formatDateTime, formatPhone } from '@/lib/format'
 import { toast } from '@/hooks/use-toast'
 import type { TrashContents } from '@/types'
-import { SettingsCard } from './SettingsCard'
+import { SettingsGroup, SettingsLoading, SettingsRow } from './rows'
 import { deviceLabel, joinEs } from '@/lib/notes'
 
 type TrashType = 'note' | 'client' | 'product' | 'part'
@@ -18,6 +26,13 @@ interface TrashRow {
   label: string
   deletedAt: string
   deletedBy: string | null
+}
+
+const ICONS: Record<TrashType, LucideIcon> = {
+  note: ClipboardList,
+  client: Users,
+  product: PackagePlus,
+  part: Package
 }
 
 function toRows(t: TrashContents): TrashRow[] {
@@ -59,6 +74,7 @@ function toRows(t: TrashContents): TrashRow[] {
 
 export function TrashCard(): ReactElement {
   const [rows, setRows] = useState<TrashRow[] | null>(null)
+  const [error, setError] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
 
   const [purge, setPurge] = useState<{ count: number; days: number }>({ count: 0, days: 30 })
@@ -70,15 +86,16 @@ export function TrashCard(): ReactElement {
       .then((t) => {
         setRows(toRows(t))
         setPurge({ count: t.purgeable, days: t.purgeAfterDays })
+        setError('')
       })
       .catch((err) =>
-        toast({
-          title: 'No se pudo cargar la Papelera',
-          description: err instanceof Error ? err.message : undefined,
-          variant: 'destructive'
-        })
+        setError(err instanceof Error ? err.message : 'No se pudo cargar la Papelera')
       )
   }, [])
+  const retry = (): void => {
+    setError('')
+    load()
+  }
 
   useEffect(load, [load])
   useLiveRefresh(['ServiceNote', 'Client', 'Product', 'Part'], load)
@@ -129,55 +146,52 @@ export function TrashCard(): ReactElement {
     }
   }
 
+  if (rows === null) return <SettingsLoading error={error} onRetry={retry} />
+  if (rows.length === 0)
+    return (
+      <SettingsGroup>
+        <SettingsRow
+          icon={Trash2}
+          title="La Papelera está vacía"
+          description="Lo que se borra viene aquí, y se puede recuperar cuando quieras."
+        />
+      </SettingsGroup>
+    )
+
   return (
-    <SettingsCard
-      title="Papelera"
-      description="Lo que se borra viene aquí. Puedes recuperarlo cuando quieras; el folio de una nota nunca se vuelve a usar."
-    >
+    <SettingsGroup description="Lo que se borra viene aquí. Puedes recuperarlo cuando quieras; el folio de una nota nunca se vuelve a usar.">
       {confirmDialog}
-      {rows === null && <p className="text-base text-muted-foreground">Cargando…</p>}
-      {rows?.length === 0 && (
-        <div className="flex items-center gap-3 rounded-xl border border-dashed border-border px-4 py-6 text-base text-muted-foreground">
-          <Trash2 className="size-5" aria-hidden /> La Papelera está vacía.
-        </div>
-      )}
-      {rows && rows.length > 0 && (
-        <ul className="max-h-[28rem] divide-y divide-border overflow-auto rounded-xl border border-border">
-          {rows.map((row) => (
-            <li key={`${row.type}-${row.id}`} className="flex items-center gap-4 px-4 py-3">
-              <span className="w-20 shrink-0 rounded-md bg-muted px-2 py-1 text-center text-sm font-semibold">
-                {row.kind}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-base font-semibold">{row.label}</p>
-                <p className="text-sm text-muted-foreground">
-                  Borrado el {formatDateTime(row.deletedAt)}
-                  {row.deletedBy ? ` en ${row.deletedBy}` : ''}
-                </p>
-              </div>
-              <Button variant="outline" disabled={busyId === row.id} onClick={() => restore(row)}>
-                <RotateCcw aria-hidden /> Recuperar
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {rows && rows.length > 0 && (
-        <div className="mt-4 flex items-center gap-4 rounded-xl bg-secondary px-4 py-3">
-          <p className="flex-1 text-base">
-            {purge.count > 0
-              ? `${purge.count === 1 ? '1 cosa lleva' : `${purge.count} cosas llevan`} más de ${purge.days} días aquí.`
-              : `Nada lleva más de ${purge.days} días aquí todavía.`}
-          </p>
-          <Button
-            variant="destructive"
-            disabled={purge.count === 0 || emptying}
-            onClick={() => void emptyTrash()}
-          >
-            <Trash2 aria-hidden /> Vaciar lo de más de {purge.days} días
+      <SettingsRow
+        icon={Trash2}
+        title={`${rows.length} ${rows.length === 1 ? 'cosa' : 'cosas'} en la Papelera`}
+        description={
+          purge.count > 0
+            ? `${purge.count === 1 ? '1 cosa lleva' : `${purge.count} cosas llevan`} más de ${purge.days} días aquí.`
+            : `Nada lleva más de ${purge.days} días aquí todavía.`
+        }
+      >
+        <Button
+          variant="destructive"
+          disabled={purge.count === 0 || emptying}
+          onClick={() => void emptyTrash()}
+        >
+          <Trash2 aria-hidden />
+          {emptying ? 'Borrando…' : `Vaciar lo de más de ${purge.days} días`}
+        </Button>
+      </SettingsRow>
+      <h2 className="mt-4 mb-1 text-base font-semibold">Se puede recuperar</h2>
+      {rows.map((row) => (
+        <SettingsRow
+          key={`${row.type}-${row.id}`}
+          icon={ICONS[row.type]}
+          title={row.label}
+          description={`${row.kind} · Borrado el ${formatDateTime(row.deletedAt)}${row.deletedBy ? ` en ${row.deletedBy}` : ''}`}
+        >
+          <Button variant="outline" disabled={busyId === row.id} onClick={() => void restore(row)}>
+            <RotateCcw aria-hidden /> {busyId === row.id ? 'Recuperando…' : 'Recuperar'}
           </Button>
-        </div>
-      )}
-    </SettingsCard>
+        </SettingsRow>
+      ))}
+    </SettingsGroup>
   )
 }

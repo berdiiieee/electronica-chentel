@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { Plus, Trash2 } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
+import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -9,12 +11,16 @@ import { NotesTable } from '@/components/notes/NotesTable'
 import { OtherPhones } from '@/components/clients/OtherPhones'
 import { TEXTAREA_CLASS } from '@/components/notes/styles'
 import { useConfirm } from '@/hooks/use-confirm'
+import { useLeaveGuard } from '@/hooks/use-leave-guard'
+import { MissingFields } from '@/components/common/MissingFields'
 import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
+import { useBreadcrumb } from '@/lib/breadcrumb'
 import { useLiveRefresh } from '@/lib/system'
 import { formatPhone, onlyDigits } from '@/lib/format'
 import type { Client } from '@/types'
 import { pageClass } from '@/components/layout/page-layout'
+import { PageLoading } from '@/components/layout/PageLoading'
 import { TableScroll } from '@/components/common/TableScroll'
 import { useNotePages } from '@/lib/use-note-pages'
 
@@ -45,12 +51,15 @@ export default function ClientDetail(): ReactElement {
   const navigate = useNavigate()
   const [confirmDialog, confirm] = useConfirm()
   const [client, setClient] = useState<(Client & { noteCount: number }) | null>(null)
+  useBreadcrumb(client && [{ label: 'Clientes', to: '/clients' }, { label: client.name }])
   const [form, setForm] = useState<Form | null>(null)
   const [error, setError] = useState('')
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
 
   const dirty = !!client && !!form && JSON.stringify(toForm(client)) !== JSON.stringify(form)
+  const removed = useRef(false)
+  const leaveDialog = useLeaveGuard(() => dirty && !removed.current)
 
   const notePages = useNotePages(id ? `clientId=${encodeURIComponent(id)}` : null)
   const { notes } = notePages
@@ -119,6 +128,7 @@ export default function ClientDetail(): ReactElement {
     try {
       await api(`/clients/${client.id}`, { method: 'DELETE' })
       toast({ title: `${client.name} se mandó a la Papelera` })
+      removed.current = true
       navigate('/clients')
     } catch (err) {
       toast({
@@ -129,41 +139,30 @@ export default function ClientDetail(): ReactElement {
     }
   }
 
-  const back = (
-    <Link
-      to="/clients"
-      className="flex w-fit items-center gap-2 text-lg font-semibold text-muted-foreground hover:text-foreground"
-    >
-      <ArrowLeft className="size-5" aria-hidden /> Clientes
-    </Link>
-  )
-
   if (!client || !form) {
+    if (!error) return <PageLoading text="Cargando cliente…" />
     return (
       <div className={pageClass('detail')}>
-        {back}
-        {error ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-lg text-red-800"
-          >
-            {error}
-          </p>
-        ) : (
-          <p className="text-lg text-muted-foreground">Cargando…</p>
-        )}
+        <LoadError
+          error={error}
+          onRetry={() => {
+            setError('')
+            load(false)
+          }}
+        />
       </div>
     )
   }
 
-  const phoneOk = onlyDigits(form.phone).length === 10
+  const missing: string[] = []
+  if (!form.name.trim()) missing.push('nombre')
+  if (onlyDigits(form.phone).length !== 10) missing.push('teléfono de 10 dígitos')
   const set = (patch: Partial<Form>): void => setForm({ ...form, ...patch })
 
   return (
     <div className={pageClass('detail')}>
       {confirmDialog}
-      {back}
-
+      {leaveDialog}
       <section className="flex items-center gap-6 rounded-2xl border border-border bg-card px-6 py-5">
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-3xl font-bold text-foreground">{client.name}</h1>
@@ -198,6 +197,8 @@ export default function ClientDetail(): ReactElement {
         </h2>
         {notePages.loading && notes.length === 0 ? (
           <p className="text-lg text-muted-foreground">Cargando notas…</p>
+        ) : notePages.error && notes.length === 0 ? (
+          <LoadError error={notePages.error} onRetry={notePages.retry} />
         ) : notes.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-lg text-muted-foreground">
             Todavía no tiene notas.
@@ -269,14 +270,7 @@ export default function ClientDetail(): ReactElement {
             onChange={(e) => set({ notes: e.target.value })}
           />
         </div>
-        {saveError && (
-          <p
-            role="alert"
-            className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
-          >
-            {saveError}
-          </p>
-        )}
+        {saveError && <InfoBar tone="error">{saveError}</InfoBar>}
         <div className="flex items-center gap-3">
           <Button
             variant="destructive"
@@ -307,16 +301,14 @@ export default function ClientDetail(): ReactElement {
             )}
             <Button
               size="lg"
-              disabled={!dirty || saving || !form.name.trim() || !phoneOk}
+              disabled={!dirty || saving || missing.length > 0}
               onClick={() => void save()}
             >
               {saving ? 'Guardando…' : 'Guardar cambios'}
             </Button>
           </div>
         </div>
-        {dirty && !phoneOk && (
-          <p className="text-base font-semibold text-warning">El teléfono debe tener 10 dígitos.</p>
-        )}
+        {dirty && <MissingFields missing={missing} />}
       </section>
     </div>
   )

@@ -6,6 +6,7 @@ import deviceTypesRouter from './routes/device-types'
 import noteSuggestionsRouter from './routes/note-suggestions'
 import productsRouter from './routes/products'
 import partsRouter from './routes/parts'
+import labelsRouter from './routes/labels'
 import whatsappRouter from './routes/whatsapp'
 import techniciansRouter from './routes/technicians'
 import trashRouter from './routes/trash'
@@ -62,6 +63,7 @@ export function createApp(opts: { auth: RequestHandler; scope: 'local' | 'lan' }
   app.use('/api/note-suggestions', noteSuggestionsRouter)
   app.use('/api/products', productsRouter)
   app.use('/api/parts', partsRouter)
+  app.use('/api/labels', labelsRouter)
   app.use('/api/whatsapp', whatsappRouter)
   app.use('/api/technicians', techniciansRouter)
   app.use('/api/trash', trashRouter)

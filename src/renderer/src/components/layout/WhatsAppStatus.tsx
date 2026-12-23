@@ -1,12 +1,15 @@
-import { useEffect, useState, type ReactElement } from 'react'
-import { MessageCircle, RefreshCw } from 'lucide-react'
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
+import { CircleCheck, Loader2, MessageCircle, RefreshCw, TriangleAlert } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
 import { api, isCancelledPin } from '@/lib/api'
+import { formatPhone, onlyDigits } from '@/lib/format'
 import { useServerEvent, useSystem } from '@/lib/system'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter
@@ -15,12 +18,43 @@ import {
 interface WhatsAppStatusResponse {
   status: 'connecting' | 'connected' | 'disconnected'
   qr: string | null
+  /** Con qué número está conectado (con lada de país) */
+  number?: string | null
+}
+
+/** Lo que se ve: "conectando" (sola, con la sesión guardada) no es lo mismo que pedir el QR */
+type View = 'checking' | 'connected' | 'scan' | 'connecting' | 'off'
+
+function viewOf(s: WhatsAppStatusResponse | null): View {
+  if (!s) return 'checking'
+  if (s.status === 'connected') return 'connected'
+  if (s.status === 'connecting') return s.qr ? 'scan' : 'connecting'
+  return 'off'
+}
+
+const CHIP: Record<View, { label: string; className: string }> = {
+  checking: {
+    label: 'Revisando WhatsApp…',
+    className: 'border-transparent text-muted-foreground'
+  },
+  connecting: {
+    label: 'Conectando WhatsApp…',
+    className: 'border-transparent text-muted-foreground'
+  },
+  connected: {
+    label: 'WhatsApp conectado',
+    className: 'border-emerald-200 bg-emerald-50 text-emerald-700'
+  },
+  scan: { label: 'Escanea el QR', className: 'border-amber-200 bg-amber-50 text-amber-700' },
+  off: { label: 'WhatsApp no conectado', className: 'border-red-300 bg-red-50 text-red-800' }
 }
 
 export function WhatsAppStatus(): ReactElement {
   const [status, setStatus] = useState<WhatsAppStatusResponse | null>(null)
   const [open, setOpen] = useState(false)
-  const [restarting, setRestarting] = useState(false)
+  const [busy, setBusy] = useState(false)
+  /** Lo que se dice si "Conectar ahora" no funcionó */
+  const [problem, setProblem] = useState<string | null>(null)
 
   const { connection } = useSystem()
   const ready = connection?.status === 'ready'
@@ -34,7 +68,7 @@ export function WhatsAppStatus(): ReactElement {
     let cancelled = false
     const poll = async (): Promise<void> => {
       try {
-        const data = await api<WhatsAppStatusResponse>('/whatsapp/status')
+        const data = await api<WhatsAppStatusResponse>('/whatsapp/status', { quiet: true })
         if (!cancelled) setStatus(data)
       } catch {
         if (!cancelled) setStatus({ status: 'disconnected', qr: null })
@@ -52,33 +86,35 @@ export function WhatsAppStatus(): ReactElement {
     if (event.type !== 'whatsapp') return
     setStatus({
       status: event.status as WhatsAppStatusResponse['status'],
-      qr: (event.qr as string | null) ?? null
+      qr: (event.qr as string | null) ?? null,
+      number: (event.number as string | null) ?? null
     })
   })
 
-  const color =
-    status?.status === 'connected'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-      : status?.status === 'connecting'
-        ? 'border-amber-200 bg-amber-50 text-amber-700'
-        : 'border-red-300 bg-red-50 text-red-800'
+  const view = viewOf(status)
+  const { label, className } = CHIP[view]
+  const spinning = view === 'checking' || view === 'connecting'
 
-  const label =
-    status?.status === 'connected'
-      ? 'WhatsApp conectado'
-      : status?.status === 'connecting'
-        ? 'Escanea el QR'
-        : 'WhatsApp no conectado'
-
-  async function handleRestart(): Promise<void> {
-    setRestarting(true)
+  async function connect(): Promise<void> {
+    setBusy(true)
+    setProblem(null)
     try {
       await api('/whatsapp/start', { method: 'POST' })
-      setOpen(true)
+      const now = await api<WhatsAppStatusResponse>('/whatsapp/status', { quiet: true })
+      setStatus(now)
+      if (now.status === 'disconnected')
+        setProblem('No se pudo conectar. Revisa que la PC principal tenga internet.')
     } catch (err) {
-      if (!isCancelledPin(err)) setOpen(true)
+      if (!isCancelledPin(err))
+        setProblem(err instanceof Error ? err.message : 'No se pudo conectar. Intenta otra vez.')
+    } finally {
+      setBusy(false)
     }
-    setRestarting(false)
+  }
+
+  function changeOpen(next: boolean): void {
+    setOpen(next)
+    if (!next) setProblem(null)
   }
 
   return (
@@ -86,72 +122,125 @@ export function WhatsAppStatus(): ReactElement {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-base font-semibold transition-colors hover:bg-accent"
+        title={`${label} · Ver WhatsApp del negocio`}
+        aria-label={label}
+        className={cn(
+          'inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-sm font-semibold transition-colors',
+          spinning ? 'hover:bg-accent' : 'hover:brightness-95',
+          className
+        )}
       >
-        <MessageCircle className="size-5" aria-hidden />
-        <span className={`inline-flex items-center rounded-full border px-3 py-1 ${color}`}>
-          {label}
-        </span>
+        {spinning ? (
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+        ) : (
+          <MessageCircle className="size-4" aria-hidden />
+        )}
+        {/* Sin espacio, solo el ícono con su color (el texto queda al pasar el mouse) */}
+        <span className="hidden @min-[52rem]/header:inline">{label}</span>
       </button>
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+      <Dialog open={open} onOpenChange={changeOpen}>
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>WhatsApp del negocio</DialogTitle>
+            <DialogTitle className="text-2xl">WhatsApp del negocio</DialogTitle>
+            <DialogDescription className="text-base">
+              De aquí salen los avisos a los clientes.
+            </DialogDescription>
           </DialogHeader>
 
-          {status?.status === 'connected' ? (
-            <div className="flex flex-col items-center gap-3 py-4">
-              <Badge
-                variant="outline"
-                className="border-emerald-200 bg-emerald-50 text-emerald-700"
-              >
-                Conectado
-              </Badge>
-              <p className="text-center text-sm text-muted-foreground">
-                El número del negocio está conectado y enviará los mensajes a los clientes.
-              </p>
-            </div>
-          ) : status?.status === 'connecting' && status.qr ? (
-            <div className="flex flex-col items-center gap-3 py-4">
-              <img
-                src={status.qr}
-                alt="Código QR de WhatsApp"
-                className="h-56 w-56 rounded-lg border border-border bg-white p-2"
+          <div className="flex flex-col items-center gap-4 py-3 text-center" aria-live="polite">
+            {view === 'connected' ? (
+              <StatusFace
+                icon={<CircleCheck />}
+                className="bg-[#dff6dd] text-[#0f7b0f]"
+                title="Conectado"
+                text={
+                  status?.number
+                    ? `Los mensajes salen del ${formatPhone(onlyDigits(status.number).slice(-10))}.`
+                    : 'Los mensajes a los clientes salen solos.'
+                }
               />
-              <p className="text-center text-sm text-muted-foreground">
-                Escanea el código QR con el WhatsApp del negocio (WhatsApp → Dispositivos vinculados
-                → Vincular dispositivo). Solo se hace una vez.
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-3 py-4">
-              <MessageCircle className="h-10 w-10 text-muted-foreground" />
-              <p className="text-center text-sm text-muted-foreground">
-                WhatsApp no está conectado. Haz clic en &quot;Conectar&quot; para mostrar el código
-                QR.
-              </p>
-            </div>
-          )}
+            ) : view === 'scan' ? (
+              <>
+                <img
+                  src={status?.qr ?? ''}
+                  alt="Código QR de WhatsApp"
+                  className="size-64 rounded-lg border border-border bg-white p-2"
+                />
+                <ol className="list-decimal space-y-1 pl-5 text-left text-base">
+                  <li>Abre WhatsApp en el celular del negocio.</li>
+                  <li>
+                    Entra a <strong>Dispositivos vinculados → Vincular un dispositivo</strong>.
+                  </li>
+                  <li>Apunta la cámara a este código. Solo se hace una vez.</li>
+                </ol>
+              </>
+            ) : view === 'off' && !busy ? (
+              <StatusFace
+                icon={<TriangleAlert />}
+                className="bg-[#fde7e9] text-[#c42b1c]"
+                title="No está conectado"
+                text="Los mensajes se quedan guardados y salen cuando se conecte. El programa lo sigue intentando solo."
+              />
+            ) : (
+              <StatusFace
+                icon={<Loader2 className="animate-spin" />}
+                className="bg-black/[0.05] text-foreground"
+                title="Conectando con WhatsApp…"
+                text="Puede tardar un minuto. Si pide el código QR, sale aquí mismo."
+              />
+            )}
+          </div>
+          {problem && view === 'off' && <InfoBar tone="error">{problem}</InfoBar>}
 
-          <DialogFooter className="flex items-center justify-between gap-2 sm:justify-between">
-            {status?.status === 'connected' ? null : (
-              <Button
-                variant="outline"
-                className="text-sm"
-                onClick={handleRestart}
-                disabled={restarting}
-              >
-                <RefreshCw className="mr-1 h-3.5 w-3.5" />
-                {restarting ? 'Conectando...' : 'Conectar'}
+          <DialogFooter>
+            {view === 'off' && (
+              <Button onClick={() => void connect()} disabled={busy}>
+                {busy ? (
+                  <Loader2 className="animate-spin" aria-hidden />
+                ) : (
+                  <RefreshCw aria-hidden />
+                )}
+                {busy ? 'Conectando…' : 'Conectar ahora'}
               </Button>
             )}
-            <Button variant="ghost" className="text-sm" onClick={() => setOpen(false)}>
+            <Button variant="outline" onClick={() => changeOpen(false)}>
               Cerrar
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </>
+  )
+}
+
+/** El estado en grande: círculo de color, qué pasa y qué significa */
+function StatusFace({
+  icon,
+  className,
+  title,
+  text
+}: Readonly<{
+  icon: ReactNode
+  className: string
+  title: string
+  text: string
+}>): ReactElement {
+  return (
+    <>
+      <span
+        className={cn(
+          'flex size-16 items-center justify-center rounded-full [&_svg]:size-8',
+          className
+        )}
+        aria-hidden
+      >
+        {icon}
+      </span>
+      <div>
+        <p className="font-display text-xl font-semibold">{title}</p>
+        <p className="mt-1 text-base text-muted-foreground">{text}</p>
+      </div>
     </>
   )
 }

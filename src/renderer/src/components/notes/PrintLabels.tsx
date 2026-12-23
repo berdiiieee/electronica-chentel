@@ -3,6 +3,7 @@ import { FileDown, Printer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Stepper } from '@/components/common/Stepper'
 import { toast } from '@/hooks/use-toast'
+import { withActivity } from '@/lib/activity'
 import { cn } from '@/lib/utils'
 
 interface PrintLabelsProps {
@@ -51,7 +52,9 @@ export function PrintLabels({
   async function print(): Promise<void> {
     setBusy(true)
     try {
-      const res = await window.chentel.printDeviceLabels(noteId, itemIds, copies)
+      const res = await withActivity('Imprimiendo…', () =>
+        window.chentel.printDeviceLabels(noteId, itemIds, copies)
+      )
       if (res.ok) {
         toast({
           title:
@@ -75,7 +78,9 @@ export function PrintLabels({
   async function savePdf(): Promise<void> {
     setBusy(true)
     try {
-      const res = await window.chentel.saveDeviceLabelsPdf(noteId, itemIds, copies)
+      const res = await withActivity('Guardando el PDF…', () =>
+        window.chentel.saveDeviceLabelsPdf(noteId, itemIds, copies)
+      )
       if (res.ok) toast({ title: 'PDF guardado', description: res.path })
       else if (res.error)
         toast({ title: 'No se guardó el PDF', description: res.error, variant: 'destructive' })

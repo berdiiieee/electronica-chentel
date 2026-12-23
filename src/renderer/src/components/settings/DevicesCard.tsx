@@ -5,6 +5,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
@@ -14,7 +15,8 @@ import { useLiveRefresh, useSystem } from '@/lib/system'
 import { useConfirm } from '@/hooks/use-confirm'
 import { toast } from '@/hooks/use-toast'
 import { useAdmin, formatClock } from '@/components/admin/admin-context'
-import { SettingsCard } from './SettingsCard'
+import { InfoBar } from '@/components/common/InfoBar'
+import { SettingsGroup, SettingsLoading, SettingsRow } from './rows'
 import { PublicNetworkWarning } from './PublicNetworkWarning'
 
 interface LinkedDevice {
@@ -35,6 +37,7 @@ export function DevicesCard(): ReactElement | null {
 function PrincipalDevicesCard(): ReactElement {
   const { info } = useSystem()
   const [devices, setDevices] = useState<LinkedDevice[] | null>(null)
+  const [loadError, setLoadError] = useState('')
   const [pairing, setPairing] = useState<{ code: string; expiresAt: number } | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [confirmDialog, confirm] = useConfirm()
@@ -42,8 +45,13 @@ function PrincipalDevicesCard(): ReactElement {
 
   const load = useCallback(() => {
     api<{ devices: LinkedDevice[] }>('/devices')
-      .then((r) => setDevices(r.devices))
-      .catch(() => setDevices([]))
+      .then((r) => {
+        setDevices(r.devices)
+        setLoadError('')
+      })
+      .catch((err) =>
+        setLoadError(err instanceof Error ? err.message : 'No se pudo cargar la lista de PCs')
+      )
   }, [])
   useEffect(load, [load])
   useLiveRefresh(['Device'], load)
@@ -116,65 +124,59 @@ function PrincipalDevicesCard(): ReactElement {
   const lanError = info?.lan && !info.lan.ready ? info.lan.error : null
 
   return (
-    <SettingsCard
-      title="PCs enlazadas"
-      description="Otras computadoras del local que usan la misma información que esta."
-    >
+    <SettingsGroup description="Otras computadoras del local que usan la misma información que esta.">
       {confirmDialog}
-      <div className="mb-4 flex items-start gap-3 rounded-xl bg-secondary px-4 py-3">
-        <Server className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
-        <p className="text-base">
-          Esta es la <strong>PC principal</strong> ({info?.deviceName ?? '—'}).
-          {info?.addresses.length ? (
-            <>
-              {' '}
-              Su dirección en la red:{' '}
-              <strong className="font-mono">{info.addresses.join(' · ')}</strong>
-            </>
-          ) : (
-            ' No está conectada a ninguna red.'
-          )}
-        </p>
-      </div>
       <PublicNetworkWarning />
       {lanError && (
-        <p
-          role="alert"
-          className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-base font-semibold text-destructive"
+        <InfoBar tone="error" title="La conexión de red no está lista:">
+          {lanError}
+        </InfoBar>
+      )}
+      <SettingsRow
+        icon={Server}
+        title={`${info?.deviceName ?? 'Esta PC'} · PC principal`}
+        description={
+          info?.addresses.length ? (
+            <>
+              Es esta. Su dirección en la red:{' '}
+              <span className="font-mono">{info.addresses.join(' · ')}</span>
+            </>
+          ) : (
+            'Es esta. No está conectada a ninguna red.'
+          )
+        }
+      />
+      {devices === null && (
+        <SettingsLoading
+          error={loadError}
+          onRetry={() => {
+            setLoadError('')
+            load()
+          }}
+        />
+      )}
+      {devices?.map((d) => (
+        <SettingsRow
+          key={d.id}
+          icon={Monitor}
+          title={d.name}
+          description={`Último uso: ${d.lastSeenAt ? formatDateTime(d.lastSeenAt) : 'todavía no se conecta'}`}
         >
-          La conexión de red no está lista: {lanError}
-        </p>
-      )}
-
-      {devices === null ? (
-        <p className="text-base text-muted-foreground">Cargando…</p>
-      ) : devices.length === 0 ? (
-        <p className="mb-4 rounded-xl border border-dashed border-border px-4 py-5 text-base text-muted-foreground">
-          Todavía no hay otra PC enlazada.
-        </p>
-      ) : (
-        <ul className="mb-4 divide-y divide-border rounded-xl border border-border">
-          {devices.map((d) => (
-            <li key={d.id} className="flex items-center gap-4 px-4 py-3">
-              <Monitor className="size-6 shrink-0 text-muted-foreground" aria-hidden />
-              <div className="min-w-0 flex-1">
-                <p className="text-lg font-semibold">{d.name}</p>
-                <p className="text-sm text-muted-foreground">
-                  Último uso:{' '}
-                  {d.lastSeenAt ? formatDateTime(d.lastSeenAt) : 'todavía no se conecta'}
-                </p>
-              </div>
-              <Button variant="destructive" onClick={() => void unlink(d)}>
-                <Link2Off aria-hidden /> Desenlazar
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <Button onClick={() => void startPairing()} disabled={!!lanError}>
-        <Link2 aria-hidden /> Enlazar otra PC
-      </Button>
+          <Button variant="destructive" onClick={() => void unlink(d)}>
+            <Link2Off aria-hidden /> Desenlazar
+          </Button>
+        </SettingsRow>
+      ))}
+      <SettingsRow
+        id="opt-enlazar"
+        icon={Link2}
+        title={devices?.length === 0 ? 'Todavía no hay otra PC enlazada' : 'Agregar otra PC'}
+        description="Se enlaza con un código de 6 números que se escribe en la otra PC"
+      >
+        <Button onClick={() => void startPairing()} disabled={!!lanError}>
+          <Link2 aria-hidden /> Enlazar otra PC
+        </Button>
+      </SettingsRow>
 
       <Dialog open={!!pairing} onOpenChange={(o) => !o && closePairing()}>
         <DialogContent className="sm:max-w-lg">
@@ -205,12 +207,14 @@ function PrincipalDevicesCard(): ReactElement {
               <Button onClick={() => void startPairing()}>Pedir otro código</Button>
             </div>
           )}
-          <Button variant="outline" onClick={closePairing}>
-            Cerrar
-          </Button>
+          <DialogFooter>
+            <Button variant="outline" onClick={closePairing}>
+              Cerrar
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
-    </SettingsCard>
+    </SettingsGroup>
   )
 }
 
@@ -242,28 +246,28 @@ function SecondaryDevicesCard(): ReactElement {
   }
 
   return (
-    <SettingsCard
-      title="PCs enlazadas"
-      description="Esta computadora usa la información de la PC principal."
-    >
+    <SettingsGroup description="Esta computadora usa la información de la PC principal.">
       {confirmDialog}
-      <div className="mb-4 flex items-start gap-3 rounded-xl bg-secondary px-4 py-3">
-        <Monitor className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
-        <p className="text-base">
-          Esta PC (<strong>{info?.deviceName ?? '—'}</strong>) está conectada a la PC principal{' '}
-          <strong>{info?.principal?.name ?? '—'}</strong>
-          {info?.principal?.host ? (
+      <SettingsRow
+        icon={Server}
+        title={`${info?.principal?.name ?? '—'} · PC principal`}
+        description={
+          info?.principal?.host ? (
             <>
-              {' '}
-              en <span className="font-mono">{info.principal.host}</span>
+              En <span className="font-mono">{info.principal.host}</span>
             </>
-          ) : null}
-          .
-        </p>
-      </div>
-      <Button variant="destructive" disabled={busy} onClick={() => void unlinkSelf()}>
-        <Link2Off aria-hidden /> Desenlazar esta PC
-      </Button>
-    </SettingsCard>
+          ) : undefined
+        }
+      />
+      <SettingsRow
+        icon={Monitor}
+        title={`${info?.deviceName ?? '—'} · esta PC`}
+        description="Está enlazada a la principal"
+      >
+        <Button variant="destructive" disabled={busy} onClick={() => void unlinkSelf()}>
+          <Link2Off aria-hidden /> {busy ? 'Desenlazando…' : 'Desenlazar esta PC'}
+        </Button>
+      </SettingsRow>
+    </SettingsGroup>
   )
 }

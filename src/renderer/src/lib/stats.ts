@@ -38,7 +38,10 @@ export interface Stats {
     byTechnician: StatsGroup[]
     byDeviceType: StatsGroup[]
   }
+  /** De lo que entró en el periodo, lo que sigue en el taller */
   shop: {
+    received: number
+    open: number
     inRepair: number
     waiting: number
     waitingValue: number

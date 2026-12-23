@@ -16,6 +16,10 @@ import {
   sampleLabel,
   type DeviceLabel
 } from './device-label'
+import { customLabelsHtml } from './custom-label'
+import { labelTitle } from './label-text'
+import { labelHtmlPngs, printLabelHtml, saveLabelHtmlPdf } from './label-output'
+import { labelSchema, type LabelData } from '../../server/src/lib/label-data'
 import {
   generateRecoveryCode,
   normalizeRecoveryCode,
@@ -113,7 +117,7 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
       )
     } catch (err) {
       log.error('[etiqueta] PDF:', err)
-      return { ok: false }
+      return { ok: false, error: errorMessage(err, 'No se pudo guardar el PDF.') }
     }
   })
 
@@ -260,6 +264,60 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
       }
     }
   )
+  /* --------------------- sección "Etiquetas" (a mano) --------------------- */
+
+  /** Revisa lo que escribió la pantalla; si falta algo, el mensaje dice qué */
+  function customLabel(value: unknown): LabelData {
+    const parsed = labelSchema.safeParse(value)
+    if (!parsed.success)
+      throw new Error(parsed.error.issues[0]?.message ?? 'No se puede imprimir esta etiqueta')
+    return parsed.data
+  }
+  const customHtml = async (label: LabelData, copies: number): Promise<string> =>
+    customLabelsHtml(
+      label,
+      copies,
+      // Solo la del ID lleva el nombre del negocio
+      label.kind === 'id' ? await businessName() : '',
+      controller.labelSettings()
+    )
+
+  ipcMain.handle('chentel:custom-label-preview', async (_e, value: unknown) => {
+    try {
+      const [img] = await labelHtmlPngs([await customHtml(customLabel(value), 1)])
+      return img ?? null
+    } catch (err) {
+      log.warn('[etiqueta] vista previa a mano:', errorMessage(err, 'sin detalle'))
+      return null
+    }
+  })
+  ipcMain.handle('chentel:print-custom-label', async (_e, value: unknown, copies?: number) => {
+    try {
+      const html = await customHtml(customLabel(value), Number(copies) || 1)
+      // En las pruebas e2e no hay impresora: lo que se imprimiría se guarda en un PDF
+      const fake = e2eDialogAnswer('PRINT')
+      if (fake) return { ok: (await saveLabelHtmlPdf(html, '', fake)).ok }
+      return await printLabelHtml(html, controller.labelPrinter(), controller.labelPrintMode())
+    } catch (err) {
+      log.error('[etiqueta] a mano:', err)
+      return { ok: false, error: errorMessage(err, 'No se pudo imprimir la etiqueta.') }
+    }
+  })
+  ipcMain.handle('chentel:save-custom-label-pdf', async (_e, value: unknown, copies?: number) => {
+    try {
+      const label = customLabel(value)
+      return await saveLabelHtmlPdf(
+        await customHtml(label, Number(copies) || 1),
+        // Sin los símbolos que Windows no acepta en nombres de archivo
+        labelTitle(label).replace(/[\\/:*?"<>|]/g, '-'),
+        e2eDialogAnswer('SAVE')
+      )
+    } catch (err) {
+      log.error('[etiqueta] PDF a mano:', err)
+      return { ok: false, error: errorMessage(err, 'No se pudo guardar el PDF.') }
+    }
+  })
+
   ipcMain.handle('chentel:get-label-print-mode', () => controller.labelPrintMode())
   ipcMain.handle('chentel:set-label-print-mode', (_e, mode: unknown) => {
     if (!isLabelPrintMode(mode)) return { ok: false }
@@ -382,9 +440,10 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
 
 /**
  * Solo en las pruebas automáticas (nunca en la app instalada): la ventana de
- * "Elegir archivo/carpeta" del sistema no se puede manejar desde la prueba.
+ * "Elegir archivo/carpeta" del sistema no se puede manejar desde la prueba, y no hay
+ * impresora (PRINT: archivo PDF donde queda lo que se imprimiría).
  */
-function e2eDialogAnswer(kind: 'FILE' | 'FOLDER' | 'SAVE'): string | null {
+function e2eDialogAnswer(kind: 'FILE' | 'FOLDER' | 'SAVE' | 'PRINT'): string | null {
   if (process.env.CHENTEL_E2E !== '1' || app.isPackaged) return null
   return process.env[`CHENTEL_E2E_PICK_${kind}`] || null
 }

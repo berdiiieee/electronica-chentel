@@ -72,6 +72,8 @@ class WhatsAppService extends EventEmitter {
       })
       this.sock = sock
       this.status = 'connecting'
+      // La pantalla dice "Conectando WhatsApp…" en cuanto empieza, no hasta que llega el QR
+      this.emit('status', 'connecting')
 
       sock.ev.on('creds.update', saveCreds)
       sock.ev.on('connection.update', (update) => {

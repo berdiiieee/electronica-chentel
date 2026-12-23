@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { TableScroll } from '@/components/common/TableScroll'
 import { ROW, TABLE, TD, TH, THEAD } from '@/components/common/table-styles'
 import { ChoiceChips } from '@/components/common/ChoiceChips'
-import { SettingsCard } from './SettingsCard'
+import { SettingsGroup, SettingsLoading } from './rows'
 
 interface AuditEntry {
   id: string
@@ -57,21 +57,27 @@ function matches(entry: AuditEntry, filter: Filter): boolean {
 /** Últimas 200 acciones importantes: qué pasó, en qué PC y cuándo. */
 export function HistoryCard(): ReactElement {
   const [entries, setEntries] = useState<AuditEntry[] | null>(null)
+  const [error, setError] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
 
-  const load = useCallback(() => {
+  const load = useCallback((asked = false) => {
     // Solo se ve con el permiso del encargado: si se acabó, no abrir el teclado solo
-    api<AuditEntry[]>('/settings/audit?limit=200', { noPinPrompt: true })
-      .then(setEntries)
-      .catch(() => setEntries([]))
+    api<AuditEntry[]>('/settings/audit?limit=200', { noPinPrompt: !asked })
+      .then((list) => {
+        setEntries(list)
+        setError('')
+      })
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : 'No se pudo cargar el historial')
+      )
   }, [])
-  useEffect(load, [load])
-  useLiveRefresh(['AuditLog'], load)
+  useEffect(() => load(), [load])
+  useLiveRefresh(['AuditLog'], () => load())
 
   const shown = entries?.filter((e) => matches(e, filter)) ?? []
 
   return (
-    <SettingsCard title="Historial" description="Las últimas acciones importantes, de las dos PCs.">
+    <SettingsGroup description="Las últimas acciones importantes, de las dos PCs.">
       <ChoiceChips
         label="Qué mostrar"
         className="mb-4"
@@ -80,13 +86,19 @@ export function HistoryCard(): ReactElement {
         onChange={(v) => setFilter(v as typeof filter)}
       />
       {entries === null ? (
-        <p className="text-base text-muted-foreground">Cargando…</p>
+        <SettingsLoading
+          error={error}
+          onRetry={() => {
+            setError('')
+            load(true)
+          }}
+        />
       ) : shown.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border px-4 py-5 text-base text-muted-foreground">
+        <p className="rounded-lg border border-border bg-card px-4 py-5 text-base text-muted-foreground">
           No hay acciones registradas.
         </p>
       ) : (
-        <TableScroll className="max-h-[28rem]" rows={shown.length}>
+        <TableScroll className="max-h-[60vh]" rows={shown.length}>
           <table className={TABLE} aria-label="Historial">
             <colgroup>
               <col className="w-[11rem]" />
@@ -119,6 +131,6 @@ export function HistoryCard(): ReactElement {
           </table>
         </TableScroll>
       )}
-    </SettingsCard>
+    </SettingsGroup>
   )
 }

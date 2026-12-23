@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react'
-import { Archive, MessageCircle, TriangleAlert } from 'lucide-react'
+import { Archive, MessageCircle } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -356,19 +357,17 @@ export function DeliverDialog({
             })}
           </ul>
           {stillInShop.length > 0 && (
-            <p className="flex items-center gap-2 rounded-lg bg-secondary px-4 py-2 text-base">
-              <TriangleAlert className="size-5 shrink-0 text-warning" aria-hidden />
+            <InfoBar>
               {stillInShop.map((c) => codeOf(note, c)).join(', ')} no se ha marcado como listo; se
               entregará como reparado.
-            </p>
+            </InfoBar>
           )}
           {noPrice.length > 0 && !confirming && (
-            <p className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-base text-amber-900">
-              <TriangleAlert className="size-5 shrink-0" aria-hidden />
+            <InfoBar tone="warning">
               {noPrice.length === 1
                 ? `Falta el precio de ${noPriceCodes}: ponle lo que se cobró.`
                 : `Falta el precio de ${noPriceCodes}: ponles lo que se cobró.`}
-            </p>
+            </InfoBar>
           )}
           {repaired.length > 0 && (
             <div className="flex items-center gap-3">
@@ -385,7 +384,7 @@ export function DeliverDialog({
             </div>
           )}
           {chosen.length > 0 && (
-            <div className="rounded-lg bg-secondary px-4 py-3">
+            <div className="rounded-lg border border-border bg-secondary px-4 py-3">
               {deposit > 0 && (
                 <p className="text-base text-muted-foreground">
                   Total {formatMoney(total)} − anticipo {formatMoney(deposit)}
@@ -416,18 +415,11 @@ export function DeliverDialog({
           />
         </div>
         {confirming ? (
-          <div
-            role="alert"
-            className="flex flex-col gap-3 rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-3"
-          >
-            <p className="flex items-start gap-2 text-base text-amber-900">
-              <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden />
-              <span>
-                <strong>¿Entregar sin precio?</strong> {noPriceCodes}{' '}
-                {noPrice.length === 1 ? 'no tiene' : 'no tienen'} precio y no contará en lo cobrado
-                ni en Estadísticas.
-              </span>
-            </p>
+          <DialogFooter className="gap-3 sm:flex-col">
+            <InfoBar tone="warning" title="¿Entregar sin precio?">
+              {noPriceCodes} {noPrice.length === 1 ? 'no tiene' : 'no tienen'} precio y no contará
+              en lo cobrado ni en Estadísticas.
+            </InfoBar>
             <div className="flex justify-end gap-3">
               <Button
                 size="lg"
@@ -444,14 +436,16 @@ export function DeliverDialog({
                 {busy ? 'Entregando…' : 'Entregar sin precio'}
               </Button>
             </div>
-          </div>
+          </DialogFooter>
         ) : (
           <DialogFooter className="items-center gap-3 sm:justify-between">
             <MissingFields
               missing={
                 invalid.length > 0
                   ? [`un precio válido en ${joinEs(invalid.map((c) => codeOf(note, c)))}`]
-                  : []
+                  : chosen.length === 0
+                    ? ['marcar qué se lleva']
+                    : []
               }
             />
             <div className="flex gap-3 sm:ml-auto">
@@ -696,6 +690,7 @@ export function WarrantyDialog({
             <Label htmlFor="warranty-notes">Notas</Label>
             <Input id="warranty-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
+          <MissingFields missing={defect.trim() ? [] : ['qué falla tiene ahora']} />
         </div>
         <DialogFooter className="gap-3">
           <Button variant="outline" size="lg" onClick={onCancel} disabled={busy}>

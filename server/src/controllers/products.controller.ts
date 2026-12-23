@@ -59,8 +59,27 @@ export async function getProductHandler(req: Request, res: Response): Promise<vo
   res.json(product)
 }
 
+/** Datos para la etiqueta de laptop / PC: ninguno es obligatorio */
+const specFields = {
+  shortName: optionalText(60).optional(),
+  cpu: optionalText(40).optional(),
+  ram: optionalText(30).optional(),
+  storage: optionalText(30).optional(),
+  os: optionalText(30).optional()
+}
+
+type Specs = { [K in keyof typeof specFields]?: string | null }
+const specsOf = (d: Specs): Specs => ({
+  shortName: d.shortName,
+  cpu: d.cpu,
+  ram: d.ram,
+  storage: d.storage,
+  os: d.os
+})
+
 const createSchema = z.object({
   description: requiredText('Escribe qué es el producto', 300),
+  ...specFields,
   detailsOnPurchase: optionalText(1000),
   workDone: optionalText(2000),
   quantity: units('La cantidad debe ser un número entero de 1 a 1000'),
@@ -88,6 +107,7 @@ export async function createProductHandler(req: Request, res: Response): Promise
     description: data.description,
     detailsOnPurchase: data.detailsOnPurchase,
     workDone: data.workDone,
+    ...specsOf(data),
     purchasePrice,
     expectedPrice: data.expectedPrice,
     minPrice: data.minPrice,
@@ -105,6 +125,7 @@ const LOCKED_FIELDS = ['quantity', 'originalQuantity', 'partsQuantity', 'salePri
 
 const updateSchema = z.object({
   description: requiredText('Escribe qué es el producto', 300).optional(),
+  ...specFields,
   detailsOnPurchase: optionalText(1000).optional(),
   workDone: optionalText(2000).optional(),
   notes: optionalText(2000).optional(),
@@ -141,6 +162,7 @@ export async function updateProductHandler(req: Request, res: Response): Promise
     description: data.description,
     detailsOnPurchase: data.detailsOnPurchase,
     workDone: data.workDone,
+    ...specsOf(data),
     notes: data.notes,
     purchasePrice: data.purchasePrice,
     expectedPrice: data.expectedPrice,

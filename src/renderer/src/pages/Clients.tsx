@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Loader2, Search, UserPlus, X } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
+import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -114,23 +116,18 @@ export default function Clients(): ReactElement {
         </Button>
       </div>
 
-      {error && (
-        <p
-          role="alert"
-          className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
-        >
-          {error}
-        </p>
-      )}
+      {error && !loading && <LoadError error={error} onRetry={() => load(false)} />}
 
       {loading && clients.length === 0 ? (
         <p className="flex items-center gap-2 py-10 text-lg text-muted-foreground">
           <Loader2 className="size-5 animate-spin" aria-hidden /> Cargando clientes…
         </p>
       ) : clients.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-6 py-14 text-center text-lg text-muted-foreground">
-          {query ? `No hay clientes que coincidan con “${query}”.` : 'Todavía no hay clientes.'}
-        </p>
+        !error && (
+          <p className="rounded-2xl border border-dashed border-border px-6 py-14 text-center text-lg text-muted-foreground">
+            {query ? `No hay clientes que coincidan con “${query}”.` : 'Todavía no hay clientes.'}
+          </p>
+        )
       ) : (
         <>
           <p className="text-base text-muted-foreground">
@@ -245,14 +242,7 @@ function NewClientDialog({
             <Switch checked={isUS} onCheckedChange={setIsUS} />
             Es un número de Estados Unidos (+1)
           </label>
-          {error && (
-            <p
-              role="alert"
-              className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
-            >
-              {error}
-            </p>
-          )}
+          {error && <InfoBar tone="error">{error}</InfoBar>}
           <MissingFields missing={missing} />
         </div>
         <DialogFooter className="items-center gap-3">

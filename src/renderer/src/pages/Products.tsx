@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Loader2, PackagePlus } from 'lucide-react'
+import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import { SearchBox } from '@/components/common/SearchBox'
 import { StatusTabs, type TabOption } from '@/components/common/StatusTabs'
@@ -50,6 +51,7 @@ type OpenDialog =
 
 export default function Products(): ReactElement {
   const [confirmDialog, confirm] = useConfirm()
+  const navigate = useNavigate()
   const wantedTab = (useLocation().state as { tab?: string } | null)?.tab
   const [tab, setTab] = useState<ProductStatus>(() => savedTab(wantedTab))
   const [search, setSearch] = useState('')
@@ -161,6 +163,7 @@ export default function Products(): ReactElement {
     if (action === 'for-sale') void setStatus(product, 'for_sale')
     else if (action === 'in-progress') void setStatus(product, 'in_progress')
     else if (action === 'trash') void trash(product)
+    else if (action === 'label') void navigate('/labels', { state: { productId: product.id } })
     else setDialog({ kind: action, product })
   }
 
@@ -209,29 +212,24 @@ export default function Products(): ReactElement {
           value={tab}
           onChange={chooseTab}
           label="Estado de los productos"
-          counts={loading && products.length === 0 ? null : counts}
+          counts={(loading || error) && products.length === 0 ? null : counts}
         />
       )}
 
-      {error && (
-        <p
-          role="alert"
-          className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
-        >
-          {error}
-        </p>
-      )}
+      {error && !loading && <LoadError error={error} onRetry={() => void load()} />}
 
       {loading && products.length === 0 ? (
         <p className="flex items-center gap-2 py-10 text-lg text-muted-foreground">
           <Loader2 className="size-5 animate-spin" aria-hidden /> Cargando productos…
         </p>
       ) : shown.length === 0 ? (
-        <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-border px-6 py-14 text-center">
-          <p className="text-lg text-muted-foreground">
-            {query ? `No hay productos que coincidan con “${query}”.` : EMPTY[tab]}
-          </p>
-        </div>
+        !(error && products.length === 0) && (
+          <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-border px-6 py-14 text-center">
+            <p className="text-lg text-muted-foreground">
+              {query ? `No hay productos que coincidan con “${query}”.` : EMPTY[tab]}
+            </p>
+          </div>
+        )
       ) : (
         <TableScroll key={query ? `q:${query}` : tab} rows={shown.length}>
           <ProductsTable

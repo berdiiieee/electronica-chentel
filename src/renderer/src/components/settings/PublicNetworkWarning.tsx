@@ -32,8 +32,8 @@ export function PublicNetworkWarning(): ReactElement | null {
   const names = publicOnes.map((p) => `“${p.name}”`).join(' y ')
 
   return (
-    <div role="alert" className="mb-4 rounded-xl border-2 border-warning bg-amber-50 px-4 py-3">
-      <p className="flex items-start gap-2 text-lg font-semibold">
+    <div role="alert" className="mb-1 rounded-lg border border-[#9d5d00]/25 bg-[#fff4ce] px-4 py-3">
+      <p className="flex items-start gap-2 text-base font-semibold">
         <ShieldAlert className="mt-0.5 size-6 shrink-0 text-warning" aria-hidden />
         Windows tiene la red {names} como “Pública”: así la otra PC no se puede conectar a esta.
         Cámbiala a “Privada”:

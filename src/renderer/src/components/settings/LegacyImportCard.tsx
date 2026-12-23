@@ -1,10 +1,11 @@
 import { useState, type ReactElement, type ReactNode } from 'react'
-import { CheckCircle2, FileInput, Loader2 } from 'lucide-react'
+import { FileInput, Loader2 } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { api, isCancelledPin } from '@/lib/api'
 import { useSystem } from '@/lib/system'
-import { SettingsCard } from './SettingsCard'
+import { SettingsGroup, SettingsRow } from './rows'
 
 interface LegacyPreview {
   file: string
@@ -175,37 +176,25 @@ export function LegacyImportCard(): ReactElement | null {
     preview.names.clients + preview.names.notes === 0
 
   return (
-    <SettingsCard
-      title="Traer datos del programa anterior"
-      description="Pasa los clientes y las notas del programa que usaban antes (el archivo Servicio.accdb). Cierra ese programa primero. Se puede repetir: no se duplica nada."
-    >
-      <div className="flex flex-col gap-4">
+    <SettingsGroup description="Pasa los clientes y las notas del programa que usaban antes. Se puede repetir: no se duplica nada.">
+      <SettingsRow
+        id="opt-importar"
+        icon={FileInput}
+        title="Archivo del programa anterior"
+        description="Servicio.accdb. Cierra ese programa primero."
+      >
         {!preview && (
-          <div>
-            <Button variant="outline" onClick={() => void pick()} disabled={busy !== null}>
-              {busy === 'reading' ? (
-                <Loader2 className="animate-spin" aria-hidden />
-              ) : (
-                <FileInput aria-hidden />
-              )}
-              {busy === 'reading'
-                ? 'Leyendo el archivo…'
-                : 'Elegir el archivo del programa anterior'}
-            </Button>
-          </div>
+          <Button variant="outline" onClick={() => void pick()} disabled={busy !== null}>
+            {busy === 'reading' && <Loader2 className="animate-spin" aria-hidden />}
+            {busy === 'reading' ? 'Leyendo el archivo…' : 'Elegir el archivo del programa anterior'}
+          </Button>
         )}
-
-        {error && (
-          <p
-            role="alert"
-            className="rounded-xl bg-red-50 px-4 py-3 text-base font-semibold text-destructive"
-          >
-            {error}
-          </p>
-        )}
+      </SettingsRow>
+      <div className="flex flex-col gap-1">
+        {error && <InfoBar tone="error">{error}</InfoBar>}
 
         {preview && (
-          <div className="flex flex-col gap-4 rounded-xl border border-border px-5 py-4">
+          <div className="flex flex-col gap-4 rounded-lg border border-border bg-card px-5 py-4">
             <p className="text-lg font-semibold">Esto trae el archivo:</p>
             <Summary p={preview} />
             <Warnings p={preview} />
@@ -227,24 +216,25 @@ export function LegacyImportCard(): ReactElement | null {
         )}
 
         {result && (
-          <div
-            role="status"
-            className="flex flex-col gap-2 rounded-xl bg-emerald-50 px-5 py-4 text-base"
-          >
-            <p className="flex items-center gap-2 text-lg font-semibold text-emerald-800">
-              <CheckCircle2 className="size-5" aria-hidden /> Listo, ya se trajeron los datos
-            </p>
-            <p>
-              {n(result.notes.new)} notas nuevas y {n(result.clients.new)} clientes nuevos
-              {result.notes.advance > 0 && `; se actualizaron ${n(result.notes.advance)} notas`}
-              {result.names.clients + result.names.notes > 0 &&
-                `; se acomodaron los nombres de ${namesText(result.names)}`}
-              . La siguiente nota será {result.nextTicket}.
-            </p>
-            <p className="text-muted-foreground">
-              Antes de traerlos se guardó una copia de cómo estaba todo, por si hay que regresar.
-            </p>
-          </div>
+          <InfoBar
+            tone="success"
+            title="Listo, ya se trajeron los datos"
+            details={
+              <div className="flex flex-col gap-2">
+                <p>
+                  {n(result.notes.new)} notas nuevas y {n(result.clients.new)} clientes nuevos
+                  {result.notes.advance > 0 && `; se actualizaron ${n(result.notes.advance)} notas`}
+                  {result.names.clients + result.names.notes > 0 &&
+                    `; se acomodaron los nombres de ${namesText(result.names)}`}
+                  . La siguiente nota será {result.nextTicket}.
+                </p>
+                <p className="text-muted-foreground">
+                  Antes de traerlos se guardó una copia de cómo estaba todo, por si hay que
+                  regresar.
+                </p>
+              </div>
+            }
+          />
         )}
       </div>
 
@@ -257,6 +247,6 @@ export function LegacyImportCard(): ReactElement | null {
         onConfirm={() => void run()}
         onCancel={() => setConfirming(false)}
       />
-    </SettingsCard>
+    </SettingsGroup>
   )
 }

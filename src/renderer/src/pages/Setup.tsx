@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArchiveRestore,
   Check,
+  ChevronRight,
   FolderOpen,
   Loader2,
   Monitor,
@@ -11,6 +12,7 @@ import {
   Wifi,
   Wrench
 } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -39,18 +41,16 @@ export default function Setup({
 
   return (
     <div className="flex h-screen flex-col overflow-auto bg-background">
-      <header className="flex h-16 shrink-0 items-center gap-2.5 border-b border-border bg-card px-8">
-        <span className="flex size-9 items-center justify-center rounded-lg bg-brand text-brand-foreground">
-          <Wrench className="size-5" aria-hidden />
+      <header className="flex h-16 shrink-0 items-center gap-2.5 px-6">
+        <span className="flex size-8 items-center justify-center rounded-lg bg-brand text-brand-foreground">
+          <Wrench className="size-4" aria-hidden />
         </span>
-        <span className="text-lg font-extrabold tracking-tight text-brand">
+        <span className="text-base font-extrabold tracking-tight text-brand">
           ELECTRÓNICA CHENTEL
         </span>
-        <span className="ml-3 text-lg font-semibold text-muted-foreground">
-          Configuración inicial
-        </span>
+        <span className="ml-3 text-base text-muted-foreground">Configuración inicial</span>
       </header>
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-8 py-10">
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-8 pt-8 pb-12">
         {path === 'choose' && <Choose onPick={setPath} />}
         {path === 'principal' && (
           <PrincipalWizard resume={resume} onBack={() => setPath('choose')} onDone={onDone} />
@@ -68,9 +68,9 @@ function Choose({
   onPick
 }: Readonly<{ onPick: (p: 'principal' | 'secundaria' | 'restaurar') => void }>): ReactElement {
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-3xl font-bold">¿Qué hace esta computadora?</h1>
+    <div className="flex flex-col gap-2">
+      <div className="mb-5">
+        <h1 className="font-display text-3xl font-semibold">¿Qué hace esta computadora?</h1>
         <p className="mt-2 text-lg text-muted-foreground">
           Solo se pregunta una vez. Si hay dos computadoras, configura primero la principal.
         </p>
@@ -97,6 +97,10 @@ function Choose({
   )
 }
 
+/** Renglón grande que se toca completo, como las opciones de Configuración */
+const CHOICE_CLASS =
+  'flex w-full cursor-pointer items-center gap-5 rounded-lg border border-border bg-card px-5 text-left transition-colors outline-none hover:bg-[#f9f9f9] focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-card'
+
 function BigChoice({
   icon: Icon,
   title,
@@ -115,13 +119,14 @@ function BigChoice({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex w-full cursor-pointer items-start gap-5 rounded-2xl border-2 border-border bg-card px-6 py-5 text-left transition-colors outline-none hover:border-primary hover:bg-primary-soft focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border disabled:hover:bg-card"
+      className={cn(CHOICE_CLASS, 'py-5')}
     >
-      <Icon className="mt-1 size-9 shrink-0 text-primary" aria-hidden />
-      <span>
-        <span className="block text-xl font-bold">{title}</span>
+      <Icon className="size-8 shrink-0 text-primary" strokeWidth={1.75} aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block text-xl font-semibold">{title}</span>
         <span className="mt-1 block text-base text-muted-foreground">{description}</span>
       </span>
+      <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
     </button>
   )
 }
@@ -144,38 +149,43 @@ function StepFrame({
   children: ReactNode
 }>): ReactElement {
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center gap-3">
+    <div className="flex flex-col gap-5">
+      <div className="flex min-h-10 items-center gap-5">
         {onBack && (
           <Button variant="ghost" onClick={onBack}>
             <ArrowLeft aria-hidden /> Atrás
           </Button>
         )}
         {total > 1 && (
-          <span className="ml-auto text-base font-semibold text-muted-foreground">
-            Paso {step} de {total}
-          </span>
+          <>
+            <span className="flex flex-1 gap-1.5" aria-hidden>
+              {Array.from({ length: total }, (_, i) => (
+                <span
+                  key={i}
+                  className={cn('h-1 flex-1 rounded-full', i < step ? 'bg-primary' : 'bg-black/10')}
+                />
+              ))}
+            </span>
+            <span className="text-base font-semibold text-muted-foreground">
+              Paso {step} de {total}
+            </span>
+          </>
         )}
       </div>
-      <div>
-        <h1 className="text-3xl font-bold">{title}</h1>
-        {description && <p className="mt-2 text-lg text-muted-foreground">{description}</p>}
-      </div>
-      {children}
+      <section className="flex flex-col gap-6 rounded-xl border border-border bg-card px-7 py-7">
+        <div>
+          <h1 className="font-display text-2xl font-semibold">{title}</h1>
+          {description && <p className="mt-2 text-lg text-muted-foreground">{description}</p>}
+        </div>
+        {children}
+      </section>
     </div>
   )
 }
 
 function ErrorBox({ message }: Readonly<{ message: string | null }>): ReactElement | null {
   if (!message) return null
-  return (
-    <p
-      role="alert"
-      className="rounded-xl bg-red-50 px-4 py-3 text-base font-semibold text-destructive"
-    >
-      {message}
-    </p>
-  )
+  return <InfoBar tone="error">{message}</InfoBar>
 }
 
 function TextStep({
@@ -347,7 +357,7 @@ function PrincipalWizard({
         step={n}
         total={total}
         title={pinStage === 'first' ? 'PIN del encargado' : 'Escribe el PIN otra vez'}
-        description="4 números. Se pide solo para tareas de sistema: enlazar PCs, WhatsApp, vaciar la Papelera y respaldos."
+        description="4 números. Se pide para ver Estadísticas y para las opciones del encargado: WhatsApp, respaldos, enlazar PCs y vaciar la Papelera."
         onBack={() => {
           setPin('')
           setPinConfirm('')
@@ -469,7 +479,7 @@ function PrincipalWizard({
               </p>
             )}
           </div>
-          <div className="flex flex-col gap-2 rounded-xl bg-secondary px-5 py-4">
+          <div className="flex flex-col gap-2 rounded-lg border border-border bg-secondary px-5 py-4">
             <span className="text-base text-muted-foreground">Los respaldos se guardan en:</span>
             <span className="font-mono text-base break-all">{backupFolder ?? defaultFolder}</span>
             <Button
@@ -582,6 +592,8 @@ function SecondaryWizard({ onBack }: Readonly<{ onBack: () => void }>): ReactEle
     setFound(null)
     try {
       setFound(await window.chentel.discover())
+    } catch {
+      setFound([]) // sin red: se dice que no se encontró y cómo escribir la dirección
     } finally {
       setSearching(false)
     }
@@ -652,23 +664,23 @@ function SecondaryWizard({ onBack }: Readonly<{ onBack: () => void }>): ReactEle
                   setTarget(p)
                   setStep('codigo')
                 }}
-                className="flex w-full cursor-pointer items-center gap-4 rounded-2xl border-2 border-border bg-card px-6 py-4 text-left transition-colors hover:border-primary hover:bg-primary-soft"
+                className={cn(CHOICE_CLASS, 'py-4')}
               >
-                <Wifi className="size-7 text-primary" aria-hidden />
-                <span>
-                  <span className="block text-xl font-bold">{p.name}</span>
+                <Wifi className="size-7 shrink-0 text-primary" strokeWidth={1.75} aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xl font-semibold">{p.name}</span>
                   <span className="block text-base text-muted-foreground">{p.host}</span>
                 </span>
+                <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
               </button>
             ))}
           </div>
         )}
         {found && found.length === 0 && (
-          <p className="rounded-xl bg-secondary px-4 py-3 text-base">
-            No se encontró ninguna PC principal. Revisa que esté prendida y con el programa abierto,
-            o escribe su dirección abajo (aparece en la PC principal, en Configuración → PCs
-            enlazadas).
-          </p>
+          <InfoBar tone="warning" title="No se encontró ninguna PC principal.">
+            Revisa que esté prendida y con el programa abierto, o escribe su dirección abajo
+            (aparece en la PC principal, en Configuración → PCs enlazadas).
+          </InfoBar>
         )}
         <Button
           variant="outline"

@@ -1,18 +1,22 @@
-import fs from 'fs'
 import { createHash } from 'crypto'
-import { BrowserWindow, app, dialog } from 'electron'
-import log from './logger'
 import {
   DEFAULT_LABEL_SETTINGS,
   LABEL_LINE as LINE,
   LABEL_SIZES as SIZES,
-  isPrintCancel,
-  labelPrintOptions,
   maxLabelScale,
   type LabelDesign,
   type LabelPrintMode,
   type LabelSettings
 } from './label-print'
+import {
+  LABEL_HEIGHT_IN as HEIGHT_IN,
+  LABEL_WIDTH_IN as WIDTH_IN,
+  escapeHtml,
+  labelHtmlPngs,
+  printLabelHtml,
+  saveLabelHtmlPdf,
+  type PrintResult
+} from './label-output'
 
 /**
  * Etiqueta del aparato para la DYMO LabelWriter 450 Turbo (etiquetas 30252:
@@ -21,12 +25,10 @@ import {
  * Los tamaños de letra son fijos (el % de Configuración los cambia todos por
  * igual): la etiqueta de prueba, la vista previa y la de cada nota salen con el
  * mismo acomodo. Lo único que se ajusta solo es un renglón que no cabe a lo
- * ancho (un nombre muy largo se achica) y la falla, en máximo 2 líneas.
+ * ancho (un nombre muy largo se achica) y la falla, en máximo 2 líneas (si ni
+ * achicada cabe, se quita).
  * Solo negro (térmica).
  */
-const WIDTH_IN = 3.5
-const HEIGHT_IN = 1.125
-
 export interface DeviceLabel {
   /** ID-1012 o ID-1012-A */
   code: string
@@ -37,12 +39,6 @@ export interface DeviceLabel {
   date: string
   /** Etiqueta de prueba: dibuja un marco en la orilla del área que se imprime */
   test?: boolean
-}
-
-export type PrintResult = { ok: true } | { ok: false; error?: string; cancelled?: boolean }
-
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 }
 
 /** 10 dígitos agrupados para leerlos rápido: 000 000 1003 */
@@ -66,7 +62,7 @@ function effectiveScale(settings: LabelSettings): number {
 /**
  * Achica lo que no cabe a lo ancho (clase "fit", hasta 60 %), el renglón de ID y
  * teléfono si juntos no caben, y la falla hasta que quepa en 2 líneas (hasta 75 %;
- * si aún no cabe, se corta con "…").
+ * si aún no cabe, no sale: la etiqueta queda con nombre y equipo, sin falla cortada).
  */
 const FIT_SCRIPT = `(function () {
   function size(el) { return parseFloat(getComputedStyle(el).fontSize); }
@@ -91,10 +87,13 @@ const FIT_SCRIPT = `(function () {
     var defect = label.querySelector('.defect');
     if (defect) {
       defect.style.display = 'block';
-      shrink(defect, function () {
+      var twoLines = function () {
         return defect.offsetHeight <= parseFloat(getComputedStyle(defect).lineHeight) * 2 + 1;
-      }, 0.75);
-      defect.style.display = '';
+      };
+      shrink(defect, twoLines, 0.75);
+      // Muy larga: mejor que no salga a que salga cortada (quedan nombre y equipo)
+      if (twoLines()) defect.style.display = '';
+      else defect.remove();
     }
     label.classList.add('ready');
   });
@@ -105,17 +104,17 @@ const pt = (n: number, s: number): string => `${(n * s).toFixed(2)}pt`
 
 function columnasHtml(l: DeviceLabel, business: string): string {
   const phone = escapeHtml(groupPhone(l.phone))
+  // Hecha a mano puede traer solo el ID: sin nombre, aparato ni falla no hay columna derecha
+  const right = `${l.clientName ? `<div class="name fit">${escapeHtml(l.clientName)}</div>` : ''}
+      ${l.device ? `<div class="device fit">${escapeHtml(l.device)}</div>` : ''}
+      ${l.defect ? `<div class="defect">${escapeHtml(l.defect)}</div>` : ''}`
   return `<div class="head"><span class="biz">${business}</span><span>${escapeHtml(formatDate(l.date))}</span></div>
   <div class="body">
     <div class="left">
       <div class="code fit">${escapeHtml(l.code)}</div>
       ${phone ? `<div class="phone fit">${phone}</div>` : ''}
     </div>
-    <div class="right">
-      <div class="name fit">${escapeHtml(l.clientName)}</div>
-      ${l.device ? `<div class="device fit">${escapeHtml(l.device)}</div>` : ''}
-      ${l.defect ? `<div class="defect">${escapeHtml(l.defect)}</div>` : ''}
-    </div>
+    ${right.trim() ? `<div class="right">${right}</div>` : ''}
   </div>`
 }
 
@@ -125,7 +124,7 @@ function renglonesHtml(l: DeviceLabel, business: string): string {
     <span class="code">${escapeHtml(l.code)}</span>
     ${phone ? `<span class="phone">${phone}</span>` : ''}
   </div>
-  <div class="name fit">${escapeHtml(l.clientName)}</div>
+  ${l.clientName ? `<div class="name fit">${escapeHtml(l.clientName)}</div>` : ''}
   ${l.device ? `<div class="device fit">${escapeHtml(l.device)}</div>` : ''}
   ${l.defect ? `<div class="defect">${escapeHtml(l.defect)}</div>` : ''}
   <div class="foot"><span>${business}</span><span>${escapeHtml(formatDate(l.date))}</span></div>`
@@ -205,35 +204,7 @@ ${pages}
 </body></html>`
 }
 
-async function withLabelWindow<T>(
-  html: string,
-  fn: (win: BrowserWindow) => Promise<T>
-): Promise<T> {
-  const win = new BrowserWindow({
-    show: false,
-    width: 400,
-    height: 160,
-    webPreferences: {
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      // Solo para acomodar el tamaño de letra: la CSP deja correr nada más ese script
-      javascript: true
-    }
-  })
-  try {
-    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
-    return await fn(win)
-  } finally {
-    win.destroy()
-  }
-}
-
-/**
- * Imprime las etiquetas. Con impresora elegida en esta PC va directo (sin
- * diálogo, para no dar un paso más en el mostrador); si no, abre el diálogo
- * del sistema.
- */
+/** Imprime las etiquetas (directo si esta PC tiene impresora elegida; si no, con el diálogo). */
 export function printLabels(
   labels: DeviceLabel[],
   businessName: string,
@@ -243,92 +214,27 @@ export function printLabels(
 ): Promise<PrintResult> {
   if (labels.length === 0)
     return Promise.resolve({ ok: false, error: 'No hay etiquetas que imprimir' })
-  return withLabelWindow(
-    labelsHtml(labels, businessName, settings),
-    (win) =>
-      new Promise<PrintResult>((resolve) => {
-        win.webContents.print(labelPrintOptions(mode, printer), (success, reason) => {
-          if (success) return resolve({ ok: true })
-          if (isPrintCancel(reason)) return resolve({ ok: false, cancelled: true })
-          log.warn('[etiqueta] No se imprimió:', reason)
-          resolve({
-            ok: false,
-            error: printer
-              ? `La impresora "${printer}" no responde: revisa que esté prendida, conectada y con etiquetas.`
-              : `No se pudo imprimir (${reason || 'error desconocido'}).`
-          })
-        })
-      })
-  )
+  return printLabelHtml(labelsHtml(labels, businessName, settings), printer, mode)
 }
 
-/**
- * Imágenes de cómo quedan las etiquetas (la misma página que se imprime), para
- * verlas en pantalla sin gastar etiquetas. Se dibujan 3 veces más grandes para
- * que se lean bien. Una imagen por etiqueta.
- */
-export async function labelPreviewPngs(
+/** Imágenes de cómo quedan las etiquetas, una por etiqueta. */
+export function labelPreviewPngs(
   labels: DeviceLabel[],
   businessName: string,
   settings: LabelSettings = DEFAULT_LABEL_SETTINGS
 ): Promise<string[]> {
-  const zoom = 3
-  const win = new BrowserWindow({
-    show: false,
-    width: Math.round(WIDTH_IN * 96 * zoom),
-    height: Math.round(HEIGHT_IN * 96 * zoom),
-    useContentSize: true,
-    webPreferences: {
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      javascript: true,
-      zoomFactor: zoom
-    }
-  })
-  try {
-    const out: string[] = []
-    for (const label of labels) {
-      await win.loadURL(
-        'data:text/html;charset=utf-8,' +
-          encodeURIComponent(labelsHtml([label], businessName, settings))
-      )
-      out.push((await win.webContents.capturePage()).toDataURL())
-    }
-    return out
-  } finally {
-    win.destroy()
-  }
+  return labelHtmlPngs(labels.map((label) => labelsHtml([label], businessName, settings)))
 }
 
 /** Guarda las etiquetas como PDF (una página por etiqueta), para probar sin la DYMO. */
-export async function saveLabelsPdf(
+export function saveLabelsPdf(
   labels: DeviceLabel[],
   businessName: string,
   suggestedName: string,
   targetPath?: string | null,
   settings: LabelSettings = DEFAULT_LABEL_SETTINGS
 ): Promise<{ ok: boolean; path?: string }> {
-  let file = targetPath ?? undefined
-  if (!file) {
-    const result = await dialog.showSaveDialog({
-      title: 'Guardar etiquetas en PDF',
-      defaultPath: `${app.getPath('documents')}/${suggestedName}.pdf`,
-      filters: [{ name: 'PDF', extensions: ['pdf'] }]
-    })
-    if (result.canceled || !result.filePath) return { ok: false }
-    file = result.filePath
-  }
-  const pdf = await withLabelWindow(labelsHtml(labels, businessName, settings), (win) =>
-    win.webContents.printToPDF({
-      preferCSSPageSize: true,
-      printBackground: true,
-      pageSize: { width: WIDTH_IN, height: HEIGHT_IN },
-      margins: { top: 0, bottom: 0, left: 0, right: 0 }
-    })
-  )
-  fs.writeFileSync(file, pdf)
-  return { ok: true, path: file }
+  return saveLabelHtmlPdf(labelsHtml(labels, businessName, settings), suggestedName, targetPath)
 }
 
 /* ------------------------------------------------------------------ */

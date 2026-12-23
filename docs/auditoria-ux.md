@@ -111,7 +111,7 @@ Antes el rojo se usaba para todo (botón principal, casilla activa, lo elegido, 
 
 | Color                              | Para qué                                                | Ejemplos                                                                               |
 | ---------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| **Rojo Chentel**                   | Solo la marca y la acción principal del programa        | Logo, "CHENTEL", botón "Nueva nota", raya del menú en la sección abierta               |
+| **Rojo Chentel**                   | Solo la marca y la acción principal del programa        | Logo, "CHENTEL", botón "Nueva nota"                                                    |
 | **Negro (tinta)**                  | Botones principales y lo elegido                        | "Guardar", "Entregar", "Descontar 3"; la letra o forma elegida; el teléfono de la nota |
 | **Azul**                           | Solo el marco de donde está el cursor (teclado)         | La casilla en la que se escribe                                                        |
 | **Rojo de error**                  | Errores y borrar                                        | "No se pudo…", "Mandar a la Papelera", cantidades negativas en Estadísticas            |
@@ -125,15 +125,33 @@ Reglas que se siguen en todo el programa:
 - Lo que se puede elegir se ve como botón con borde; lo elegido, relleno negro con palomita.
 - Las ligas van subrayadas, en el color del texto.
 
+**Apariencia, desde la sesión 5** (inspirada en la Configuración de Windows 11):
+
+- Fondo gris claro, tarjetas blancas con borde fino, esquinas de 8 px en tarjetas y ventanas y de 4 px en botones y campos.
+- Los avisos que se quedan en la pantalla son barras de color con ícono: rojo (error), amarillo (revisa esto), verde (listo) y gris (información). El texto siempre va en negro.
+- En las ventanas, los botones van abajo a la derecha, en una franja gris.
+- Todas las pantallas empiezan en la misma orilla que el título.
+- Cuando no cabe, se reduce a íconos o al nombre corto; la palabra completa sale al pasar el mouse.
+
+**El programa siempre dice qué está pasando:**
+
+- Mientras carga, guarda o imprime, lo dice arriba y en el botón.
+- Al terminar, sale un aviso. Si falla, dice por qué y qué hacer.
+- Si algo no se pudo cargar, no dice "No hay…": dice que falló y trae "Intentar otra vez".
+- Si un botón está gris, dice qué falta.
+- Si hay cambios sin guardar, pregunta antes de salir.
+
 ## 3. Estadísticas: qué cuenta y qué no
 
 Pantalla nueva en el menú, **"Estadísticas"**. Pide el PIN del encargado (son las cuentas del negocio).
 
-**Arriba, lo de hoy** (no cambia con el periodo):
+**En el taller** (desde la sesión 5 también cambia con el periodo: cuenta lo que entró en él y sigue sin entregar):
 
 - En reparación.
 - Listos esperando al cliente, y cuánto se cobraría al entregarlos.
-- Más de 90 días sin entregar, y cuánto dinero está detenido ahí.
+- Pendientes de hoy, de esta semana, de este mes…, y de cuántos que entraron.
+
+Antes contaba todo lo que seguía abierto, y las notas del programa anterior que nunca se cerraron no dejaban ver lo que falta.
 
 **El periodo:** Hoy, Esta semana (desde el lunes), Este mes, Mes pasado, Este año o Todo. También se puede dar clic en un mes de la gráfica.
 
@@ -178,7 +196,7 @@ Pantalla nueva en el menú, **"Estadísticas"**. Pide el PIN del encargado (son 
 ## 4. Lo que está bien y hay que cuidar
 
 - **Nueva nota en 4 pasos numerados**, con "Falta: …" abajo. Agrupar ayuda a recordar (Miller) y la lista de lo que falta enseña cuánto queda (ley del gradiente de la meta).
-- **Atajos:** F2 abre una nota nueva. Ctrl+Enter la guarda. Enter en el buscador abre la nota si hay un solo resultado. Esc borra la búsqueda.
+- **Atajos:** F2 abre una nota nueva. Ctrl+Enter la guarda. F3 abre Etiquetas, y ahí Ctrl+Enter imprime. Enter en el buscador abre la nota si hay un solo resultado. Esc borra la búsqueda.
 - **El estado se ve de tres formas:** franja, fondo y palabra. No depende solo del color, y eso ayuda a quien no distingue bien los colores.
 - **Borrar no es definitivo:** todo pasa por la Papelera y pide confirmar.
 - **Cambios en vivo entre las dos PCs**, con avisos de respaldo, de WhatsApp y de versión.
@@ -252,7 +270,7 @@ Cada punto dice qué pasa, qué regla rompe, qué propongo y cuánto trabajo lle
 
 **11. ✓ Hecho. "Falta: …" en color de alerta desde que se abre un diálogo** ("Nuevo cliente", "Nuevo producto"). Regaña antes de que se haya escrito algo. Propuesta: en gris, "Para guardar falta: …", y en naranja solo si se intenta guardar. En "Nuevo cliente" además queda apretado en 3 renglones junto a los botones. _(prevenir errores, pantalla limpia)_ Chico.
 
-**12. Detalle de la nota con cosas repetidas:**
+**12. Detalle de la nota con cosas repetidas** (✓ hecho el título: "Notas › ID-1010" con flecha para regresar; siguen los dos "Más" y el ID repetido):
 
 - El título de arriba dice "Detalle de nota", luego "← Notas" y luego el ID en grande.
 - Con un solo aparato, el ID y el estado salen dos veces.

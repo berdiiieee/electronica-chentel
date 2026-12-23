@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
-  ArrowLeft,
   BellRing,
   HandCoins,
   MessageCircle,
@@ -10,6 +9,7 @@ import {
   Printer,
   Trash2
 } from 'lucide-react'
+import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -34,8 +34,10 @@ import {
 } from '@/components/notes/NoteDialogs'
 import { MessagesHistory } from '@/components/notes/MessagesHistory'
 import { useConfirm } from '@/hooks/use-confirm'
+import { useLeaveGuard } from '@/hooks/use-leave-guard'
 import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
+import { useBreadcrumb } from '@/lib/breadcrumb'
 import { useLiveRefresh } from '@/lib/system'
 import { formatDate, formatDateTime, formatMoney } from '@/lib/format'
 import { codeOf, daysSince, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
@@ -43,6 +45,7 @@ import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
 import type { AppSettings, NoteItem, ServiceNote, Technician } from '@/types'
 import { MENU_ITEM } from '@/components/common/menu'
 import { pageClass } from '@/components/layout/page-layout'
+import { PageLoading } from '@/components/layout/PageLoading'
 
 type Dialog =
   | { kind: 'ready'; item: NoteItem }
@@ -60,6 +63,7 @@ export default function NoteDetail(): ReactElement {
   const navigate = useNavigate()
   const [confirmDialog, confirm] = useConfirm()
   const [note, setNote] = useState<ServiceNote | null>(null)
+  useBreadcrumb(note && [{ label: 'Notas', to: '/notes' }, { label: note.ticketNumber }])
   const [error, setError] = useState('')
   const [technicians, setTechnicians] = useState<Technician[]>([])
   const [warrantyDays, setWarrantyDays] = useState(30)
@@ -68,6 +72,13 @@ export default function NoteDetail(): ReactElement {
   const [busy, setBusy] = useState(false)
   // Mientras se edita un aparato no se recarga encima de lo que se escribe
   const editing = useRef(new Set<string>())
+  // Aparatos con cambios sin guardar: se pregunta antes de salir
+  const unsaved = useRef(new Set<string>())
+  const onUnsaved = useCallback((itemId: string, on: boolean): void => {
+    if (on) unsaved.current.add(itemId)
+    else unsaved.current.delete(itemId)
+  }, [])
+  const leaveDialog = useLeaveGuard(() => unsaved.current.size > 0)
 
   const load = useCallback((): void => {
     if (!id) return
@@ -123,18 +134,18 @@ export default function NoteDetail(): ReactElement {
   if (error && !note) {
     return (
       <div className={pageClass('detail')}>
-        <BackLink />
-        <p
-          role="alert"
-          className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-lg text-red-800"
-        >
-          {error}
-        </p>
+        <LoadError
+          error={error}
+          onRetry={() => {
+            setError('')
+            load()
+          }}
+        />
       </div>
     )
   }
   if (!note) {
-    return <p className="px-8 pt-8 text-lg text-muted-foreground">Cargando nota…</p>
+    return <PageLoading text="Cargando nota…" />
   }
 
   const current = note
@@ -216,7 +227,16 @@ export default function NoteDetail(): ReactElement {
             }),
           'No se pudo cambiar el estado'
         )
-        if (updated) setNote(updated)
+        if (!updated) return
+        setNote(updated)
+        // Que se note que sí se hizo (antes solo cambiaba la tarjeta)
+        toast({
+          title: {
+            unrepairable: `${code} quedó sin arreglo`,
+            cancelled: `Se canceló la reparación de ${code}`,
+            pending: `${code} regresó al taller`
+          }[status]
+        })
         return
       }
       case 'remove': {
@@ -447,6 +467,7 @@ export default function NoteDetail(): ReactElement {
     )
     if (res === null) return
     toast({ title: `${current.ticketNumber} se mandó a la Papelera` })
+    unsaved.current.clear()
     navigate('/notes')
   }
 
@@ -455,8 +476,7 @@ export default function NoteDetail(): ReactElement {
   return (
     <div className={pageClass('detail')}>
       {confirmDialog}
-      <BackLink />
-
+      {leaveDialog}
       {/* Nota: ID, cliente y acciones de toda la nota */}
       <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card px-6 py-5">
         <div className="flex items-start gap-6">
@@ -619,6 +639,7 @@ export default function NoteDetail(): ReactElement {
             if (on) editing.current.add(item.id)
             else editing.current.delete(item.id)
           }}
+          onUnsaved={onUnsaved}
         />
       ))}
 
@@ -667,16 +688,5 @@ export default function NoteDetail(): ReactElement {
         <LabelsDialog note={current} itemIds={dialog.itemIds} onClose={() => setDialog(null)} />
       )}
     </div>
-  )
-}
-
-function BackLink(): ReactElement {
-  return (
-    <Link
-      to="/notes"
-      className="flex w-fit items-center gap-2 text-lg font-semibold text-muted-foreground hover:text-foreground"
-    >
-      <ArrowLeft className="size-5" aria-hidden /> Notas
-    </Link>
   )
 }

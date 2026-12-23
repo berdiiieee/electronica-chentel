@@ -246,6 +246,12 @@ export interface Product {
   partsQuantity: number
   partsCost: number
   notes: string | null
+  /** Datos para la etiqueta de laptop / PC (opcionales) */
+  shortName: string | null
+  cpu: string | null
+  ram: string | null
+  storage: string | null
+  os: string | null
   status: string
   soldAt: string | null
   createdAt: string

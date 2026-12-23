@@ -47,7 +47,7 @@ export function TableScroll({
   }, [hasMore, rows])
 
   return (
-    <div ref={box} className={cn(TABLE_WRAP, 'min-h-0 overflow-auto', className)}>
+    <div ref={box} className={cn(TABLE_WRAP, 'relative min-h-0 overflow-auto', className)}>
       {children}
       <div ref={end} aria-hidden className="h-px" />
       {hasMore && (

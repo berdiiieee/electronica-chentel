@@ -67,6 +67,8 @@ export interface StatsDeposit {
   at: Date
   /** Cuándo se descontó al entregar (null = todavía no) */
   usedAt: Date | null
+  /** Cuándo se recibió la nota (los cuadros de "en el taller" van por esta fecha) */
+  receivedAt: Date
   /** La nota tiene aparatos listos esperando (para restarlo de lo "por cobrar") */
   waiting: boolean
 }
@@ -132,7 +134,16 @@ export interface Stats {
     byTechnician: Group[]
     byDeviceType: Group[]
   }
+  /**
+   * Lo que sigue en el taller de lo que ENTRÓ en el periodo (por la fecha de la nota).
+   * Va por periodo porque las notas viejas del programa anterior nunca se cerraron:
+   * contadas todas juntas, no dejaban ver lo que de verdad falta.
+   */
   shop: {
+    /** Entraron en el periodo (sin los cancelados) */
+    received: number
+    /** De esos, siguen sin entregar (en reparación o esperando al cliente) */
+    open: number
     inRepair: number
     waiting: number
     /** Lo que se cobraría al entregar lo que está listo (costo final o el de revisión) */
@@ -267,6 +278,8 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
   const byTech = new Map<string, Group>()
   const byType = new Map<string, Group>()
 
+  let shopReceived = 0
+  let open = 0
   let inRepair = 0
   let waiting = 0
   let waitingValue = 0
@@ -307,8 +320,10 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
       if (item.readyAt) toPickup.push(days(item.readyAt, item.deliveredAt))
     }
 
-    // Lo que hay hoy en el taller (no depende del periodo)
-    if (!isItemClosed(item)) {
+    // Lo que sigue en el taller de lo que entró en el periodo
+    if (inRange(item.receivedAt, r) && item.status !== 'cancelled') shopReceived += 1
+    if (inRange(item.receivedAt, r) && !isItemClosed(item)) {
+      open += 1
       const value = item.finalCost ?? item.estimatedCost
       if (item.status === 'pending') inRepair += 1
       if (isItemWaitingPickup(item)) {
@@ -329,7 +344,7 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
   for (const d of input.deposits) {
     if (inRange(d.at, r)) depositsIn += d.amount
     if (d.usedAt && inRange(d.usedAt, r)) collected -= d.amount
-    if (!d.usedAt && d.waiting) waitingValue -= d.amount
+    if (!d.usedAt && d.waiting && inRange(d.receivedAt, r)) waitingValue -= d.amount
   }
   collected += depositsIn
   waitingValue = Math.max(0, waitingValue)
@@ -469,6 +484,8 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
       byDeviceType: topGroups(byType)
     },
     shop: {
+      received: shopReceived,
+      open,
       inRepair,
       waiting,
       waitingValue: round(waitingValue),

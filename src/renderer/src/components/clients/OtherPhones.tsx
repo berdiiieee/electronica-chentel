@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react'
 import { Plus, Star, X } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -142,11 +143,7 @@ export function OtherPhones({
           Guarda o deshaz los cambios de arriba para cambiar los otros números.
         </p>
       )}
-      {error && (
-        <p role="alert" className="text-base font-semibold text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <InfoBar tone="error">{error}</InfoBar>}
     </div>
   )
 }

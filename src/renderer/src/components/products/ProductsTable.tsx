@@ -5,6 +5,7 @@ import {
   Pencil,
   PackageCheck,
   Recycle,
+  Tag,
   Trash2,
   Undo2,
   Wrench
@@ -42,6 +43,7 @@ export type ProductAction =
   | 'from-parts'
   | 'for-sale'
   | 'in-progress'
+  | 'label'
   | 'trash'
 
 /** Tabla de productos: cada renglón con sus números y sus botones. */
@@ -60,8 +62,11 @@ export function ProductsTable({
   const ref = useRef<HTMLTableElement>(null)
   const width = useContainerRem(ref)
   // Sin espacio para el nombre (ventana chica o letra Grande) se quita "Comprado"
-  const fixed = 8 + 9 + 9 + 8 + 27 + (showStatus ? 8 : 0)
-  const showBought = !width || width >= fixed + 18
+  // y el botón "Etiqueta" pasa al menú "Más"
+  const numbers = 9 + 9 + 8 + (showStatus ? 8 : 0)
+  const showLabel = !width || width >= numbers + 32 + 14
+  const actions = showLabel ? 32 : 27
+  const showBought = !width || width >= numbers + actions + 8 + 18
   return (
     <table ref={ref} className={TABLE} aria-label="Productos">
       <colgroup>
@@ -71,7 +76,7 @@ export function ProductsTable({
         <col className="w-[9rem]" />
         <col className="w-[9rem]" />
         <col className="w-[8rem]" />
-        <col className="w-[27rem]" />
+        <col className={showLabel ? 'w-[32rem]' : 'w-[27rem]'} />
       </colgroup>
       <thead className={THEAD}>
         <tr>
@@ -93,6 +98,7 @@ export function ProductsTable({
             product={p}
             showStatus={showStatus}
             showBought={showBought}
+            showLabel={showLabel}
             busy={busyId === p.id}
             onAction={onAction}
           />
@@ -119,17 +125,20 @@ function ProductTableRow({
   product: p,
   showStatus,
   showBought,
+  showLabel,
   busy,
   onAction
 }: Readonly<{
   product: Product
   showStatus: boolean
   showBought: boolean
+  showLabel: boolean
   busy: boolean
   onAction: (action: ProductAction, product: Product) => void
 }>): ReactElement {
   const status = p.status as ProductStatus
   const canSell = p.quantity > 0 && (status === 'in_progress' || status === 'for_sale')
+  const labelButton = showLabel && canSell && status === 'for_sale'
   const returnable = returnableUnits(p)
   const lastSale = p.sales?.[p.sales.length - 1]
   const gain = hasResult(p) ? profit(p) : null
@@ -212,6 +221,11 @@ function ProductTableRow({
               <PackageCheck aria-hidden /> Ya está listo
             </Button>
           )}
+          {labelButton && (
+            <Button variant="outline" disabled={busy} onClick={() => onAction('label', p)}>
+              <Tag aria-hidden /> Etiqueta
+            </Button>
+          )}
           <Button variant="outline" disabled={busy} onClick={() => onAction('edit', p)}>
             <Pencil aria-hidden /> Editar
           </Button>
@@ -225,6 +239,11 @@ function ProductTableRow({
               {status === 'for_sale' && (
                 <DropdownMenuItem className={MENU_ITEM} onSelect={() => onAction('in-progress', p)}>
                   <Undo2 aria-hidden /> Regresar a “En proceso”
+                </DropdownMenuItem>
+              )}
+              {canSell && !labelButton && (
+                <DropdownMenuItem className={MENU_ITEM} onSelect={() => onAction('label', p)}>
+                  <Tag aria-hidden /> Imprimir etiqueta
                 </DropdownMenuItem>
               )}
               {p.quantity > 0 && (

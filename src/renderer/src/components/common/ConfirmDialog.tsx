@@ -45,7 +45,7 @@ export function ConfirmDialog({
             </DialogDescription>
           )}
         </DialogHeader>
-        <DialogFooter className="gap-2">
+        <DialogFooter>
           <Button variant="outline" onClick={onCancel} disabled={busy} autoFocus>
             {cancelLabel}
           </Button>

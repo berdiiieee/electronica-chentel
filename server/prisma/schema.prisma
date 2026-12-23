@@ -206,6 +206,12 @@ model Product {
   partsQuantity     Int       @default(0) @map("parts_quantity")
   partsCost         Decimal   @default(0) @map("parts_cost")
   notes             String?
+  /// Datos para la etiqueta de laptop / PC (todos opcionales)
+  shortName         String?   @map("short_name")
+  cpu               String?
+  ram               String?
+  storage           String?
+  os                String?
   /// in_progress | for_sale | sold | scrapped
   status            String    @default("in_progress")
   soldAt            DateTime? @map("sold_at")
@@ -220,6 +226,18 @@ model Product {
 
   @@index([deletedAt])
   @@map("products")
+}
+
+/// Las últimas etiquetas impresas desde "Etiquetas" (solo se guardan 5, ver services/labels.ts)
+model SavedLabel {
+  id        String   @id @default(cuid())
+  /// price | laptop | hotspot | id | text
+  kind      String
+  /// Lo que se escribió, en JSON (lib/label-data.ts)
+  data      String
+  printedAt DateTime @default(now()) @map("printed_at")
+
+  @@map("saved_labels")
 }
 
 model ProductSale {

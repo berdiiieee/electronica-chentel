@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactElement, type ReactNode } from 'react'
-import { TriangleAlert } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -16,6 +16,8 @@ import { ChoiceChips } from '@/components/common/ChoiceChips'
 import { MissingFields } from '@/components/common/MissingFields'
 import { MoneyInput } from '@/components/common/MoneyInput'
 import { TEXTAREA_CLASS } from '@/components/notes/styles'
+import { SpecsSection } from './SpecsSection'
+import { NO_SPECS, specsOf, type SpecsForm } from './specs'
 import { api } from '@/lib/api'
 import { formatMoney } from '@/lib/format'
 import { profit, returnableUnits, signedMoney, stockLine, todayInput } from '@/lib/products'
@@ -23,6 +25,13 @@ import { cn } from '@/lib/utils'
 import type { Product } from '@/types'
 
 const WIDE = 'sm:max-w-2xl'
+/**
+ * Nuevo y Editar pueden ser más altos que la ventana: se recorren por dentro, con los
+ * botones siempre a la vista.
+ */
+const TALL = 'max-h-[calc(100dvh-2rem)] overflow-y-auto'
+// -bottom-6: el margen de abajo de la ventana (p-6) no cuenta para lo que se queda fijo
+const TALL_FOOTER = 'sticky -bottom-6 z-10'
 
 function Field({
   id,
@@ -41,14 +50,7 @@ function Field({
 
 function ErrorLine({ error }: Readonly<{ error: string }>): ReactElement | null {
   if (!error) return null
-  return (
-    <p
-      role="alert"
-      className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
-    >
-      {error}
-    </p>
-  )
+  return <InfoBar tone="error">{error}</InfoBar>
 }
 
 const money = (v: string): number | null => (v.trim() === '' ? null : Number(v))
@@ -66,7 +68,7 @@ interface DialogProps {
 /* Nuevo producto y Editar                                             */
 /* ------------------------------------------------------------------ */
 
-interface EditForm {
+interface EditForm extends SpecsForm {
   description: string
   detailsOnPurchase: string
   workDone: string
@@ -86,7 +88,8 @@ function formOf(p: Product): EditForm {
     expectedPrice: moneyText(p.expectedPrice),
     minPrice: moneyText(p.minPrice),
     partsCost: p.partsCost ? String(p.partsCost) : '',
-    notes: p.notes ?? ''
+    notes: p.notes ?? '',
+    ...specsOf(p)
   }
 }
 
@@ -145,7 +148,7 @@ export function EditProductDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className={WIDE}>
+      <DialogContent className={cn(WIDE, TALL)}>
         <DialogHeader>
           <DialogTitle className="text-2xl">Editar producto</DialogTitle>
           <DialogDescription className="text-base">
@@ -208,6 +211,7 @@ export function EditProductDialog({
               <MoneyInput id="p-min" value={form.minPrice} onChange={(v) => set({ minPrice: v })} />
             </Field>
           </div>
+          <SpecsSection form={form} onChange={set} />
           <Field id="p-notes" label="Notas">
             <textarea
               id="p-notes"
@@ -218,7 +222,7 @@ export function EditProductDialog({
           </Field>
           <ErrorLine error={error} />
           <MissingFields missing={missing} />
-          <DialogFooter>
+          <DialogFooter className={TALL_FOOTER}>
             <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={busy}>
               Cancelar
             </Button>
@@ -242,7 +246,8 @@ export function NewProductDialog({ onClose, onDone }: Readonly<DialogProps>): Re
     costMode: 'each' as 'each' | 'lot',
     expectedPrice: '',
     minPrice: '',
-    ready: false
+    ready: false,
+    ...NO_SPECS
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -270,6 +275,7 @@ export function NewProductDialog({ onClose, onDone }: Readonly<DialogProps>): Re
           [lot ? 'totalPrice' : 'purchasePrice']: money(form.cost),
           expectedPrice: money(form.expectedPrice),
           minPrice: money(form.minPrice),
+          ...specsOf(form),
           status: form.ready ? 'for_sale' : 'in_progress'
         })
       })
@@ -282,7 +288,7 @@ export function NewProductDialog({ onClose, onDone }: Readonly<DialogProps>): Re
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className={WIDE}>
+      <DialogContent className={cn(WIDE, TALL)}>
         <DialogHeader>
           <DialogTitle className="text-2xl">Nuevo producto</DialogTitle>
           <DialogDescription className="text-base">
@@ -372,6 +378,7 @@ export function NewProductDialog({ onClose, onDone }: Readonly<DialogProps>): Re
               placeholder="Ej. Disco nuevo y limpieza"
             />
           </Field>
+          <SpecsSection form={form} onChange={set} />
           <label className="flex cursor-pointer items-center gap-3 text-base">
             <Checkbox
               checked={form.ready}
@@ -382,7 +389,7 @@ export function NewProductDialog({ onClose, onDone }: Readonly<DialogProps>): Re
           </label>
           <ErrorLine error={error} />
           <MissingFields missing={missing} />
-          <DialogFooter>
+          <DialogFooter className={TALL_FOOTER}>
             <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={busy}>
               Cancelar
             </Button>
@@ -486,10 +493,9 @@ export function SellDialog({
             </Field>
           </div>
           {belowMin && (
-            <p className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-base text-amber-900">
-              <TriangleAlert className="size-5 shrink-0" aria-hidden />
+            <InfoBar tone="warning">
               Está abajo de lo menos que aceptabas ({formatMoney(product.minPrice)}).
-            </p>
+            </InfoBar>
           )}
           {gain !== null && (
             <div className="grid grid-cols-2 gap-4 rounded-xl bg-muted/50 px-5 py-4 text-lg">
@@ -626,6 +632,7 @@ export function ToPartsDialog({
             />
           </Field>
           <ErrorLine error={error} />
+          <MissingFields missing={ok ? [] : [`cantidad (1 a ${product.quantity})`]} />
           <DialogFooter>
             <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={busy}>
               Cancelar
@@ -711,6 +718,7 @@ export function FromPartsDialog({
             <MoneyInput id="fp-cost" value={extraCost} onChange={setExtraCost} placeholder="0" />
           </Field>
           <ErrorLine error={error} />
+          <MissingFields missing={ok ? [] : [`cantidad (1 a ${max})`]} />
           <DialogFooter>
             <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={busy}>
               Cancelar

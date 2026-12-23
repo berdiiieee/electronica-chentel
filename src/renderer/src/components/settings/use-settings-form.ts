@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import { toast } from '@/hooks/use-toast'
 import type { AppSettings } from '@/types'
+import { UnsavedContext } from './unsaved'
 
 export interface SettingsForm<K extends keyof AppSettings> {
   form: Pick<AppSettings, K> | null
@@ -12,6 +13,9 @@ export interface SettingsForm<K extends keyof AppSettings> {
   saving: boolean
   save: () => Promise<void>
   discard: () => void
+  /** No se pudo cargar: qué pasó, y para pedirla otra vez */
+  loadError: string
+  reload: () => void
 }
 
 /**
@@ -23,6 +27,8 @@ export function useSettingsForm<K extends keyof AppSettings>(keys: readonly K[])
   const [form, setForm] = useState<Pick<AppSettings, K> | null>(null)
   const [saving, setSaving] = useState(false)
   const [all, setAll] = useState<AppSettings | null>(null)
+  const [loadError, setLoadError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const keyList = keys.join(',')
 
   useEffect(() => {
@@ -35,15 +41,16 @@ export function useSettingsForm<K extends keyof AppSettings>(keys: readonly K[])
         setAll(s)
       })
       .catch((err) =>
-        toast({
-          title: 'No se pudo cargar la configuración',
-          description: err instanceof Error ? err.message : undefined,
-          variant: 'destructive'
-        })
+        setLoadError(err instanceof Error ? err.message : 'No se pudo cargar la configuración')
       )
-  }, [keyList])
+  }, [keyList, attempt])
 
   const dirty = !!form && JSON.stringify(form) !== JSON.stringify(saved)
+  const reportUnsaved = useContext(UnsavedContext)
+  useEffect(() => {
+    reportUnsaved(dirty)
+    return () => reportUnsaved(false)
+  }, [dirty, reportUnsaved])
 
   async function save(): Promise<void> {
     if (!form) return
@@ -78,6 +85,11 @@ export function useSettingsForm<K extends keyof AppSettings>(keys: readonly K[])
     dirty,
     saving,
     save,
-    discard: () => setForm(saved)
+    discard: () => setForm(saved),
+    loadError,
+    reload: () => {
+      setLoadError('')
+      setAttempt((n) => n + 1)
+    }
   }
 }

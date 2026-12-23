@@ -1,3 +1,5 @@
+import { startActivity } from './activity'
+
 /**
  * Peticiones al sistema. La pantalla no habla con la red: todo pasa por el
  * proceso principal de Electron (window.chentel, ver src/preload/index.ts),
@@ -27,6 +29,11 @@ type ApiOptions = {
   retryDelayMs?: number
   /** No abrir el teclado del PIN si el servidor lo pide (revisiones en segundo plano) */
   noPinPrompt?: boolean
+  /**
+   * Revisión en segundo plano (estado de WhatsApp, respaldos, recordatorios): no sale en
+   * la barra de "Cargando…", porque nadie la pidió y confundiría.
+   */
+  quiet?: boolean
 }
 
 const isRetryableStatus = (status: number): boolean => [0, 502, 503, 504].includes(status)
@@ -59,8 +66,33 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   // Solo se reintentan lecturas; guardar dos veces podría duplicar datos
   const retry = options.retry ?? (method === 'GET' ? 2 : 0)
   const retryDelayMs = options.retryDelayMs ?? 400
-  let askedPin = false
+  // Lo que se está haciendo se dice arriba ("Guardando…" / "Cargando…"), salvo lo de fondo
+  const label = method === 'GET' ? 'Cargando…' : 'Guardando…'
+  const shown = !options.quiet && !options.noPinPrompt
+  let endActivity = shown ? startActivity(label) : () => undefined
+  const activity = {
+    // Mientras se teclea el PIN no se está guardando nada todavía
+    pause: () => endActivity(),
+    resume: () => {
+      if (shown) endActivity = startActivity(label)
+    }
+  }
+  try {
+    return await send<T>(method, path, options, retry, retryDelayMs, activity)
+  } finally {
+    endActivity()
+  }
+}
 
+async function send<T>(
+  method: string,
+  path: string,
+  options: ApiOptions,
+  retry: number,
+  retryDelayMs: number,
+  activity: { pause: () => void; resume: () => void }
+): Promise<T> {
+  let askedPin = false
   let attempt = 0
   for (;;) {
     const res = await window.chentel.request(method, path, options.body)
@@ -70,7 +102,10 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
 
     if (error.code === 'ADMIN_REQUIRED' && adminPrompt && !askedPin && !options.noPinPrompt) {
       askedPin = true
-      if (await adminPrompt()) continue
+      activity.pause()
+      const ok = await adminPrompt()
+      activity.resume()
+      if (ok) continue
       throw new ApiError('Se necesita el PIN del encargado.', 403, { code: 'ADMIN_CANCELLED' })
     }
 

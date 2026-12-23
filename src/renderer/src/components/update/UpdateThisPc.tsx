@@ -18,7 +18,7 @@ export function UpdateThisPc({
   const { state } = update
 
   const message = (text: string): ReactElement => (
-    <p className="max-w-lg text-lg text-muted-foreground">{text}</p>
+    <p className="text-lg text-muted-foreground">{text}</p>
   )
 
   switch (state.status) {
@@ -26,26 +26,30 @@ export function UpdateThisPc({
       return message(state.reason)
     case 'checking':
       return (
-        <p className="flex items-center gap-2 text-lg font-semibold">
+        <p className="flex items-center gap-2 text-lg font-semibold text-foreground">
           <Loader2 className="size-5 animate-spin" aria-hidden /> Buscando la versión nueva…
         </p>
       )
     case 'downloading':
       return (
-        <p className="flex items-center gap-2 text-lg font-semibold">
+        <p className="flex items-center gap-2 text-lg font-semibold text-foreground">
           <Loader2 className="size-5 animate-spin" aria-hidden /> Bajando la versión {state.version}
           … {state.percent}%
         </p>
       )
     case 'ready':
-      return <InstallUpdateButton version={state.version} isPrincipal={isPrincipal} size="lg" />
+      return (
+        <div>
+          <InstallUpdateButton version={state.version} isPrincipal={isPrincipal} size="lg" />
+        </div>
+      )
     case 'installing':
       return message(
         `Instalando la versión ${state.version}… El programa se cierra y se abre solo.`
       )
     default:
       return (
-        <div className="flex flex-col items-center gap-3">
+        <div className="flex flex-col items-start gap-4">
           {state.status === 'error' && (
             <UpdateError message={state.message} detail={state.detail} large />
           )}

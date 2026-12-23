@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { Link } from 'react-router-dom'
 import { BellRing, Check, Loader2 } from 'lucide-react'
+import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -89,18 +90,19 @@ export function RemindersDialog({ onClose }: Readonly<{ onClose: () => void }>):
           <DialogDescription className="text-base">
             {data
               ? `Equipos listos o sin arreglo que llevan ${daysLabel(data.days).toLowerCase()} o más sin que pasen por ellos (desde el aviso o el último recordatorio).`
-              : 'Cargando…'}{' '}
+              : 'Equipos listos que nadie ha recogido.'}{' '}
             Nada se manda solo: tú decides a quién.
           </DialogDescription>
         </DialogHeader>
 
         {error && (
-          <p
-            role="alert"
-            className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
-          >
-            {error}
-          </p>
+          <LoadError
+            error={error}
+            onRetry={() => {
+              setError('')
+              load()
+            }}
+          />
         )}
         {!data && !error && (
           <p className="flex items-center gap-2 py-6 text-lg text-muted-foreground">

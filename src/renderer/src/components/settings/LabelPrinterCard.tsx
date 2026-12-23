@@ -1,15 +1,17 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
-import { Printer, RotateCw } from 'lucide-react'
+import { useEffect, useState, type ReactElement } from 'react'
+import { LayoutTemplate, Printer, RotateCw, Scan, Tag } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { RadioCards, type RadioCardOption } from '@/components/common/RadioCards'
+import { InfoBar } from '@/components/common/InfoBar'
 import { toast } from '@/hooks/use-toast'
-import { SettingsCard } from './SettingsCard'
+import { withActivity } from '@/lib/activity'
+import { OptionSelect } from './OptionSelect'
+import { SettingsExpander, SettingsGroup, SettingsRow } from './rows'
 import { LabelLayoutEditor } from './LabelLayoutEditor'
 
 const ASK = '__dialogo__'
 
 type PrintMode = Awaited<ReturnType<typeof window.chentel.getLabelPrintMode>>
-const MODES: RadioCardOption<PrintMode>[] = [
+const MODES: { value: PrintMode; label: string; hint: string }[] = [
   {
     value: 'vertical',
     label: 'Forma 1 (recomendada)',
@@ -23,32 +25,6 @@ const MODES: RadioCardOption<PrintMode>[] = [
   { value: 'horizontal', label: 'Forma 3', hint: 'La primera forma (en la DYMO salió en blanco).' }
 ]
 
-/** Paso numerado, igual que en "Nueva nota" */
-function Step({
-  n,
-  title,
-  description,
-  children
-}: Readonly<{
-  n: number
-  title: string
-  description?: string
-  children: ReactNode
-}>): ReactElement {
-  return (
-    <section className="flex flex-col gap-3 border-t border-border pt-5 first:border-t-0 first:pt-0">
-      <h3 className="flex items-center gap-3 text-lg font-bold">
-        <span className="flex size-7 items-center justify-center rounded-full bg-secondary text-base">
-          {n}
-        </span>
-        {title}
-      </h3>
-      {description && <p className="text-base text-muted-foreground">{description}</p>}
-      {children}
-    </section>
-  )
-}
-
 /**
  * Etiquetas de ESTA PC (la DYMO): impresora, forma de mandarla y cómo se acomoda.
  * Con una impresora elegida, "Imprimir etiqueta" va directo sin el diálogo del
@@ -59,8 +35,9 @@ export function LabelPrinterCard(): ReactElement {
   const [selected, setSelected] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState<PrintMode | null>(null)
+  const [searching, setSearching] = useState(false)
 
-  async function refresh(): Promise<void> {
+  async function refresh(): Promise<number> {
     const [list, current, currentMode] = await Promise.all([
       window.chentel.listPrinters(),
       window.chentel.getLabelPrinter(),
@@ -69,6 +46,23 @@ export function LabelPrinterCard(): ReactElement {
     setPrinters(list)
     setSelected(current)
     setMode(currentMode)
+    return list.length
+  }
+
+  async function searchAgain(): Promise<void> {
+    setSearching(true)
+    try {
+      const count = await withActivity('Buscando impresoras…', refresh)
+      if (count === 0)
+        toast({
+          title: 'No se encontró ninguna impresora',
+          description: 'Conecta y prende la DYMO, y busca de nuevo.',
+          variant: 'destructive'
+        })
+      else toast({ title: count === 1 ? 'Hay 1 impresora' : `Hay ${count} impresoras` })
+    } finally {
+      setSearching(false)
+    }
   }
 
   useEffect(() => {
@@ -89,12 +83,16 @@ export function LabelPrinterCard(): ReactElement {
   async function chooseMode(value: PrintMode): Promise<void> {
     await window.chentel.setLabelPrintMode(value)
     setMode(value)
+    toast({
+      title: `Se va a imprimir con la ${MODES.find((m) => m.value === value)?.label ?? 'forma elegida'}`,
+      description: 'Da “Imprimir prueba” para ver cómo sale.'
+    })
   }
 
   async function test(): Promise<void> {
     setBusy(true)
     try {
-      const r = await window.chentel.printTestLabel()
+      const r = await withActivity('Imprimiendo…', () => window.chentel.printTestLabel())
       if (r.ok) toast({ title: 'Etiqueta de prueba enviada' })
       else if (!r.cancelled)
         toast({ title: 'No se imprimió', description: r.error, variant: 'destructive' })
@@ -104,79 +102,90 @@ export function LabelPrinterCard(): ReactElement {
   }
 
   const missing = selected && printers && !printers.some((p) => p.name === selected)
-  const options: RadioCardOption<string>[] = [
-    { value: ASK, label: 'Preguntar cada vez (diálogo del sistema)' },
-    ...(printers ?? []).map((p) => ({ value: p.name, label: p.displayName, icon: Printer }))
+  const chosen = printers?.find((p) => p.name === selected)
+  const options = [
+    { value: ASK, label: 'Preguntar cada vez' },
+    ...(printers ?? []).map((p) => ({ value: p.name, label: p.displayName })),
+    // La elegida sigue en la lista aunque esté apagada, para que se vea cuál es
+    ...(missing ? [{ value: selected, label: `${selected} (no aparece)` }] : [])
   ]
+  const printerText =
+    printers === null
+      ? 'Buscando impresoras…'
+      : selected
+        ? `Imprime directo en “${chosen?.displayName ?? selected}”, sin preguntar`
+        : 'Se abre la ventana de Windows para elegir impresora cada vez'
 
   return (
-    <SettingsCard
+    <SettingsGroup
       title="Etiquetas (DYMO)"
-      description="La impresora de etiquetas de esta computadora y cómo sale la etiqueta. Cada PC guarda lo suyo."
+      description="La impresora de esta computadora y cómo sale la etiqueta. Cada PC guarda lo suyo."
     >
-      <div className="flex flex-col gap-5">
-        <Step
-          n={1}
-          title="Impresora"
-          description="Si eliges la DYMO aquí, el botón “Imprimir etiqueta” imprime directo, sin preguntar."
+      {missing && (
+        <InfoBar tone="warning" title="No aparece la impresora.">
+          Revisa que “{selected}” esté conectada y prendida, y busca de nuevo.
+        </InfoBar>
+      )}
+      <SettingsRow
+        id="opt-impresora"
+        icon={Printer}
+        title="Impresora de etiquetas"
+        description={printerText}
+      >
+        <OptionSelect
+          label="Impresora de etiquetas"
+          value={printers === null ? null : (selected ?? ASK)}
+          options={options}
+          onChange={(v) => void choose(v === ASK ? null : v)}
+          placeholder="Buscando…"
+        />
+        <Button
+          variant="outline"
+          size="icon"
+          title="Buscar impresoras de nuevo"
+          aria-label="Buscar impresoras de nuevo"
+          disabled={searching}
+          onClick={() => void searchAgain()}
         >
-          {printers === null ? (
-            <p className="text-base text-muted-foreground">Buscando impresoras…</p>
-          ) : (
-            <>
-              <RadioCards
-                label="Impresora de etiquetas"
-                options={options}
-                value={selected ?? ASK}
-                onChange={(v) => void choose(v === ASK ? null : v)}
-              />
-              {printers.length === 0 && (
-                <p className="text-base text-muted-foreground">
-                  No se encontró ninguna impresora. Conecta y prende la DYMO, y da “Buscar de
-                  nuevo”.
-                </p>
-              )}
-              {missing && (
-                <p className="text-base font-semibold text-warning">
-                  La impresora elegida (“{selected}”) no aparece: revisa que esté conectada y
-                  prendida.
-                </p>
-              )}
-            </>
-          )}
-          <div>
-            <Button variant="outline" onClick={() => void refresh()}>
-              <RotateCw aria-hidden /> Buscar de nuevo
-            </Button>
-          </div>
-        </Step>
-
-        <Step
-          n={2}
-          title="Forma de imprimir"
-          description="Si la etiqueta sale en blanco, girada o muy chiquita, elige otra forma y da “Imprimir prueba”."
-        >
-          <RadioCards
-            label="Forma de imprimir"
-            options={MODES}
-            value={mode}
-            onChange={chooseMode}
-          />
-        </Step>
-
-        <Step n={3} title="Acomodar la etiqueta">
-          <LabelLayoutEditor />
-        </Step>
-
-        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-5">
-          <Button disabled={busy} onClick={() => void test()}>
-            <Printer aria-hidden /> {busy ? 'Imprimiendo…' : 'Imprimir prueba'}
-          </Button>
-          <p className="text-base text-muted-foreground">
-            Sale la etiqueta de prueba con un marco en la orilla.
-          </p>
-        </div>
-      </div>
-    </SettingsCard>
+          <RotateCw className={searching ? 'animate-spin' : undefined} aria-hidden />
+        </Button>
+      </SettingsRow>
+      <SettingsRow
+        id="opt-forma"
+        icon={Scan}
+        title="Forma de imprimir"
+        description={
+          <>
+            {MODES.find((m) => m.value === mode)?.hint} Si sale en blanco, girada o muy chiquita,
+            prueba otra.
+          </>
+        }
+      >
+        <OptionSelect
+          label="Forma de imprimir"
+          value={mode}
+          options={MODES}
+          onChange={(v) => void chooseMode(v)}
+        />
+      </SettingsRow>
+      <SettingsExpander
+        id="opt-acomodo"
+        icon={LayoutTemplate}
+        title="Acomodar la etiqueta"
+        description="Márgenes, diseño y tamaño de letra, con vista previa"
+      >
+        <LabelLayoutEditor />
+      </SettingsExpander>
+      <SettingsRow
+        id="opt-prueba"
+        icon={Tag}
+        title="Etiqueta de prueba"
+        description="Sale con un marco en la orilla, para ver si algún lado se corta"
+      >
+        <Button disabled={busy} onClick={() => void test()}>
+          <Printer aria-hidden /> {busy ? 'Imprimiendo…' : 'Imprimir prueba'}
+        </Button>
+      </SettingsRow>
+    </SettingsGroup>
   )
 }

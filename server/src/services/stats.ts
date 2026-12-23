@@ -58,6 +58,7 @@ export async function loadStats(range: Range, now: Date = new Date()): Promise<S
         deposit: true,
         depositAt: true,
         depositUsedAt: true,
+        date: true,
         items: { select: { status: true, deliveredAt: true } }
       }
     })
@@ -69,6 +70,7 @@ export async function loadStats(range: Range, now: Date = new Date()): Promise<S
         amount: num(n.deposit),
         at: n.depositAt as Date,
         usedAt: n.depositUsedAt,
+        receivedAt: n.date,
         waiting: n.items.some(
           (i) => i.status === 'completed' || (i.status === 'unrepairable' && !i.deliveredAt)
         )

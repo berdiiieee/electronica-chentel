@@ -9,6 +9,8 @@ import {
 } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, Loader2, Minus, PackagePlus, Pencil, Plus, Trash2 } from 'lucide-react'
+import { InfoBar } from '@/components/common/InfoBar'
+import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -192,30 +194,25 @@ export default function Partes(): ReactElement {
         value={tab}
         onChange={setTab}
         label="Existencia de las partes"
-        counts={loading && parts.length === 0 ? null : counts}
+        counts={(loading || error) && parts.length === 0 ? null : counts}
       />
 
-      {error && (
-        <p
-          role="alert"
-          className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
-        >
-          {error}
-        </p>
-      )}
+      {error && !loading && <LoadError error={error} onRetry={() => void load()} />}
 
       {loading && parts.length === 0 ? (
         <p className="flex items-center gap-2 py-10 text-lg text-muted-foreground">
           <Loader2 className="size-5 animate-spin" aria-hidden /> Cargando partes…
         </p>
       ) : shown.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border px-6 py-14 text-center text-lg text-muted-foreground">
-          {q
-            ? `No hay partes ${tab === 'available' ? 'disponibles' : 'agotadas'} que coincidan con “${search.trim()}”.`
-            : tab === 'available'
-              ? 'No hay partes disponibles.'
-              : 'No hay partes agotadas.'}
-        </div>
+        !(error && parts.length === 0) && (
+          <div className="rounded-2xl border border-dashed border-border px-6 py-14 text-center text-lg text-muted-foreground">
+            {q
+              ? `No hay partes ${tab === 'available' ? 'disponibles' : 'agotadas'} que coincidan con “${search.trim()}”.`
+              : tab === 'available'
+                ? 'No hay partes disponibles.'
+                : 'No hay partes agotadas.'}
+          </div>
+        )
       ) : (
         <TableScroll key={tab} rows={shown.length}>
           <table className={TABLE} aria-label="Partes">
@@ -578,14 +575,7 @@ function UseDialog({
               </Button>
             )}
           </div>
-          {error && (
-            <p
-              role="alert"
-              className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
-            >
-              {error}
-            </p>
-          )}
+          {error && <InfoBar tone="error">{error}</InfoBar>}
           <MissingFields missing={missing} />
           <DialogFooter>
             <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={busy}>
@@ -683,14 +673,7 @@ function NewPartDialog({
               <MoneyInput id="np-price" value={price} onChange={setPrice} />
             </div>
           </div>
-          {error && (
-            <p
-              role="alert"
-              className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
-            >
-              {error}
-            </p>
-          )}
+          {error && <InfoBar tone="error">{error}</InfoBar>}
           <MissingFields missing={missing} />
           <DialogFooter>
             <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={busy}>
@@ -786,14 +769,7 @@ function EditPartDialog({
               <MoneyInput id="ep-price" value={price} onChange={setPrice} />
             </div>
           </div>
-          {error && (
-            <p
-              role="alert"
-              className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800"
-            >
-              {error}
-            </p>
-          )}
+          {error && <InfoBar tone="error">{error}</InfoBar>}
           <MissingFields missing={missing} />
           <DialogFooter>
             <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={busy}>

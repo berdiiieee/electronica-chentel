@@ -1,13 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactElement, type Ref } from 'react'
-import {
-  ArrowLeft,
-  CircleCheck,
-  Plus,
-  Search,
-  TriangleAlert,
-  UserPlus,
-  UserRound
-} from 'lucide-react'
+import { ArrowLeft, CircleCheck, Plus, Search, UserPlus, UserRound } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -17,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { formatDate, formatPhone, onlyDigits } from '@/lib/format'
 import type { ClientSearchResult, NotePage, ServiceNote } from '@/types'
 import { Link } from 'react-router-dom'
+import { InfoBar } from '@/components/common/InfoBar'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import {
   clientPhones,
@@ -290,18 +283,26 @@ function SelectedClientCard({
  */
 function AlreadyInShop({ clientId }: Readonly<{ clientId: string }>): ReactElement | null {
   const [notes, setNotes] = useState<ServiceNote[]>([])
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     let alive = true
     api<NotePage>(`/service-notes?clientId=${encodeURIComponent(clientId)}&limit=50`)
       .then((page) => {
-        if (alive)
-          setNotes(page.notes.filter((n) => n.status === 'pending' || n.status === 'completed'))
+        if (!alive) return
+        setNotes(page.notes.filter((n) => n.status === 'pending' || n.status === 'completed'))
+        setFailed(false)
       })
-      .catch(() => alive && setNotes([]))
+      .catch(() => {
+        if (!alive) return
+        setNotes([])
+        setFailed(true)
+      })
     return () => {
       alive = false
     }
   }, [clientId])
+  if (failed)
+    return <InfoBar>No se pudo revisar si ya tiene equipos aquí: míralo en sus notas.</InfoBar>
   if (notes.length === 0) return null
   const items = notes.flatMap((n) =>
     n.items
@@ -310,32 +311,32 @@ function AlreadyInShop({ clientId }: Readonly<{ clientId: string }>): ReactEleme
   )
   const ready = items.filter((x) => x.item.status === 'completed').length
   return (
-    <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3" role="status">
-      <p className="flex items-center gap-2 text-base font-semibold text-amber-900">
-        <TriangleAlert className="size-5 shrink-0" aria-hidden />
-        Ya tiene {items.length === 1 ? '1 equipo' : `${items.length} equipos`} aquí
-        {ready > 0 && ` (${ready === 1 ? '1 listo' : `${ready} listos`} para entregar)`}. ¿Viene a
-        recoger?
-      </p>
-      <ul className="mt-2 flex flex-col gap-1.5">
-        {items.slice(0, 5).map(({ note, item }) => (
-          <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base">
-            <span className="font-mono font-bold">
-              {note.items.length > 1 ? `${note.ticketNumber}-${item.letter}` : note.ticketNumber}
-            </span>
-            <span className="min-w-0 truncate">{deviceLabel(item) || 'Aparato'}</span>
-            <StatusBadge status={item.status} />
-            <span className="text-muted-foreground">{daysLabel(daysSince(note.date))}</span>
-            <Link
-              to={`/notes/${note.id}`}
-              className="ml-auto font-semibold text-foreground underline underline-offset-4"
-            >
-              Abrir nota
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <InfoBar
+      tone="warning"
+      title={`Ya tiene ${items.length === 1 ? '1 equipo' : `${items.length} equipos`} aquí${
+        ready > 0 ? ` (${ready === 1 ? '1 listo' : `${ready} listos`} para entregar)` : ''
+      }. ¿Viene a recoger?`}
+      details={
+        <ul className="flex flex-col gap-1.5">
+          {items.slice(0, 5).map(({ note, item }) => (
+            <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base">
+              <span className="font-mono font-bold">
+                {note.items.length > 1 ? `${note.ticketNumber}-${item.letter}` : note.ticketNumber}
+              </span>
+              <span className="min-w-0 truncate">{deviceLabel(item) || 'Aparato'}</span>
+              <StatusBadge status={item.status} />
+              <span className="text-muted-foreground">{daysLabel(daysSince(note.date))}</span>
+              <Link
+                to={`/notes/${note.id}`}
+                className="ml-auto font-semibold text-foreground underline underline-offset-4"
+              >
+                Abrir nota
+              </Link>
+            </li>
+          ))}
+        </ul>
+      }
+    />
   )
 }
 
@@ -467,10 +468,9 @@ export function PhoneChooser({
               : phoneHint(digits.length)}
           </p>
           {value.takenBy && (
-            <p className="flex items-center gap-2 rounded-lg border-2 border-amber-300 bg-amber-50 px-3 py-2 text-base text-foreground">
-              <TriangleAlert className="size-5 shrink-0 text-warning" aria-hidden />
+            <InfoBar tone="warning">
               Ese número ya es de <strong>{value.takenBy}</strong>. Elige otro o cambia de cliente.
-            </p>
+            </InfoBar>
           )}
         </div>
       )}
@@ -611,20 +611,21 @@ function NewClientForm({
       </label>
 
       {existing && (
-        <div className="flex items-center gap-3 rounded-lg border-2 border-amber-300 bg-amber-50 px-4 py-3">
-          <TriangleAlert className="size-6 shrink-0 text-warning" aria-hidden />
-          <p className="flex-1 text-base text-foreground">
-            Este teléfono ya está registrado a nombre de <strong>{existing.name}</strong>.
-          </p>
-          <Button
-            onClick={() => {
-              onChange(existingChoice(existing))
-              onDone?.()
-            }}
-          >
-            Usar a {existing.name.split(' ')[0]}
-          </Button>
-        </div>
+        <InfoBar
+          tone="warning"
+          action={
+            <Button
+              onClick={() => {
+                onChange(existingChoice(existing))
+                onDone?.()
+              }}
+            >
+              Usar a {existing.name.split(' ')[0]}
+            </Button>
+          }
+        >
+          Este teléfono ya está registrado a nombre de <strong>{existing.name}</strong>.
+        </InfoBar>
       )}
     </div>
   )
