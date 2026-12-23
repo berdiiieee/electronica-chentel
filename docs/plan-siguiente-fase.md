@@ -145,9 +145,33 @@ Lo de la sección 7 está hecho, con estas diferencias y detalles:
 - Imprimir en la **DYMO real** (Revisión 2 también lo esperaba) y elegirla en Configuración → Impresora de etiquetas.
 - Una nota con 2 aparatos de punta a punta en la Mac (recibir, etiquetas, listo, entregar uno y luego el otro).
 
+## 2.4 Estado de D (D1–D3 hechas en la Mac y en GitHub Actions; falta D4 en Windows real)
+
+Rama `windows/fase-d` (sale de `main` ya juntado). Lo de la sección 8.4 está hecho, con estas diferencias y detalles:
+- **D1 — Instalador:** `.github/workflows/windows.yml` (windows-latest, Node 24, acciones v7). Corre con una rama `windows/*`, a mano, o con una etiqueta `v*`. `npm ci` → `npm test` (pasan en Windows) → `build:win` → revisa que vaya el motor de Prisma de Windows (no el de Mac) y `app-update.yml` → sube `chentel-<versión>-setup.exe` como *artifact* (14 días). `nsis.perMachine: true`. Cada sistema empaca solo su motor de Prisma (`win.files` / `mac.files` en `electron-builder.yml`). Primera corrida: [#51193511806](https://github.com/berdiiieee/electronica-chentel/actions/runs/51193511806), 107 MB.
+- **D2 — Actualizaciones:** `electron-updater` en `src/main/updater.ts` (solo en la app instalada en Windows; en desarrollo y Mac queda "off"). Revisa al minuto de abrir y cada 4 h, baja sola, aviso verde arriba (`components/update/UpdateBanner.tsx`) + "Reiniciar y actualizar" con confirmación (`InstallUpdateButton.tsx`); se instala sola al cerrar. Antes de instalar, `controller.stopForUpdate()` detiene el servidor en orden; si el instalador no arranca, el servidor se levanta de nuevo. Configuración → **"Versión del programa"** (`settings/UpdateCard.tsx`) con "Buscar versión nueva". Publicar: `publish` de GitHub con `releaseType: draft`; con una etiqueta `v*` el workflow revisa que coincida con `package.json` y sube un Release **en borrador**. Guía: [docs/publicar-version.md](publicar-version.md).
+- **Dos PCs y versiones:** `server/src/lib/app-version.ts` (`versionGap`) decide quién va atrás; el estado `mismatch` trae `gap`. Si la secundaria va atrás: "Actualizar esta PC" (`UpdateThisPc.tsx`); si va adelante: "Actualiza la PC Taller".
+- **Migraciones solo hacia adelante:** `runMigrations` lanza `NewerDatabaseError` si la base tiene migraciones que el programa no conoce (no toca nada, ni la copia previa) → pantalla "Hay que actualizar el programa en esta PC". **Restaurar** un respaldo de una versión más nueva también se rechaza antes de cambiar nada (`assertNotNewer` en `restore.ts`).
+- **D3 — Red "Pública":** `src/main/network-profile.ts` (PowerShell `Get-NetConnectionProfile`) + `server/src/lib/network-profile.ts` (lectura, con pruebas). En la principal, la tarjeta "PCs enlazadas" muestra `PublicNetworkWarning` con los pasos de Windows 11 (y 10) para cambiarla a Privada.
+- **No hizo falta código** para: usuario con acentos (el usuario dijo que no tiene; la Mac ya corre con una ruta con "í"), OneDrive (no tiene), DPAPI (ya estaba en B). Se prueban en D4.
+- **Para probar sin Windows** (e2e, solo sin empacar): `CHENTEL_E2E_FAKE_UPDATE=1.1.0` (finge una versión ya bajada), `CHENTEL_E2E_FAKE_NETWORK=Public`, y `CHENTEL_E2E_FAKE_VERSION` (ya existía).
+
+**Pruebas:** `npm test` (110: además, versiones entre PCs, base y respaldo de versión más nueva, perfil de red, programa anterior). e2e nuevas: `d-actualizacion.mjs`, `d-red-publica.mjs`, `d-base-nueva.mjs`, `d-importar-anterior.mjs` (comandos en su encabezado); `dos-pcs.mjs` ahora prueba los dos sentidos de "versiones distintas". Todas las anteriores siguen pasando (con `E2E_DB`, trampa 14).
+
+**Después de instalar D1 en Windows** (sesión 2, a pedido del usuario):
+- **DYMO salió en blanco** con "Imprimir prueba" (D1 usaba `pageSize` horizontal 88.9 × 28.6 mm). Ahora hay **tres formas de imprimir** (`src/main/label-print.ts`, se guarda en `config.json` → `labelPrintMode`), y se eligen en Configuración → Impresora de etiquetas → "Forma de imprimir": **Forma 1** (por defecto) `landscape: true` con la página vertical 28.6 × 88.9 mm, como la define el controlador de DYMO para la 30252; **Forma 2** `landscape: true` con el tamaño que tenga el controlador; **Forma 3** la de D1. La usan las etiquetas de equipo y la de recuperación. Falta probarla con la DYMO real (D4).
+- **Traer datos del programa anterior** (cambia la decisión de "empezar de cero", sección 3): el programa viejo era una base de Access (`Servicio.accdb`, tablas `Cliente` y `Servicio`; también `Fotos` y `Usuario`, que **no** se leen). Se lee con `mdb-reader` (JS puro, versión fija 3.2.2; es ESM y se carga con `import()` como Baileys).
+  - `server/src/lib/legacy-format.ts`: convierte, sin tocar la base. Fechas largas en español ("lunes, 18 de noviembre de 2024") y cortas con "p. m."; costo "0" = sin costo; clientes con el mismo teléfono (últimos 10 dígitos) se juntan con el nombre del que tiene la nota más reciente; los apellidos "NA"/"X" se quitan. Estado: con fecha de entrega → entregada; si no, "Avisado = SI" → lista; si no, pendiente. Notas "NO" → vacío.
+  - `server/src/services/legacy-import.ts`: resumen (`/api/legacy-import/preview`) y traerlos (`/api/legacy-import/run`, con PIN), **solo en el canal local de la principal**. Antes de traerlos guarda una copia (`VACUUM INTO` en `antes-de-importar/`). Cada nota conserva su folio viejo (`ticketSeq` = Id, aparato A); las entregadas llevan garantía; el contador sigue después del folio más alto. **Se puede repetir**: no duplica (guarda los folios traídos en `internal.legacyImport`) y solo avanza las que avanzaron (pendiente → lista → entregada). Un folio que ya existe en el programa nuevo y no vino del viejo **no se pisa**: se avisa en el resumen.
+  - Interfaz: Configuración → **"Traer datos del programa anterior"** (`settings/LegacyImportCard.tsx`, solo en la principal): elegir el archivo → resumen → "Traer los datos" (PIN y confirmación). Las fotos no se traen (todavía no hay fotos en el programa nuevo).
+  - Los folios viejos empiezan en números bajos, como el programa nuevo: si en Windows hicieron muchas notas de prueba antes de traer los datos, alguna puede chocar (se avisa). Lo más limpio es traer los datos en una base sin notas.
+  - **Nunca** poner el archivo del usuario, capturas o datos de él en el repo: tiene datos reales de clientes. Las pruebas usan datos inventados (`server/test/legacy-import.test.ts`); la e2e `d-importar-anterior.mjs` recibe la ruta de una copia por variable y sus capturas quedan en la carpeta temporal.
+
+**Ojo:** en Actions, npm avisa que los scripts de instalación (`postinstall` de Prisma, etc.) "aún no están cubiertos por `allowScripts`". Hoy corren; si una versión futura de npm los bloquea por defecto, el `prisma generate` del `postinstall` no correría y el build fallaría: habría que aprobarlos (`npm install-scripts approve …`).
+
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
-- **SQLite local**, sin servidor externo. **Empezar de cero:** el folio inicial se elige en la configuración inicial y no se importa nada del sistema anterior en Java.
+- **SQLite local**, sin servidor externo. ~~Empezar de cero~~ **Cambió (sesión 2):** el usuario pidió traer los clientes y las notas del programa anterior (base de Access), las viejas tal cual, y que el folio siga después del último (sección 2.4).
 - **Dos PCs con la misma información:**
   - La **principal** tiene la base y manda los WhatsApp.
   - La **segunda** se conecta por la red del local.
@@ -491,13 +515,13 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
 
 ## 8. Lo que sigue (empieza aquí)
 
-Estado al 22 dic 2026: A1, A2, B y C están **hechas y probadas en la Mac** (97 pruebas vitest, e2e con la app real). Falta lo que solo puede hacer el usuario (revisiones a mano), juntar las ramas y la fase D.
+Estado al 22 dic 2026 (sesión 2): A1, A2, B y C están en `main` y en GitHub. D1, D2 y D3 están hechas en `windows/fase-d` (sección 2.4). Falta lo que solo puede hacer el usuario: las revisiones a mano (R4, R3, R2) y la prueba en Windows real (D4).
 
 **Orden de trabajo:**
-1. **Revisiones 2, 3 y 4 con el usuario** (8.1). Corregir lo que salga.
-2. **Juntar ramas** en `main` y, si el usuario lo autoriza, **subir a GitHub** (8.2).
-3. **Preguntas de D** (8.3), con `AskUserQuestion`, antes de escribir código de D.
-4. **Fase D** (8.4), en sub-fases con su revisión cada una.
+1. ~~Juntar ramas y subir~~ (hecho, 8.2) · ~~Preguntas de D~~ (hecho, sección 3) · ~~D1–D3~~ (hecho, 2.4).
+2. **Revisiones 4, 3 y 2 con el usuario** (8.1), en ese orden (lo eligió él). Lo de imprimir en la DYMO pasa a D4.
+3. **D4 en la PC con Windows 11** (8.4): instalar el *artifact* de Actions, todo lo de la lista, y la primera actualización real (publicar una versión de prueba, preguntando: el Release es público).
+4. Juntar `windows/fase-d` en `main` cuando D4 pase (o antes, si el usuario quiere sacar la primera versión).
 5. Después: funciones de negocio por preguntar (8.5).
 
 **Reglas que siguen valiendo** (sección 1): todo en español; preguntar seguido; **nunca push sin que lo pida**; **pregunta antes de cada commit** (el permiso de "commits sin preguntar" fue solo para la rama de C); nunca WhatsApp reales en pruebas; nunca subir `.env`, `.dev-data/`, `dist/`.
@@ -594,6 +618,11 @@ Rama nueva (p. ej. `windows/fase-d`) desde `main` ya juntado. Sub-fases con revi
 - Restaurar un respaldo en Taller. Desinstalar y reinstalar (los datos deben quedarse en `AppData`; la regla del firewall se recrea).
 - Actualizar de una versión a la siguiente en las dos PCs (D2).
 - Revisar puertos abiertos (`netstat -ano | findstr 4780`) y que sin llave el canal de red responda 401.
+- **Solo hay una PC con Windows** (decisión del usuario): Taller en Windows y, para la red, la Mac como Mostrador (`npm run dev` con otra carpeta de datos) o dejarlo para cuando haya segunda PC. Instalación para toda la PC: Windows pide administrador (el usuario lo es).
+- **Red "Pública":** si la red de la PC está como Pública, debe salir el aviso en Configuración → PCs enlazadas; cambiarla a Privada y "revisar de nuevo". Revisar que `netsh` creó la regla "Electronica Chentel" (`netsh advfirewall firewall show rule name="Electronica Chentel"`).
+- **DYMO en Windows:** elegir la DYMO en "Impresora de etiquetas" y probar Forma 1, 2 y 3 con "Imprimir prueba" (2.4). Anotar cuál sale bien y, si es la 2 o la 3, pensar en dejarla por defecto. Si ninguna, revisar `[etiqueta]` en `main.log`.
+- **Traer el programa anterior:** en Taller, con el programa viejo cerrado, Configuración → "Traer datos del programa anterior" → elegir `Servicio.accdb` → revisar el resumen (la siguiente nota debe ser la que sigue al último folio del programa viejo) → traer. Revisar unas notas a mano (nombres, teléfonos, estados, entregadas con garantía) y que la siguiente nota nueva sea la que dijo el resumen.
+- **Primera actualización real:** subir a 1.0.1, etiqueta `v1.0.1` (ver `docs/publicar-version.md`), publicar el borrador y ver que la PC la baje, avise y se instale con "Reiniciar y actualizar" (y al cerrar). Revisar `AppData\Roaming\Electronica Chentel\logs\main.log` (`[update]`).
 
 ### 8.5 Después de D: funciones de negocio por preguntar
 

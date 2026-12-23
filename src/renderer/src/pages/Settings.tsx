@@ -17,6 +17,8 @@ import { SecurityCard } from '@/components/settings/SecurityCard'
 import { HistoryCard } from '@/components/settings/HistoryCard'
 import { BackupsCard } from '@/components/settings/BackupsCard'
 import { LabelPrinterCard } from '@/components/settings/LabelPrinterCard'
+import { UpdateCard } from '@/components/settings/UpdateCard'
+import { LegacyImportCard } from '@/components/settings/LegacyImportCard'
 import { useLocation } from 'react-router-dom'
 
 export default function Settings(): ReactElement {
@@ -39,6 +41,8 @@ export default function Settings(): ReactElement {
       <div id="respaldos" className="scroll-mt-6">
         <BackupsCard />
       </div>
+      <UpdateCard />
+      <LegacyImportCard />
       <SecurityCard />
       <TrashCard />
       <HistoryCard />

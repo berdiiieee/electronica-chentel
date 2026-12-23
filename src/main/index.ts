@@ -6,6 +6,7 @@ import { resolvePaths } from './paths'
 import log, { setupLogger } from './logger'
 import { AppController } from './app-controller'
 import { registerApiBridge } from './api-bridge'
+import { Updater } from './updater'
 
 app.commandLine.appendSwitch('disable-gpu')
 app.commandLine.appendSwitch('disable-software-rasterizer')
@@ -92,9 +93,17 @@ if (!app.requestSingleInstanceLock()) {
     )
     session.defaultSession.setPermissionCheckHandler(() => false)
 
-    controller = new AppController(paths)
-    registerApiBridge(controller)
-    controller.start()
+    const ctl = new AppController(paths)
+    controller = ctl
+    const updater = new Updater({
+      beforeInstall: () => ctl.stopForUpdate(),
+      onInstallFailed: () => {
+        if (!ctl.isRunning()) ctl.start()
+      }
+    })
+    registerApiBridge(ctl, updater)
+    ctl.start()
+    void updater.start()
 
     // F12 abre las herramientas solo en desarrollo; Ctrl+R no recarga en la instalada
     app.on('browser-window-created', (_, window) => {

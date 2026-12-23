@@ -71,6 +71,18 @@ function descendants(pid) {
   return out
 }
 
+/** Espera a que el canal de red de la principal ya no responda (se cerró). */
+async function waitPrincipalDown() {
+  for (let i = 0; i < 40; i++) {
+    try {
+      await lanGet('/api/health')
+      await sleep(250)
+    } catch {
+      break
+    }
+  }
+}
+
 async function typePin(app, pin) {
   await app.waitFor(`document.body.innerText.includes('PIN del encargado')`, 'teclado del PIN')
   for (const d of pin) await app.key(d)
@@ -186,16 +198,32 @@ try {
     await S.js(`document.body.innerText.includes('Principal: 9.9.9')`),
     'la secundaria avisa que las versiones son distintas (principal 9.9.9)'
   )
+  check(
+    await S.js(
+      `document.body.innerText.includes('versión más vieja que la PC principal (Taller)') && document.body.innerText.includes('En desarrollo no se buscan versiones nuevas')`
+    ),
+    'la secundaria quedó atrás: dice que se actualiza esta PC'
+  )
   await S.shot('4a-versiones-distintas')
   await P.close()
-  for (let i = 0; i < 40; i++) {
-    try {
-      await lanGet('/api/health')
-      await sleep(250)
-    } catch {
-      break
-    }
-  }
+  await waitPrincipalDown()
+
+  // 4a'. La principal vuelve con una versión MÁS VIEJA → hay que actualizar la principal
+  P = await launchApp({ ...principalOpts, env: { ...env, CHENTEL_E2E_FAKE_VERSION: '0.0.1' } })
+  await S.waitFor(
+    `document.body.innerText.includes('Principal: 0.0.1')`,
+    'versiones distintas (principal 0.0.1)',
+    30000
+  )
+  check(
+    await S.js(
+      `document.body.innerText.includes('versión más nueva que la PC principal (Taller)') && document.body.innerText.includes('Actualiza la PC Taller') && !document.body.innerText.includes('Actualizar esta PC')`
+    ),
+    'la secundaria va adelante: dice que se actualice la PC Taller'
+  )
+  await S.shot('4a-principal-atras')
+  await P.close()
+  await waitPrincipalDown()
 
   // 4b. La principal vuelve con la misma versión → la secundaria se reconecta sola
   P = await launchApp(principalOpts)

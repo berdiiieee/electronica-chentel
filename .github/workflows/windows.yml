@@ -1,7 +1,10 @@
-# Instalador de Windows (fase D1).
+# Instalador de Windows (fases D1 y D2).
 # - A mano (Actions → Windows → Run workflow) o al empujar una rama windows/*:
 #   corre las pruebas, arma chentel-<versión>-setup.exe y lo deja como "artifact"
 #   (se baja desde la página de la corrida, 14 días).
+# - Con una etiqueta v* (por ejemplo v1.0.1, igual a la versión de package.json):
+#   además sube el instalador y latest.yml a un Release EN BORRADOR. Las PCs no lo
+#   ven hasta que el usuario lo publica en GitHub (ver docs/publicar-version.md).
 # - Sin firma de código por ahora (decisión del usuario): Windows muestra
 #   "Windows protegió su PC" la primera vez.
 name: Windows
@@ -10,13 +13,16 @@ on:
   workflow_dispatch:
   push:
     branches: ['windows/**']
+    tags: ['v*']
 
 permissions:
-  contents: read
+  # Para crear el Release en borrador con una etiqueta v*
+  contents: write
 
 concurrency:
   group: windows-${{ github.ref }}
-  cancel-in-progress: true
+  # Una versión (etiqueta) nunca se cancela a la mitad
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   instalador:
@@ -40,12 +46,28 @@ jobs:
       - name: Pruebas
         run: npm test
 
-      - name: Armar el instalador
-        run: npm run build:win -- --publish never
-
-      - name: Revisar el motor de Prisma empacado
+      - name: Revisar que la etiqueta sea la versión de package.json
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "La etiqueta $env:GITHUB_REF_NAME no coincide con package.json (v$v)" }
+
+      - name: Armar el instalador
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: npm run build:win -- --publish never
+
+      - name: Armar y subir la versión (Release en borrador)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run build:win -- --publish always
+
+      - name: Revisar lo empacado (motor de Prisma y datos del actualizador)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist/win-unpacked/resources/app-update.yml)) { throw 'Falta app-update.yml (sin él no hay actualizaciones)' }
+          Get-Content dist/win-unpacked/resources/app-update.yml
           $engines = Get-ChildItem -Recurse dist/win-unpacked/resources -Filter '*query_engine*' | Select-Object -ExpandProperty Name
           Write-Output "Motores: $engines"
           if (-not ($engines -match 'windows')) { throw 'Falta el motor de Prisma de Windows' }

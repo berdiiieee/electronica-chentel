@@ -14,6 +14,7 @@ import {
   type ConnectionState
 } from './types'
 import { createSseParser } from './sse'
+import { versionGap } from '../../../server/src/lib/app-version'
 
 const RETRY_MS = 3000
 const DISCOVER_EVERY_MS = 30_000
@@ -179,7 +180,13 @@ export class RemotePrincipalTarget extends EventEmitter implements ApiTarget {
     log.warn(
       `[red] Versión distinta: principal ${principal.version}/${principal.schema}, esta PC ${this.local.version}/${this.local.schema}`
     )
-    return { status: 'mismatch', principalName: this.link.name, principal, local: this.local }
+    return {
+      status: 'mismatch',
+      principalName: this.link.name,
+      principal,
+      local: this.local,
+      gap: versionGap(this.local, principal)
+    }
   }
 
   private scheduleReconnect(delay: number): void {

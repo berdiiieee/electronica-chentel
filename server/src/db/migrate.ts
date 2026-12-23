@@ -31,6 +31,57 @@ const MIGRATIONS_TABLE = `CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
     "applied_steps_count"   INTEGER UNSIGNED NOT NULL DEFAULT 0
 )`
 
+/**
+ * La base (o el respaldo) tiene migraciones que este programa no conoce: es de
+ * una versión más nueva. Las migraciones solo van hacia adelante, así que una
+ * versión vieja no debe abrirla ni restaurarla.
+ */
+export class NewerDatabaseError extends Error {
+  constructor(
+    public readonly unknown: string[],
+    what: 'base' | 'respaldo' = 'base'
+  ) {
+    super(
+      what === 'base'
+        ? 'La información de esta PC es de una versión más nueva del programa. Actualiza Electrónica Chentel en esta PC y vuelve a abrirlo. No se cambió nada.'
+        : 'Este respaldo es de una versión más nueva del programa. Actualiza Electrónica Chentel en esta PC y vuelve a intentarlo. No se cambió nada.'
+    )
+    this.name = 'NewerDatabaseError'
+  }
+}
+
+/** Migraciones aplicadas en la base que no están entre las que trae este programa. */
+export function unknownMigrations(applied: Iterable<string>, known: string[]): string[] {
+  const set = new Set(known)
+  return [...applied].filter((name) => !set.has(name)).sort()
+}
+
+/**
+ * Revisa un archivo de base que NO está abierto por Prisma (por ejemplo, la copia
+ * descifrada de un respaldo). Lanza NewerDatabaseError si es de una versión más nueva.
+ */
+export function assertNotNewer(dbPath: string, migrationsDir: string): void {
+  const db = new DatabaseSync(dbPath, { readOnly: true })
+  try {
+    const hasTable = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='_prisma_migrations'")
+      .get()
+    if (!hasTable) return
+    const rows = db
+      .prepare(
+        'SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL'
+      )
+      .all() as Array<{ migration_name: string }>
+    const unknown = unknownMigrations(
+      rows.map((r) => r.migration_name),
+      listMigrations(migrationsDir)
+    )
+    if (unknown.length) throw new NewerDatabaseError(unknown, 'respaldo')
+  } finally {
+    db.close()
+  }
+}
+
 export function listMigrations(migrationsDir: string): string[] {
   if (!fs.existsSync(migrationsDir))
     throw new Error(`No existe la carpeta de migraciones: ${migrationsDir}`)
@@ -66,6 +117,9 @@ export async function runMigrations(opts: {
     const applied = new Map(appliedRows.map((r) => [r.migration_name, r.checksum]))
 
     const all = listMigrations(opts.migrationsDir)
+    // Una base de una versión más nueva no se toca (ni siquiera la copia previa)
+    const unknown = unknownMigrations(applied.keys(), all)
+    if (unknown.length) throw new NewerDatabaseError(unknown)
     const pending = all.filter((name) => !applied.has(name))
     if (pending.length === 0) return { applied: [], backupPath: null }
 

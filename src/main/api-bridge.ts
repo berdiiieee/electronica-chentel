@@ -2,6 +2,9 @@ import fs from 'fs'
 import path from 'path'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AppController } from './app-controller'
+import type { Updater, UpdateState } from './updater'
+import { getNetworkProfiles } from './network-profile'
+import { isLabelPrintMode } from './label-print'
 import type { BridgeRequest } from './targets/types'
 import { PairError } from './pairing'
 import { printRecoveryLabel, saveRecoveryPdf } from './recovery-label'
@@ -35,7 +38,7 @@ function errorMessage(err: unknown, fallback: string): string {
  * La pantalla nunca habla con la red: pide los datos por IPC y aquí se hace la
  * petición con la llave (local o de dispositivo). La llave nunca llega a la interfaz.
  */
-export function registerApiBridge(controller: AppController): void {
+export function registerApiBridge(controller: AppController, updater: Updater): void {
   ipcMain.handle('chentel:request', async (_event, req: BridgeRequest) => {
     const method = String(req?.method ?? 'GET').toUpperCase()
     const path = String(req?.path ?? '')
@@ -93,7 +96,8 @@ export function registerApiBridge(controller: AppController): void {
     if (!normalized) return { ok: false, error: 'Código inválido' }
     return printRecoveryLabel(
       formatRecoveryCode(normalized),
-      String(businessName ?? '').slice(0, 80)
+      String(businessName ?? '').slice(0, 80),
+      controller.labelPrintMode()
     )
   })
 
@@ -146,7 +150,12 @@ export function registerApiBridge(controller: AppController): void {
     async (_e, noteId: string, itemIds?: string[] | null, copies?: number) => {
       try {
         const { labels, businessName } = await noteLabels(noteId, itemIds, copies)
-        return await printLabels(labels, businessName, controller.labelPrinter())
+        return await printLabels(
+          labels,
+          businessName,
+          controller.labelPrinter(),
+          controller.labelPrintMode()
+        )
       } catch (err) {
         log.error('[etiqueta] aparato:', err)
         return { ok: false, error: errorMessage(err, 'No se pudo imprimir la etiqueta.') }
@@ -190,7 +199,18 @@ export function registerApiBridge(controller: AppController): void {
     const res = await controller.request({ method: 'GET', path: '/settings' })
     const businessName =
       (res.ok && (res.data as { businessName?: string })?.businessName) || 'Electrónica Chentel'
-    return printLabels([SAMPLE_LABEL], businessName, controller.labelPrinter())
+    return printLabels(
+      [SAMPLE_LABEL],
+      businessName,
+      controller.labelPrinter(),
+      controller.labelPrintMode()
+    )
+  })
+  ipcMain.handle('chentel:get-label-print-mode', () => controller.labelPrintMode())
+  ipcMain.handle('chentel:set-label-print-mode', (_e, mode: unknown) => {
+    if (!isLabelPrintMode(mode)) return { ok: false }
+    controller.setLabelPrintMode(mode)
+    return { ok: true }
   })
 
   /* ----------------------------- respaldos ----------------------------- */
@@ -243,6 +263,20 @@ export function registerApiBridge(controller: AppController): void {
     return inspect(r.filePaths[0])
   })
 
+  /** Base del programa anterior (Servicio.accdb) para traer sus clientes y notas. */
+  ipcMain.handle('chentel:pick-legacy-file', async (e) => {
+    const fake = e2eDialogAnswer('FILE')
+    if (fake) return fake
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Elegir la base del programa anterior',
+      filters: [{ name: 'Base del programa anterior (Access)', extensions: ['accdb', 'mdb'] }],
+      properties: ['openFile']
+    }
+    const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]
+  })
+
   /** Un respaldo de la carpeta de la principal (por nombre, nunca una ruta cualquiera). */
   ipcMain.handle('chentel:backup-inspect', (_e, folder: string, name: string) => {
     if (
@@ -269,6 +303,23 @@ export function registerApiBridge(controller: AppController): void {
   )
 
   ipcMain.handle('chentel:copy-backup-now', () => controller.copyBackupNow())
+
+  /** Redes de esta PC y si Windows las tiene como "Públicas" (null fuera de Windows) */
+  ipcMain.handle('chentel:network-profiles', () => getNetworkProfiles())
+
+  /* --------------------------- actualizaciones --------------------------- */
+
+  const updateInfo = (): { current: string; state: UpdateState } => ({
+    current: app.getVersion(),
+    state: updater.getState()
+  })
+  ipcMain.handle('chentel:update-info', () => updateInfo())
+  ipcMain.handle('chentel:update-check', () => {
+    updater.check()
+    return updateInfo()
+  })
+  ipcMain.handle('chentel:update-install', () => updater.install())
+  updater.on('state', () => broadcast('chentel:update-info', updateInfo()))
 
   controller.on('state', (state) => broadcast('chentel:connection', state))
   controller.on('event', (event) => broadcast('chentel:event', event))

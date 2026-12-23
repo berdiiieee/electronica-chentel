@@ -1,6 +1,7 @@
 import fs from 'fs'
 import { BrowserWindow, dialog, app } from 'electron'
 import log from './logger'
+import { labelPrintOptions, type LabelPrintMode } from './label-print'
 
 /**
  * Etiqueta del código de recuperación para la DYMO LabelWriter 450 Turbo con
@@ -71,30 +72,23 @@ async function withLabelWindow<T>(
 /** Abre el diálogo de impresión del sistema (ahí se elige la DYMO). */
 export function printRecoveryLabel(
   code: string,
-  businessName: string
+  businessName: string,
+  mode: LabelPrintMode
 ): Promise<{ ok: boolean; error?: string }> {
   return withLabelWindow(
     code,
     businessName,
     (win) =>
       new Promise((resolve) => {
-        win.webContents.print(
-          {
-            silent: false,
-            printBackground: false,
-            margins: { marginType: 'none' },
-            // En micras
-            pageSize: { width: Math.round(WIDTH_IN * 25400), height: Math.round(HEIGHT_IN * 25400) }
-          },
-          (success, reason) => {
-            if (!success && reason !== 'cancelled') log.warn('[etiqueta] No se imprimió:', reason)
-            resolve(
-              success
-                ? { ok: true }
-                : { ok: false, error: reason === 'cancelled' ? undefined : reason }
-            )
-          }
-        )
+        // Siempre con el diálogo del sistema (es un secreto: que se vea a dónde va)
+        win.webContents.print(labelPrintOptions(mode, null), (success, reason) => {
+          if (!success && reason !== 'cancelled') log.warn('[etiqueta] No se imprimió:', reason)
+          resolve(
+            success
+              ? { ok: true }
+              : { ok: false, error: reason === 'cancelled' ? undefined : reason }
+          )
+        })
       })
   )
 }

@@ -15,6 +15,7 @@ import { useConfirm } from '@/hooks/use-confirm'
 import { toast } from '@/hooks/use-toast'
 import { useAdmin, formatClock } from '@/components/admin/admin-context'
 import { SettingsCard } from './SettingsCard'
+import { PublicNetworkWarning } from './PublicNetworkWarning'
 
 interface LinkedDevice {
   id: string
@@ -135,6 +136,7 @@ function PrincipalDevicesCard(): ReactElement {
           )}
         </p>
       </div>
+      <PublicNetworkWarning />
       {lanError && (
         <p
           role="alert"

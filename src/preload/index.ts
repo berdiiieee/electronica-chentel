@@ -13,6 +13,8 @@ export type ConnectionState =
       principalName: string
       principal: { version: string; schema: string }
       local: { version: string; schema: string }
+      /** 'behind': se actualiza esta PC · 'ahead': se actualiza la principal */
+      gap: 'behind' | 'ahead' | 'unknown'
     }
 
 export interface AppInfo {
@@ -57,6 +59,22 @@ export interface FoundPrincipal {
 }
 
 type Result = { ok: true } | { ok: false; error?: string; code?: string }
+
+/** Actualizaciones automáticas (ver src/main/updater.ts) */
+export type UpdateState =
+  | { status: 'off'; reason: string }
+  | { status: 'idle'; lastCheck: string | null; upToDate: boolean }
+  | { status: 'checking' }
+  | { status: 'downloading'; version: string; percent: number }
+  | { status: 'ready'; version: string }
+  | { status: 'installing'; version: string }
+  | { status: 'error'; message: string; lastCheck: string | null }
+
+export interface UpdateInfo {
+  /** Versión instalada en esta PC */
+  current: string
+  state: UpdateState
+}
 
 function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
   const handler = (_e: IpcRendererEvent, payload: T): void => callback(payload)
@@ -119,6 +137,11 @@ const chentel = {
     ipcRenderer.invoke('chentel:set-label-printer', name),
   printTestLabel: (): Promise<{ ok: boolean; error?: string; cancelled?: boolean }> =>
     ipcRenderer.invoke('chentel:print-test-label'),
+  /** Forma de mandar la etiqueta a la DYMO (cada PC guarda la suya) */
+  getLabelPrintMode: (): Promise<'vertical' | 'controlador' | 'horizontal'> =>
+    ipcRenderer.invoke('chentel:get-label-print-mode'),
+  setLabelPrintMode: (mode: 'vertical' | 'controlador' | 'horizontal'): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('chentel:set-label-print-mode', mode),
 
   chooseFolder: (defaultPath?: string): Promise<string | null> =>
     ipcRenderer.invoke('chentel:choose-folder', defaultPath),
@@ -144,7 +167,22 @@ const chentel = {
     { ok: true; savedCopy: string | null } | { ok: false; error: string; code?: string }
   > => ipcRenderer.invoke('chentel:backup-restore', deviceName),
   copyBackupNow: (): Promise<{ ok: boolean; error?: string }> =>
-    ipcRenderer.invoke('chentel:copy-backup-now')
+    ipcRenderer.invoke('chentel:copy-backup-now'),
+  /** Elegir la base del programa anterior (.accdb); devuelve la ruta o null */
+  pickLegacyFile: (): Promise<string | null> => ipcRenderer.invoke('chentel:pick-legacy-file'),
+
+  /** Redes de esta PC: { name, category: 'Public' | 'Private' | … }; null fuera de Windows */
+  getNetworkProfiles: (): Promise<{ name: string; category: string }[] | null> =>
+    ipcRenderer.invoke('chentel:network-profiles'),
+
+  /** Versión instalada y estado de la actualización automática */
+  getUpdateInfo: (): Promise<UpdateInfo> => ipcRenderer.invoke('chentel:update-info'),
+  onUpdateInfo: (cb: (info: UpdateInfo) => void) => subscribe('chentel:update-info', cb),
+  /** Busca una versión nueva ahora (si la hay, se baja sola) */
+  checkForUpdate: (): Promise<UpdateInfo> => ipcRenderer.invoke('chentel:update-check'),
+  /** "Reiniciar y actualizar": cierra en orden y corre el instalador */
+  installUpdate: (): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('chentel:update-install')
 }
 
 export type ChentelBridge = typeof chentel

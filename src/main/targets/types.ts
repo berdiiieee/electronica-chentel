@@ -29,6 +29,8 @@ export type ConnectionState =
       principalName: string
       principal: { version: string; schema: string }
       local: { version: string; schema: string }
+      /** 'behind': se actualiza esta PC · 'ahead': se actualiza la principal */
+      gap: 'behind' | 'ahead' | 'unknown'
     }
 
 /** Aviso en vivo del servidor (ver server/src/services/events.ts) */

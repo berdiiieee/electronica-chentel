@@ -84,5 +84,11 @@ electronFuses:
   onlyLoadAppFromAsar: true
   # Sin firma de Apple: hay que volver a firmar "ad hoc" después de cambiar los fuses
   resetAdHocDarwinSignature: true
-# Actualizaciones automáticas: se configuran en la Fase D
-publish: null
+# Actualizaciones automáticas (fase D2): la app instalada busca en los Releases de GitHub.
+# El repo es público: bajar no necesita llave. Publicar solo lo hace GitHub Actions con
+# una etiqueta v* y lo deja EN BORRADOR; el usuario lo revisa y lo publica.
+publish:
+  provider: github
+  owner: berdiiieee
+  repo: electronica-chentel
+  releaseType: draft

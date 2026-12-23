@@ -1,6 +1,7 @@
 import fs from 'fs'
 import { BrowserWindow, app, dialog } from 'electron'
 import log from './logger'
+import { labelPrintOptions, type LabelPrintMode } from './label-print'
 
 /**
  * Etiqueta del aparato para la DYMO LabelWriter 450 Turbo (etiquetas 30252:
@@ -120,7 +121,8 @@ async function withLabelWindow<T>(
 export function printLabels(
   labels: DeviceLabel[],
   businessName: string,
-  printer: string | null
+  printer: string | null,
+  mode: LabelPrintMode
 ): Promise<PrintResult> {
   if (labels.length === 0)
     return Promise.resolve({ ok: false, error: 'No hay etiquetas que imprimir' })
@@ -128,27 +130,17 @@ export function printLabels(
     labelsHtml(labels, businessName),
     (win) =>
       new Promise<PrintResult>((resolve) => {
-        win.webContents.print(
-          {
-            silent: !!printer,
-            deviceName: printer ?? undefined,
-            printBackground: false,
-            margins: { marginType: 'none' },
-            // En micras
-            pageSize: { width: Math.round(WIDTH_IN * 25400), height: Math.round(HEIGHT_IN * 25400) }
-          },
-          (success, reason) => {
-            if (success) return resolve({ ok: true })
-            if (reason === 'cancelled') return resolve({ ok: false, cancelled: true })
-            log.warn('[etiqueta] No se imprimió:', reason)
-            resolve({
-              ok: false,
-              error: printer
-                ? `La impresora "${printer}" no responde: revisa que esté prendida, conectada y con etiquetas.`
-                : `No se pudo imprimir (${reason || 'error desconocido'}).`
-            })
-          }
-        )
+        win.webContents.print(labelPrintOptions(mode, printer), (success, reason) => {
+          if (success) return resolve({ ok: true })
+          if (reason === 'cancelled') return resolve({ ok: false, cancelled: true })
+          log.warn('[etiqueta] No se imprimió:', reason)
+          resolve({
+            ok: false,
+            error: printer
+              ? `La impresora "${printer}" no responde: revisa que esté prendida, conectada y con etiquetas.`
+              : `No se pudo imprimir (${reason || 'error desconocido'}).`
+          })
+        })
       })
   )
 }

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { useSystem } from '@/lib/system'
 import Setup from '@/pages/Setup'
+import { UpdateThisPc } from '@/components/update/UpdateThisPc'
 
 /**
  * Decide qué se ve según el estado de esta PC:
@@ -33,6 +34,17 @@ export function SystemGate({ children }: Readonly<{ children: ReactNode }>): Rea
   if (status === 'setup') return <Setup onDone={() => setSetupDone(true)} />
 
   if (status === 'failed') {
+    // La base es de una versión más nueva (por ejemplo, se reinstaló una vieja): actualizar
+    if (connection.error?.includes('versión más nueva')) {
+      return (
+        <FullScreen>
+          <ArrowUpCircle className="size-14 text-warning" aria-hidden />
+          <h1 className="text-2xl font-bold">Hay que actualizar el programa en esta PC</h1>
+          <p className="max-w-lg text-lg text-muted-foreground">{connection.error}</p>
+          <UpdateThisPc isPrincipal={isPrincipal} />
+        </FullScreen>
+      )
+    }
     return (
       <FullScreen>
         <AlertTriangle className="size-14 text-destructive" aria-hidden />
@@ -61,14 +73,20 @@ export function SystemGate({ children }: Readonly<{ children: ReactNode }>): Rea
         <ArrowUpCircle className="size-14 text-warning" aria-hidden />
         <h1 className="text-2xl font-bold">Las dos PCs tienen versiones distintas</h1>
         <p className="max-w-lg text-lg text-muted-foreground">
-          Esta PC tiene otra versión del programa que la PC principal ({connection.principalName}).
-          Actualiza las dos para que tengan la misma versión; después esta pantalla se conecta sola.
+          {connection.gap === 'behind'
+            ? `Esta PC tiene una versión más vieja que la PC principal (${connection.principalName}). Actualízala para seguir trabajando; después se conecta sola.`
+            : connection.gap === 'ahead'
+              ? `Esta PC tiene una versión más nueva que la PC principal (${connection.principalName}). Actualiza la PC ${connection.principalName}: ábrela y dale “Reiniciar y actualizar” en el aviso de arriba (o cierra y abre el programa ahí). Después esta pantalla se conecta sola.`
+              : `Esta PC tiene otra versión del programa que la PC principal (${connection.principalName}). Actualiza las dos para que tengan la misma versión; después esta pantalla se conecta sola.`}
         </p>
         <p className="rounded-lg bg-muted px-4 py-2 font-mono text-sm text-muted-foreground">
           Principal: {connection.principal.version} · {connection.principal.schema}
           <br />
           Esta PC: {connection.local.version} · {connection.local.schema}
         </p>
+        {connection.gap === 'behind' && (
+          <UpdateThisPc principalName={connection.principalName} isPrincipal={false} />
+        )}
         <Button size="lg" variant="outline" onClick={() => window.chentel.retry()}>
           <RotateCw aria-hidden /> Revisar de nuevo
         </Button>

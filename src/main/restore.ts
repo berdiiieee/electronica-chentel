@@ -11,6 +11,7 @@ import {
   type BackupSummary
 } from '../../server/src/lib/backup-format'
 import { normalizeRecoveryCode } from '../../server/src/lib/secret-hash'
+import { assertNotNewer } from '../../server/src/db/migrate'
 
 /**
  * Restaurar un respaldo .chbk (lo hace main porque hay que detener el servidor
@@ -56,7 +57,9 @@ export function inspectBackup(file: string): BackupInfo {
 export async function unlockBackup(
   file: string,
   secret: string,
-  tmpDir: string
+  tmpDir: string,
+  /** Migraciones que trae este programa: un respaldo de una versión más nueva no se restaura */
+  migrationsDir: string
 ): Promise<PendingRestore> {
   const data = fs.readFileSync(file)
   const header = readBackupHeader(data)
@@ -74,6 +77,12 @@ export async function unlockBackup(
   if (!check.ok) {
     fs.rmSync(tempDb, { force: true })
     throw new BackupFormatError(`El respaldo se abrió pero la base no está bien: ${check.error}`)
+  }
+  try {
+    assertNotNewer(tempDb, migrationsDir)
+  } catch (err) {
+    fs.rmSync(tempDb, { force: true })
+    throw err
   }
   return { info: infoOf(file, header), dek, tempDb, summary: check.summary }
 }

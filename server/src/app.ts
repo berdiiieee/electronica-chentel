@@ -15,6 +15,8 @@ import devicesRouter from './routes/devices'
 import backupRouter from './routes/backup'
 import { errorHandler } from './middleware/error-handler'
 import { setupInitHandler, setupStatusHandler } from './controllers/setup'
+import { legacyImportHandler, legacyPreviewHandler } from './controllers/legacy-import'
+import { requireAdmin } from './services/admin'
 import { pairHandler } from './controllers/devices'
 import { eventsHandler } from './services/events'
 import { getAppInfo } from './services/app-info'
@@ -45,6 +47,9 @@ export function createApp(opts: { auth: RequestHandler; scope: 'local' | 'lan' }
   if (opts.scope === 'local') {
     app.get('/api/setup/status', setupStatusHandler)
     app.post('/api/setup/init', setupInitHandler)
+    // Programa anterior: el archivo está en esta PC (la principal), con PIN para pasar
+    app.post('/api/legacy-import/preview', legacyPreviewHandler)
+    app.post('/api/legacy-import/run', requireAdmin, legacyImportHandler)
   } else {
     app.post('/api/pair', pairHandler)
   }

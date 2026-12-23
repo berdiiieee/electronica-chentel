@@ -21,6 +21,7 @@ import {
   type PendingRestore
 } from './restore'
 import log from './logger'
+import { DEFAULT_LABEL_PRINT_MODE, isLabelPrintMode, type LabelPrintMode } from './label-print'
 import path from 'path'
 
 export const LAN_PORT = Number(process.env.CHENTEL_LAN_PORT) || 47800
@@ -110,6 +111,16 @@ export class AppController extends EventEmitter {
     return this.config.labelPrinter ?? null
   }
 
+  labelPrintMode(): LabelPrintMode {
+    const mode = this.config.labelPrintMode
+    return isLabelPrintMode(mode) ? mode : DEFAULT_LABEL_PRINT_MODE
+  }
+
+  setLabelPrintMode(mode: LabelPrintMode): void {
+    this.config = { ...this.config, labelPrintMode: mode }
+    writeConfig(this.paths.configPath, this.config)
+  }
+
   setLabelPrinter(name: string | null): void {
     this.config = { ...this.config, labelPrinter: name }
     writeConfig(this.paths.configPath, this.config)
@@ -132,6 +143,12 @@ export class AppController extends EventEmitter {
 
   isRunning(): boolean {
     return this.target !== null
+  }
+
+  /** Antes de instalar una versión nueva: detiene todo en orden (WhatsApp, base, copia diaria). */
+  async stopForUpdate(): Promise<void> {
+    await this.stop()
+    this.target = null
   }
 
   retry(): void {
@@ -375,7 +392,12 @@ export class AppController extends EventEmitter {
   ): Promise<PendingRestore['summary'] & { info: BackupInfo }> {
     if (this.config.mode === 'secundaria')
       throw new Error('Los respaldos se restauran en la PC principal.')
-    this.pendingRestore = await unlockBackup(file, secret, path.join(this.paths.dataDir, 'tmp'))
+    this.pendingRestore = await unlockBackup(
+      file,
+      secret,
+      path.join(this.paths.dataDir, 'tmp'),
+      this.paths.migrationsDir
+    )
     return { ...this.pendingRestore.summary, info: this.pendingRestore.info }
   }
 

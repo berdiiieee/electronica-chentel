@@ -24,6 +24,8 @@ export interface AppConfig {
   secondaryCopy?: { lastAt: string; file: string }
   /** Impresora de etiquetas de esta PC (la DYMO). Sin elegir, se abre el diálogo del sistema. */
   labelPrinter?: string | null
+  /** Forma de mandar la etiqueta a esa impresora (ver label-print.ts) */
+  labelPrintMode?: string
 }
 
 export function readConfig(configPath: string): AppConfig {

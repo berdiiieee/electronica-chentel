@@ -7,6 +7,21 @@ import { SettingsCard } from './SettingsCard'
 
 const ASK = '__dialogo__'
 
+type PrintMode = Awaited<ReturnType<typeof window.chentel.getLabelPrintMode>>
+const MODES: { value: PrintMode; label: string; hint: string }[] = [
+  {
+    value: 'vertical',
+    label: 'Forma 1 (recomendada)',
+    hint: 'Etiqueta 30252 como la define DYMO, con el texto acostado.'
+  },
+  {
+    value: 'controlador',
+    label: 'Forma 2',
+    hint: 'El tamaño de etiqueta que tenga elegido el controlador de DYMO.'
+  },
+  { value: 'horizontal', label: 'Forma 3', hint: 'La primera forma (en la DYMO salió en blanco).' }
+]
+
 /**
  * Impresora de etiquetas de ESTA PC (la DYMO). Con una elegida, "Imprimir
  * etiqueta" va directo sin el diálogo del sistema. Se guarda en esta PC, no se
@@ -16,14 +31,17 @@ export function LabelPrinterCard(): ReactElement {
   const [printers, setPrinters] = useState<{ name: string; displayName: string }[] | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [mode, setMode] = useState<PrintMode | null>(null)
 
   async function refresh(): Promise<void> {
-    const [list, current] = await Promise.all([
+    const [list, current, currentMode] = await Promise.all([
       window.chentel.listPrinters(),
-      window.chentel.getLabelPrinter()
+      window.chentel.getLabelPrinter(),
+      window.chentel.getLabelPrintMode()
     ])
     setPrinters(list)
     setSelected(current)
+    setMode(currentMode)
   }
 
   useEffect(() => {
@@ -39,6 +57,11 @@ export function LabelPrinterCard(): ReactElement {
         ? `Las etiquetas se imprimirán en “${name}”`
         : 'Al imprimir se preguntará en qué impresora'
     })
+  }
+
+  async function chooseMode(value: PrintMode): Promise<void> {
+    await window.chentel.setLabelPrintMode(value)
+    setMode(value)
   }
 
   async function test(): Promise<void> {
@@ -110,6 +133,42 @@ export function LabelPrinterCard(): ReactElement {
               La impresora elegida (“{selected}”) no aparece: revisa que esté conectada y prendida.
             </p>
           )}
+          <div className="flex flex-col gap-2">
+            <p className="text-base font-semibold">Forma de imprimir</p>
+            <p className="text-base text-muted-foreground">
+              Si la etiqueta sale en blanco, girada o cortada, elige otra forma y da “Imprimir
+              prueba” hasta que salga bien.
+            </p>
+            <div role="radiogroup" aria-label="Forma de imprimir" className="flex flex-col gap-2">
+              {MODES.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m.value}
+                  onClick={() => void chooseMode(m.value)}
+                  className={cn(
+                    'flex cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-3 text-left transition-colors',
+                    mode === m.value
+                      ? 'border-primary bg-primary-soft text-primary'
+                      : 'border-border bg-card text-foreground hover:bg-accent'
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'size-5 shrink-0 rounded-full border-2',
+                      mode === m.value ? 'border-[6px] border-primary' : 'border-input'
+                    )}
+                    aria-hidden
+                  />
+                  <span>
+                    <span className="block text-base font-semibold">{m.label}</span>
+                    <span className="block text-sm text-muted-foreground">{m.hint}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex gap-3">
             <Button size="lg" variant="outline" disabled={busy} onClick={() => void test()}>
               <Printer aria-hidden /> {busy ? 'Imprimiendo…' : 'Imprimir prueba'}

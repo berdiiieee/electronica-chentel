@@ -3,6 +3,7 @@ import { createHashRouter, RouterProvider, Navigate, Outlet, useNavigate } from 
 import { Sidebar } from './components/layout/Sidebar'
 import { Header } from './components/layout/Header'
 import { BackupBanner } from '@/components/backup/BackupBanner'
+import { UpdateBanner } from '@/components/update/UpdateBanner'
 import Clients from './pages/Clients'
 import ClientDetail from './pages/ClientDetail'
 import Notes from './pages/Notes'
@@ -36,6 +37,7 @@ function Layout(): ReactElement {
       <Sidebar />
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header />
+        <UpdateBanner />
         <BackupBanner />
         <main className="flex flex-1 overflow-auto bg-background">
           <Outlet />
