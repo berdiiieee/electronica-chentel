@@ -116,7 +116,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
     `document.querySelector('#l-model')?.value === 'HP Pavilion 15'`,
     'abre la de laptop'
   )
-  check((await value('#l-cpu')) === 'i5 11va gen', 'propone el procesador')
+  check((await value('#l-cpu')) === 'Intel Core i5 11va gen', 'propone el procesador, con marca')
   check((await value('#l-ram')) === '8 GB', 'propone la RAM')
   check((await value('#l-storage')) === '256 GB', 'propone el SSD')
   check((await value('#l-os')) === 'Windows 11', 'propone el sistema')
@@ -173,11 +173,14 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
     'en una ventana bajita, Editar cabe y su botón se ve'
   )
   await cdp('Emulation.clearDeviceMetricsOverride')
-  await type('#sp-cpu', ' Intel')
+  await type('#sp-cpu', ' vPro')
   await click('Guardar cambios', '[role="dialog"]')
   await waitFor(`!document.querySelector('[role="dialog"]')`, 'cerró Editar')
   const edited = (await api('GET', `/products/${id}`)).data
-  check(edited.cpu === 'i5 11va gen Intel' && edited.ram === '8 GB', 'Editar cambia solo ese dato')
+  check(
+    edited.cpu === 'Intel Core i5 11va gen vPro' && edited.ram === '8 GB',
+    'Editar cambia solo ese dato'
+  )
   await key('F3')
   await waitFor(
     `!!document.querySelector('[aria-label="Tipo de etiqueta"]')`,
@@ -212,6 +215,80 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
   await shot('et5-id')
   await print(1)
   check(JSON.stringify(await notes()) === before, 'no creó ninguna nota')
+
+  // 5b. Si el ID es de una nota, sugiere sus datos en el mismo campo (sin botones nuevos)
+  const person = (
+    await api('POST', '/clients', { name: 'Ángel Etiqueta Prueba', phone: '0000009001' })
+  ).data
+  const newNote = async (items) => {
+    const r = await api('POST', '/service-notes', {
+      clientId: person.id,
+      sendWhatsApp: false,
+      items
+    })
+    if (r.status !== 201) throw new Error('No se pudo crear la nota de prueba')
+    return r.data.ticketNumber
+  }
+  const single = await newNote([
+    { deviceType: 'Laptop', brand: 'HP', model: '15', defect: 'No carga' }
+  ])
+  const pair = await newNote([
+    { deviceType: 'TV / Television', brand: 'LG', defect: 'Sin imagen' },
+    { deviceType: 'Consola', brand: 'Xbox', defect: 'No lee discos' }
+  ])
+  const setId = async (code) => {
+    await js(`(() => { const i = document.querySelector('#l-code'); i.focus(); i.select() })()`)
+    await cdp('Input.insertText', { text: code })
+    await sleep(600)
+  }
+  const suggested = () =>
+    js(
+      `[...document.querySelectorAll('[role="option"]')].map(o => o.innerText.replace(/\\n/g, ' | '))`
+    )
+  const fields = async () =>
+    Promise.all(['#l-code', '#l-client', '#l-phone', '#l-device', '#l-defect'].map(value))
+  await click('Limpiar')
+  await setId(single.replace('ID-', ''))
+  await shot('et5b-id-sugerido')
+  const rows = await suggested()
+  check(
+    rows.length === 1 && rows[0].includes(single) && rows[0].includes('Ángel Etiqueta Prueba'),
+    'al escribir el ID de una nota, sugiere sus datos ahí mismo'
+  )
+  check((await value('#l-client')) === '', 'pero no los pone solo')
+  await key('Enter')
+  await sleep(300)
+  check(
+    (await fields()).join('|') ===
+      `${single}|Ángel Etiqueta Prueba|000 000 9001|Laptop HP 15|No carga`,
+    'con Enter se llenan'
+  )
+  await preview('id-de-nota')
+  await shot('et5b-id-lleno')
+  await setId(pair.toLowerCase())
+  check((await suggested()).length === 2, 'si la nota tiene dos aparatos, sugiere los dos')
+  check(
+    (await fields()).slice(1).join('') === '',
+    'y los datos de la anterior se quitaron: no se mezclan'
+  )
+  await js(`document.querySelectorAll('[role="option"]')[1].click()`)
+  await sleep(300)
+  check(
+    (await fields()).slice(0, 4).join('|') ===
+      `${pair}-B|Ángel Etiqueta Prueba|000 000 9001|Consola Xbox`,
+    'con un clic se llena el segundo'
+  )
+  await setId('98765')
+  check(
+    (await suggested()).length === 0 &&
+      (await js(`document.body.innerText`)).includes('No hay ninguna nota con ese ID'),
+    'si no hay nota con ese ID, lo dice y se escribe a mano'
+  )
+  await setId('CARGADOR 3')
+  check(
+    !(await js(`document.body.innerText`)).includes('No hay ninguna nota con ese ID'),
+    'un texto que no es un ID no se busca'
+  )
 
   // 6. Texto libre: Ctrl+Enter imprime
   await kind('Texto libre')
@@ -261,7 +338,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
   await kind('Laptop')
   await click('Limpiar')
   await type('#l-model', 'Lenovo IdeaPad Gaming 3 15ACH6')
-  await type('#l-cpu', 'Ryzen 7 5800H')
+  await type('#l-cpu', 'AMD Ryzen 7 5800H')
   await type('#l-ram', '16')
   await type('#l-storage', '1')
   await type('#l-lprice', '18500')

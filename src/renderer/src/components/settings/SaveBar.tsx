@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { CircleCheck, CircleDot, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { bottomBarRef } from '@/lib/bottom-bar'
 import type { AppSettings } from '@/types'
 import type { SettingsForm } from './use-settings-form'
 
@@ -12,7 +13,10 @@ export function SaveBar<K extends keyof AppSettings>({
   form
 }: Readonly<{ form: SettingsForm<K> }>): ReactElement {
   return (
-    <div className="sticky bottom-0 z-10 mt-1 flex flex-wrap items-center justify-end gap-2 rounded-lg border border-border bg-card px-4 py-3">
+    <div
+      ref={bottomBarRef}
+      className="sticky bottom-0 z-10 mt-1 flex flex-wrap items-center justify-end gap-2 rounded-lg border border-border bg-card px-4 py-3"
+    >
       <span className="mr-auto flex items-center gap-2 text-base" aria-live="polite">
         {form.saving ? (
           <>

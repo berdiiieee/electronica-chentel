@@ -56,7 +56,9 @@ function Layout(): ReactElement {
         <Header />
         <UpdateBanner />
         <BackupBanner />
-        <main className="relative flex flex-1 overflow-auto bg-background">
+        {/* scroll-pb: al pasar de un campo a otro, el que sigue no queda detrás de la barra fija
+            de abajo ("Guardar nota"); su alto lo pone bottomBarRef */}
+        <main className="relative flex flex-1 scroll-pt-4 scroll-pb-[calc(var(--bottom-bar,0px)+1rem)] overflow-auto bg-background">
           <Outlet />
           <Toaster />
         </main>

@@ -124,20 +124,3 @@ export function useToast(): { toasts: Toast[]; dismiss: (id: string) => void } {
 
   return { toasts: state, dismiss }
 }
-
-/**
- * Ref para una barra fija abajo (por ejemplo, la de "Guardar nota"): mientras está en
- * pantalla, los avisos salen arriba de ella y no tapan sus botones.
- */
-export function toastLiftRef(el: HTMLElement | null): (() => void) | undefined {
-  if (!el) return
-  const root = document.documentElement
-  const ro = new ResizeObserver(() =>
-    root.style.setProperty('--toast-lift', `${el.offsetHeight}px`)
-  )
-  ro.observe(el)
-  return () => {
-    ro.disconnect()
-    root.style.removeProperty('--toast-lift')
-  }
-}

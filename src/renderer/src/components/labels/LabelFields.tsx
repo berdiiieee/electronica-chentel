@@ -4,8 +4,15 @@ import { MoneyInput } from '@/components/common/MoneyInput'
 import { TEXTAREA_CLASS } from '@/components/notes/styles'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { MAX_TEXT_LINES, type LabelForms, type LabelKind } from '@/lib/labels'
+import {
+  ID_MAX,
+  MAX_TEXT_LINES,
+  type LabelForms,
+  type LabelKind,
+  type NoteLabel
+} from '@/lib/labels'
 import { cn } from '@/lib/utils'
+import { IdField } from './IdField'
 import { CPU_OPTIONS, OS_OPTIONS, RAM_OPTIONS, STORAGE_OPTIONS } from './spec-options'
 
 function Field({
@@ -34,11 +41,16 @@ function Field({
 export function LabelFields({
   kind,
   forms,
-  onChange
+  onChange,
+  onIdChange,
+  onPickNote
 }: Readonly<{
   kind: LabelKind
   forms: LabelForms
   onChange: <K extends LabelKind>(kind: K, patch: Partial<LabelForms[K]>) => void
+  onIdChange: (code: string) => void
+  /** Eligieron la nota que tiene ese ID: se llenan sus datos */
+  onPickNote: (note: NoteLabel) => void
 }>): ReactElement {
   switch (kind) {
     case 'price':
@@ -79,7 +91,7 @@ export function LabelFields({
               value={f.cpu}
               suggestions={CPU_OPTIONS}
               onChange={(cpu) => onChange('laptop', { cpu })}
-              placeholder="Ej. Core i5"
+              placeholder="Ej. Intel Core i5"
             />
           </Field>
           <Field id="l-ram" label="RAM">
@@ -153,21 +165,12 @@ export function LabelFields({
       const f = forms.id
       return (
         <div className="grid grid-cols-2 gap-4">
-          <Field id="l-code" label="ID *" hint="Si pones solo el número, sale como “ID-1012”">
-            <Input
-              id="l-code"
-              autoFocus
-              maxLength={20}
-              value={f.code}
-              onChange={(e) => onChange('id', { code: e.target.value })}
-              placeholder="Ej. 1012"
-            />
-          </Field>
+          <IdField value={f.code} onChange={onIdChange} onPick={onPickNote} />
           <Field id="l-phone" label="Teléfono">
             <Input
               id="l-phone"
               inputMode="tel"
-              maxLength={20}
+              maxLength={ID_MAX.phone}
               value={f.phone}
               onChange={(e) => onChange('id', { phone: e.target.value })}
             />
@@ -175,7 +178,7 @@ export function LabelFields({
           <Field id="l-client" label="Nombre">
             <Input
               id="l-client"
-              maxLength={80}
+              maxLength={ID_MAX.clientName}
               value={f.clientName}
               onChange={(e) => onChange('id', { clientName: e.target.value })}
             />
@@ -183,7 +186,7 @@ export function LabelFields({
           <Field id="l-device" label="Equipo">
             <Input
               id="l-device"
-              maxLength={80}
+              maxLength={ID_MAX.device}
               value={f.device}
               onChange={(e) => onChange('id', { device: e.target.value })}
               placeholder="Ej. Laptop HP"
@@ -192,7 +195,7 @@ export function LabelFields({
           <Field id="l-defect" label="Falla">
             <Input
               id="l-defect"
-              maxLength={200}
+              maxLength={ID_MAX.defect}
               value={f.defect}
               onChange={(e) => onChange('id', { defect: e.target.value })}
             />

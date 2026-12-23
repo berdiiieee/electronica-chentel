@@ -22,10 +22,13 @@ import {
   emptyForms,
   formsFromProduct,
   formsWith,
+  idFormFrom,
   productChanges,
+  withIdCode,
   type LabelDraft,
   type LabelForms,
   type LabelKind,
+  type NoteLabel,
   type SavedLabel
 } from '@/lib/labels'
 import { useLiveRefresh } from '@/lib/system'
@@ -58,6 +61,8 @@ export default function Labels(): ReactElement {
   const [forms, setForms] = useState<LabelForms>(emptyForms)
   const [product, setProduct] = useState<Product | null>(null)
   const [products, setProducts] = useState<Product[]>([])
+  /** La nota con la que se llenó la etiqueta de ID, si se eligió una */
+  const [note, setNote] = useState<NoteLabel | null>(null)
   const [recent, setRecent] = useState<SavedLabel[]>([])
   const [copies, setCopies] = useState(1)
   const [busy, setBusy] = useState(false)
@@ -75,6 +80,11 @@ export default function Labels(): ReactElement {
   function pickProduct(p: Product | null): void {
     setProduct(p)
     if (p) setForms((f) => formsFromProduct(f, p))
+  }
+
+  function pickNote(n: NoteLabel): void {
+    setNote(n)
+    setForms((f) => ({ ...f, id: idFormFrom(n) }))
   }
 
   /* ----------------------------- cargar ----------------------------- */
@@ -230,6 +240,7 @@ export default function Labels(): ReactElement {
 
   function use(saved: SavedLabel): void {
     setProduct(null)
+    setNote(null)
     setForms((f) => formsWith(f, saved.label))
     chooseKind(saved.label.kind)
     document.querySelector('main')?.scrollTo({ top: 0 })
@@ -251,6 +262,7 @@ export default function Labels(): ReactElement {
   function clear(): void {
     setForms((f) => ({ ...f, [kind]: emptyForms()[kind] }))
     if (fromProduct) setProduct(null)
+    if (kind === 'id') setNote(null)
     setCopies(1)
   }
 
@@ -278,6 +290,8 @@ export default function Labels(): ReactElement {
               kind={kind}
               forms={forms}
               onChange={(k, patch) => setForms((f) => ({ ...f, [k]: { ...f[k], ...patch } }))}
+              onIdChange={(code) => setForms((f) => ({ ...f, id: withIdCode(f.id, code, note) }))}
+              onPickNote={pickNote}
             />
             {changes && changes.names.length > 0 && (
               <InfoBar

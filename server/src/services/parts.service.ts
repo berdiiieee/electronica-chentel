@@ -1,6 +1,9 @@
 import prisma from '../lib/prisma'
 import { Prisma, type Part } from '@prisma/client'
 import { badRequest } from '../lib/errors'
+import { itemCode, parseNoteCode } from '../lib/note-status'
+import { onlyDigits } from '../lib/text'
+import { formatTicket } from './ticket'
 
 const LIVE = { deletedAt: null }
 const partInclude = {
@@ -60,28 +63,26 @@ export function deletePart(id: string, device: string): Promise<Part> {
  * aparatos hay que decir cuál (la letra).
  */
 export async function findItemByCode(code: string): Promise<{ id: string; code: string }> {
-  const m = /^(?:id[-\s]?)?(\d+)(?:[-\s]?([a-z]))?$/i.exec(code.trim())
-  if (!m) throw badRequest('Escribe el ID del equipo, por ejemplo 1012 o 1012-B')
+  const wanted = parseNoteCode(code)
+  if (!wanted) throw badRequest('Escribe el ID del equipo, por ejemplo 1012 o 1012-B')
+  const { seq, letter } = wanted
   const note = await prisma.serviceNote.findFirst({
-    where: { ticketSeq: Number(m[1]), ...LIVE },
+    where: { ticketSeq: seq, ...LIVE },
     select: {
       ticketNumber: true,
       items: { select: { id: true, letter: true }, orderBy: { letter: 'asc' } }
     }
   })
-  if (!note) throw badRequest(`No hay ninguna nota ID-${m[1]}`)
-  const letter = m[2]?.toUpperCase()
+  if (!note) throw badRequest(`No hay ninguna nota ${formatTicket(seq)}`)
   if (!letter) {
     if (note.items.length === 1) return { id: note.items[0].id, code: note.ticketNumber }
-    const options = note.items.map((i) => `${m[1]}-${i.letter}`).join(' o ')
+    const number = onlyDigits(note.ticketNumber)
+    const options = note.items.map((i) => `${number}-${i.letter}`).join(' o ')
     throw badRequest(`${note.ticketNumber} tiene ${note.items.length} aparatos: escribe ${options}`)
   }
   const item = note.items.find((i) => i.letter === letter)
   if (!item) throw badRequest(`${note.ticketNumber} no tiene aparato ${letter}`)
-  return {
-    id: item.id,
-    code: note.items.length > 1 ? `${note.ticketNumber}-${letter}` : note.ticketNumber
-  }
+  return { id: item.id, code: itemCode(note.ticketNumber, letter, note.items.length) }
 }
 
 /**

@@ -72,9 +72,9 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, dataDir }) => 
     'la lista dice que es lo más común con este aparato'
   )
   await shot('r0-sugerencias')
-  // Con el ratón (se elige con mousedown, para no perder el foco)
+  // Con el ratón
   await js(
-    `[...document.querySelectorAll('[role="option"]')].find(o => o.textContent.trim() === 'Control').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))`
+    `[...document.querySelectorAll('[role="option"]')].find(o => o.textContent.trim() === 'Control').click()`
   )
   await sleep(200)
   check(

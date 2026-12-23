@@ -3,6 +3,12 @@ import { startTestServer, type TestServer } from './helpers'
 import { idCode, labelSchema } from '../src/lib/label-data'
 import { labelPrice, laptopLines, ramText, storageText } from '../../src/main/label-text'
 import { looksLikeComputer, specsFromText } from '../../src/renderer/src/lib/label-specs'
+import {
+  emptyForms,
+  idFormFrom,
+  withIdCode,
+  type NoteLabel
+} from '../../src/renderer/src/lib/labels'
 
 type Saved = { id: string; printedAt: string; label: Record<string, unknown> }
 type Err = { error: string }
@@ -112,6 +118,121 @@ describe('qué es obligatorio', () => {
   })
 })
 
+describe('el ID de una nota sugiere sus datos', () => {
+  const lookup = async (code: string): Promise<NoteLabel[] | null> => {
+    const r = await t.req<NoteLabel[] | null>(
+      'GET',
+      `/api/labels/note?code=${encodeURIComponent(code)}`
+    )
+    expect(r.status).toBe(200)
+    return r.data
+  }
+  let one = ''
+  let two = ''
+
+  beforeAll(async () => {
+    const client = await t.req<{ id: string }>('POST', '/api/clients', {
+      name: 'Ángel Prueba',
+      phone: '0000005001'
+    })
+    const note = async (body: object): Promise<string> => {
+      const r = await t.req<{ ticketNumber: string }>('POST', '/api/service-notes', {
+        clientId: client.data.id,
+        ...body
+      })
+      expect(r.status).toBe(201)
+      return r.data.ticketNumber
+    }
+    one = await note({
+      contactPhone: '0000005002',
+      items: [{ deviceType: 'Laptop', brand: 'HP', model: '15', defect: 'No enciende' }]
+    })
+    two = await note({
+      items: [
+        { deviceType: 'TV / Television', brand: 'LG', defect: 'Sin imagen' },
+        { deviceType: 'Consola', brand: 'Xbox', defect: 'No lee discos' }
+      ]
+    })
+  })
+
+  it('con un aparato: los mismos datos que en la etiqueta de la nota', async () => {
+    const number = String(Number(one.replace('ID-', '')))
+    for (const code of [number, one, `id ${number}`, ` ${number}-a `, `${number}A`]) {
+      const found = await lookup(code)
+      expect(found, code).toHaveLength(1)
+      expect(found?.[0], code).toMatchObject({
+        code: one,
+        clientName: 'Ángel Prueba',
+        phone: '0000005002',
+        device: 'Laptop HP 15',
+        defect: 'No enciende'
+      })
+    }
+  })
+
+  it('con varios: uno por aparato, o solo el de la letra', async () => {
+    expect((await lookup(two))?.map((n) => [n.code, n.device, n.phone])).toEqual([
+      [`${two}-A`, 'TV / Television LG', '0000005001'],
+      [`${two}-B`, 'Consola Xbox', '0000005001']
+    ])
+    expect((await lookup(`${two}b`))?.map((n) => n.defect)).toEqual(['No lee discos'])
+    expect(await lookup(`${two}-C`)).toEqual([])
+  })
+
+  it('distingue "no hay ninguna" de lo que no es el ID de una nota', async () => {
+    expect(await lookup('98765')).toEqual([])
+    for (const text of ['CARGADOR 3', '8671234567', 'ID', '', '10-12'])
+      expect(await lookup(text), text).toBeNull()
+  })
+
+  it('una nota en la Papelera no se sugiere', async () => {
+    await t.exec('UPDATE service_notes SET deleted_at = 1 WHERE ticket_number = ?', two)
+    expect(await lookup(two)).toEqual([])
+    await t.exec('UPDATE service_notes SET deleted_at = NULL WHERE ticket_number = ?', two)
+  })
+
+  const label: NoteLabel = {
+    code: 'ID-1012-A',
+    clientName: 'Ángel Prueba',
+    phone: '0000005002',
+    device: 'Laptop HP 15',
+    defect: 'x'.repeat(300),
+    date: new Date(2026, 11, 20, 23, 30).toISOString()
+  }
+
+  it('llena los campos con lo que cabe y con la fecha de aquí', () => {
+    const form = idFormFrom(label)
+    expect(form).toEqual({
+      code: 'ID-1012-A',
+      clientName: 'Ángel Prueba',
+      phone: '000 000 5002',
+      device: 'Laptop HP 15',
+      defect: 'x'.repeat(200),
+      date: '2026-12-20'
+    })
+    expect(labelSchema.safeParse({ kind: 'id', ...form }).success).toBe(true)
+    expect(idFormFrom({ ...label, phone: null }).phone).toBe('')
+  })
+
+  it('cambiar a otro ID quita los datos del anterior, pero no lo escrito a mano', () => {
+    const form = { ...idFormFrom(label), defect: 'Se apaga sola' }
+    // El mismo folio, escrito de otra forma: todo sigue
+    expect(withIdCode(form, '1012', label)).toEqual({ ...form, code: '1012' })
+    expect(withIdCode(form, '1013', label)).toEqual({
+      ...emptyForms().id,
+      code: '1013',
+      defect: 'Se apaga sola'
+    })
+    // Otro aparato de la misma nota: tampoco se mezclan
+    for (const code of ['1012-B', 'id 1012b', 'ID-101', ''])
+      expect(withIdCode(form, code, label).device, code).toBe('')
+    for (const code of ['ID-1012-', 'id-1012', '1012a'])
+      expect(withIdCode(form, code, label).device, code).toBe('Laptop HP 15')
+    // Todo escrito a mano: nada se borra
+    expect(withIdCode(form, '1013', null)).toEqual({ ...form, code: '1013' })
+  })
+})
+
 describe('datos de laptop en Mis productos', () => {
   it('son opcionales, se guardan y se cambian sin tocar lo demás', async () => {
     const plain = await t.req<{ id: string; cpu: string | null }>('POST', '/api/products', {
@@ -181,22 +302,37 @@ describe('cómo se escribe en la etiqueta', () => {
 
 describe('datos propuestos a partir de la descripción del producto', () => {
   it.each([
-    ['Laptop HP Pavilion i5, 8 GB', ['HP Pavilion', 'i5', '8 GB', '', '']],
+    ['Laptop HP Pavilion i5, 8 GB', ['HP Pavilion', 'Intel Core i5', '8 GB', '', '']],
     [
       'Laptop Dell Latitude Core i5 11va gen 8 GB RAM 256 GB SSD Windows 11',
-      ['Dell Latitude', 'Core i5 11va gen', '8 GB', '256 GB', 'Windows 11']
+      ['Dell Latitude', 'Intel Core i5 11va gen', '8 GB', '256 GB', 'Windows 11']
     ],
     [
       'Lenovo RAM 16GB SSD 512GB Ryzen 5 win 10 pro',
-      ['Lenovo', 'Ryzen 5', '16 GB', '512 GB', 'Windows 10 Pro']
+      ['Lenovo', 'AMD Ryzen 5', '16 GB', '512 GB', 'Windows 10 Pro']
     ],
     [
       'PC Dell Optiplex i7-8700 con disco de 1 TB',
-      ['PC Dell Optiplex', 'i7-8700', '', '1 TB HDD', '']
+      ['PC Dell Optiplex', 'Intel Core i7-8700', '', '1 TB HDD', '']
     ],
     ['Cargador universal', ['Cargador universal', '', '', '', '']]
   ])('%s', (text, [shortName, cpu, ram, storage, os]) => {
     expect(specsFromText(text)).toEqual({ shortName, cpu, ram, storage, os })
+  })
+
+  it.each([
+    ['HP i5-1135g7', 'Intel Core i5-1135G7'],
+    ['HP INTEL CORE I7 8va gen', 'Intel Core i7 8va gen'],
+    ['Lenovo intel i3 10100f', 'Intel Core i3 10100F'],
+    ['Asus core ultra 7', 'Intel Core Ultra 7'],
+    ['Acer celeron n4020', 'Intel Celeron N4020'],
+    ['Dell PENTIUM', 'Intel Pentium'],
+    ['Lenovo ryzen5 5600h', 'AMD Ryzen 5 5600H'],
+    ['HP AMD Athlon', 'AMD Athlon'],
+    ['MacBook Air m1', 'Apple M1'],
+    ['Laptop HP', '']
+  ])('procesador siempre con su marca: %s → %s', (text, cpu) => {
+    expect(specsFromText(text).cpu).toBe(cpu)
   })
 
   it('distingue una computadora de sus accesorios', () => {

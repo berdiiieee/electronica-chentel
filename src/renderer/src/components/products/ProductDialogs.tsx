@@ -29,7 +29,7 @@ const WIDE = 'sm:max-w-2xl'
  * Nuevo y Editar pueden ser más altos que la ventana: se recorren por dentro, con los
  * botones siempre a la vista.
  */
-const TALL = 'max-h-[calc(100dvh-2rem)] overflow-y-auto'
+const TALL = 'max-h-[calc(100dvh-2rem)] scroll-pb-28 overflow-y-auto'
 // -bottom-6: el margen de abajo de la ventana (p-6) no cuenta para lo que se queda fijo
 const TALL_FOOTER = 'sticky -bottom-6 z-10'
 

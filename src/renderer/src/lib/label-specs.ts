@@ -13,7 +13,7 @@ export interface Specs {
 
 const CPU: RegExp[] = [
   /\b(?:intel\s+)?core\s+ultra\s+\d(?:\s+\d{3}[a-z]{0,2})?\b/i,
-  /\b(?:intel\s+)?(?:core\s+)?i[3579](?:[-\s]?\d{4,5}[a-z]{0,2})?\b(?:\s+(?:de\s+)?\d{1,2}\s?(?:va|na|ma|ra|da|ta|a|ª|th)?\s+gen(?:eraci[oó]n)?\b)?/i,
+  /\b(?:intel\s+)?(?:core\s+)?i[3579](?:[-\s]?\d{4,5}(?:g\d|[a-z]{0,2}))?\b(?:\s+(?:de\s+)?\d{1,2}\s?(?:va|na|ma|ra|da|ta|a|ª|th)?\s+gen(?:eraci[oó]n)?\b)?/i,
   /\b(?:amd\s+)?ryzen\s*\d(?:\s+\d{4}[a-z]{0,2})?\b/i,
   /\b(?:intel\s+)?(?:celeron|pentium|xeon)(?:\s+[a-z]?\d{4}[a-z]?)?\b/i,
   /\b(?:amd\s+)?athlon\b/i
@@ -34,6 +34,27 @@ const AFTER = new RegExp(`^\\s*(?:de\\s+)?(${RAM_WORD}|${DISK_WORD})\\b`, 'i')
 const isRam = (word: string): boolean => new RegExp(`^(?:${RAM_WORD})$`, 'i').test(word)
 
 const MAX_NAME = 28
+
+/**
+ * Siempre con su marca, como en las sugerencias: "i5 11va gen" → "Intel Core i5 11va gen",
+ * "ryzen 5 5600h" → "AMD Ryzen 5 5600H".
+ */
+function cpuName(text: string): string {
+  if (!text) return ''
+  const name = text
+    .replace(/^(?:intel|amd)\s+/i, '')
+    .replace(/^core\s+ultra\b/i, 'Core Ultra')
+    .replace(/^(?:core\s+)?i(?=[3579])/i, 'Core i')
+    .replace(/^ryzen\s*/i, 'Ryzen ')
+    .replace(
+      /^(?:celeron|pentium|xeon|athlon|m(?=\d))/i,
+      (w) => w[0].toUpperCase() + w.slice(1).toLowerCase()
+    )
+    // Las letras del modelo van en mayúscula ("5600h", "1135g7", "n4020"); "11va gen" no
+    .replace(/\b(?:[a-z]\d{4}[a-z]?|\d{3,5}(?:g\d|[a-z]{1,2}))\b/gi, (m) => m.toUpperCase())
+  const brand = /^m\d/i.test(name) ? 'Apple' : /^(?:ryzen|athlon)/i.test(name) ? 'AMD' : 'Intel'
+  return `${brand} ${name}`
+}
 
 function osName(text: string): string {
   const m = /^(?:windows|win|w)\s*(\d+(?:\.1)?)(?:\s+(pro|home))?$/i.exec(text)
@@ -64,7 +85,7 @@ export function specsFromText(description: string): Specs {
     return ''
   }
 
-  out.cpu = take(/\b(?:macbook|imac|mac)\b/i.test(rest) ? [...CPU, APPLE_CPU] : CPU)
+  out.cpu = cpuName(take(/\b(?:macbook|imac|mac)\b/i.test(rest) ? [...CPU, APPLE_CPU] : CPU))
   out.os = osName(take(OS))
 
   // De izquierda a derecha, y cada palabra cuenta para una sola cantidad: así se entienden

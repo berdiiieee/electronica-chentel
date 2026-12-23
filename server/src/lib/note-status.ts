@@ -77,6 +77,15 @@ export function itemCode(ticketNumber: string, letter: string, itemCount: number
 }
 
 /**
+ * El ID como se escribe a mano: "1012", "ID-1012", "id 1012b" o "1012-B" → folio 1012 y letra B.
+ * null si no puede ser el de una nota (más de 9 dígitos es un teléfono).
+ */
+export function parseNoteCode(text: string): { seq: number; letter: string | null } | null {
+  const m = /^(?:id\s*-?\s*)?(\d{1,9})(?:\s*-?\s*([a-z]))?$/i.exec(text.trim())
+  return m && { seq: Number(m[1]), letter: m[2]?.toUpperCase() ?? null }
+}
+
+/**
  * Texto de búsqueda de la nota: folio y datos de todos sus aparatos. Con
  * varios aparatos incluye "id-1012-b" y "1012b" para encontrar uno por su código.
  */

@@ -43,6 +43,7 @@ export function ProductPicker({
         value={query}
         suggestions={names}
         placeholder="Busca el producto, o escribe abajo a mano"
+        emptyHint={(v) => `No hay productos con “${v}”: escribe los datos abajo`}
         onChange={(v) => {
           const found = options.get(v)
           setQuery(found ? '' : v)

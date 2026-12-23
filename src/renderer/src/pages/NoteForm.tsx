@@ -26,7 +26,8 @@ import { cn } from '@/lib/utils'
 import { cleanList, formatMoney, formatPhone, onlyDigits } from '@/lib/format'
 import { codeOf, deviceLabel } from '@/lib/notes'
 import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
-import { toast, toastLiftRef } from '@/hooks/use-toast'
+import { toast } from '@/hooks/use-toast'
+import { bottomBarRef } from '@/lib/bottom-bar'
 import type {
   Client,
   ClientSearchResult,
@@ -422,7 +423,7 @@ export default function NoteForm(): ReactElement {
 
       {/* Barra fija para guardar */}
       <div
-        ref={toastLiftRef}
+        ref={bottomBarRef}
         className="sticky bottom-0 z-20 mt-auto border-t border-border bg-card/95 backdrop-blur"
       >
         <div className={cn('flex w-full flex-col gap-3 px-8 py-4', DETAIL_WIDTH)}>

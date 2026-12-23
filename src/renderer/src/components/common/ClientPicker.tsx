@@ -7,9 +7,11 @@ import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { formatDate, formatPhone, onlyDigits } from '@/lib/format'
-import type { ClientSearchResult, NotePage, ServiceNote } from '@/types'
+import { matchRank, searchWords } from '@/lib/match'
+import type { ClientSearchPage, ClientSearchResult, NotePage, ServiceNote } from '@/types'
 import { Link } from 'react-router-dom'
 import { InfoBar } from '@/components/common/InfoBar'
+import { OptionList } from '@/components/common/OptionList'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import {
   clientPhones,
@@ -72,6 +74,9 @@ export function ClientPicker({
 
 /* ------------------------------------------------------------------ */
 
+/** Con más de estos ya no se ven todos de un vistazo: se dice cuántos son y cómo encontrarlo */
+const MANY = 4
+
 function ClientSearch({
   onChange,
   onDone,
@@ -84,30 +89,38 @@ function ClientSearch({
   const listId = useId()
   const [query, setQuery] = useState('')
   // Último resultado recibido, junto con el texto que se buscó
-  const [searched, setSearched] = useState<{ q: string; data: ClientSearchResult[] } | null>(null)
+  const [searched, setSearched] = useState<(ClientSearchPage & { q: string }) | null>(null)
   const [error, setError] = useState('')
   const [highlight, setHighlight] = useState(0)
 
   const trimmed = query.trim()
   const active = trimmed.length >= 2
   // Mientras llega la búsqueda nueva se siguen mostrando los resultados anteriores
-  const results = active ? (searched?.data ?? []) : []
+  const results = active ? (searched?.clients ?? []) : []
+  const total = active ? (searched?.total ?? 0) : 0
   const loading = active && searched?.q !== trimmed
 
   useEffect(() => {
     if (trimmed.length < 2) return
+    // Una respuesta atrasada de lo que se escribió antes ya no cuenta
+    let current = true
     const timer = setTimeout(() => {
-      api<ClientSearchResult[]>(`/clients?withLastNote=true&q=${encodeURIComponent(trimmed)}`)
-        .then((data) => {
-          setSearched({ q: trimmed, data })
+      api<ClientSearchPage>(`/clients/search?q=${encodeURIComponent(trimmed)}`)
+        .then((page) => {
+          if (!current) return
+          setSearched({ q: trimmed, ...page })
           setError('')
         })
         .catch((err) => {
-          setSearched({ q: trimmed, data: [] })
+          if (!current) return
+          setSearched({ q: trimmed, total: 0, clients: [] })
           setError(err instanceof Error ? err.message : 'Error al buscar')
         })
     }, 250)
-    return () => clearTimeout(timer)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
   }, [trimmed])
 
   // La última opción siempre es "Cliente nuevo"
@@ -136,12 +149,12 @@ function ClientSearch({
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>): void {
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      setHighlight((h) => Math.min(h + 1, optionCount - 1))
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setHighlight((h) => Math.max(h - 1, 0))
+      if (optionCount === 0) return
+      // Da la vuelta: con ↑ desde el primero se llega directo a "Registrar cliente nuevo"
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      setHighlight((h) => (h + step + optionCount) % optionCount)
     } else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
       e.preventDefault()
       if (optionCount > 0 && !loading) pick(highlight)
@@ -151,7 +164,8 @@ function ClientSearch({
   const showList = active
 
   return (
-    <div className="flex flex-col gap-2">
+    // Mientras se busca, la lista sale encima de la barra "Guardar nota", como las demás
+    <div className="group relative flex flex-col gap-2 focus-within:z-30">
       <div className="relative">
         <Search
           className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground"
@@ -162,6 +176,7 @@ function ClientSearch({
           role="combobox"
           aria-expanded={showList}
           aria-controls={listId}
+          aria-activedescendant={showList ? `${listId}-${highlight}` : undefined}
           aria-label="Buscar cliente por nombre o teléfono"
           className="h-12 pl-11 text-lg"
           placeholder="Escribe el nombre o el teléfono del cliente…"
@@ -178,70 +193,126 @@ function ClientSearch({
 
       {showList && (
         <div
+          ref={fitToWindow}
           id={listId}
           role="listbox"
-          className="overflow-hidden rounded-xl border border-border bg-card"
+          aria-label="Clientes"
+          // El campo no pierde el cursor al usar la barra de scroll de la lista
+          onMouseDown={(e) => e.preventDefault()}
+          className="flex flex-col overflow-hidden rounded-xl border border-border bg-card group-focus-within:shadow-lg"
         >
           {loading && results.length === 0 && (
             <p className="px-4 py-3 text-base text-muted-foreground">Buscando…</p>
           )}
-          {results.map((c, i) => {
-            const last = lastDeviceText(c)
-            return (
-              <button
-                key={c.id}
-                type="button"
-                role="option"
-                aria-selected={i === highlight}
-                onMouseEnter={() => setHighlight(i)}
-                onClick={() => pick(i)}
-                className={cn(
-                  'flex w-full cursor-pointer items-center gap-3 border-b border-border px-4 py-3 text-left',
-                  i === highlight ? 'bg-primary-soft' : 'hover:bg-accent'
-                )}
-              >
-                <UserRound className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-lg font-semibold text-foreground">{c.name}</span>
-                  {last && (
-                    <span className="block truncate text-sm text-muted-foreground">
-                      Último equipo: {last}
-                    </span>
-                  )}
-                </span>
-                <span className="shrink-0 text-right font-mono text-base text-foreground">
-                  {formatPhone(c.phone)}
-                  {(c.phones?.length ?? 0) > 0 && (
-                    <span className="block font-sans text-sm text-muted-foreground">
-                      y {c.phones!.length} número{c.phones!.length === 1 ? '' : 's'} más
-                    </span>
-                  )}
-                </span>
-              </button>
-            )
-          })}
+          {/* Con muchos, la lista se mueve por dentro: lo de abajo siempre queda a la vista */}
+          <OptionList
+            id={listId}
+            options={results}
+            optionKey={(c) => c.id}
+            renderOption={(c) => <ClientOption client={c} query={trimmed} />}
+            highlight={highlight}
+            onHighlight={setHighlight}
+            onChoose={(_, i) => pick(i)}
+            className="max-h-96 min-h-0"
+            rowClassName="gap-3 border-border px-4 py-2.5 not-last:border-b"
+          />
           {!loading && results.length === 0 && (
-            <p className="border-b border-border px-4 py-3 text-base text-muted-foreground">
+            <p className="px-4 py-3 text-base text-muted-foreground">
               No hay ningún cliente con “{trimmed}”.
+            </p>
+          )}
+          {total > MANY && (
+            <p className="shrink-0 border-t border-border bg-secondary px-4 py-2 text-base text-muted-foreground">
+              <strong className="font-semibold text-foreground">
+                {total.toLocaleString('es-MX')} clientes
+              </strong>{' '}
+              con “{searched?.q}”. {howToNarrow(trimmed)}
             </p>
           )}
           <button
             type="button"
             role="option"
+            id={`${listId}-${results.length}`}
             aria-selected={highlight === results.length}
             onMouseEnter={() => setHighlight(results.length)}
             onClick={startNew}
             className={cn(
-              'flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left text-lg font-semibold text-foreground underline-offset-4',
+              'flex w-full shrink-0 cursor-pointer items-center gap-3 border-t border-border px-4 py-3 text-left text-lg font-semibold text-foreground',
               highlight === results.length ? 'bg-primary-soft' : 'hover:bg-accent'
             )}
           >
             <UserPlus className="size-5 shrink-0" aria-hidden />
-            Registrar cliente nuevo
+            <span className="min-w-0 truncate">Registrar cliente nuevo: “{trimmed}”</span>
           </button>
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * Ref de la lista de clientes: llega hasta la orilla de la ventana y lo que no cabe se ve con su
+ * scroll. Así "Registrar cliente nuevo" queda a la vista con cualquier tamaño de letra.
+ */
+function fitToWindow(list: HTMLDivElement | null): (() => void) | undefined {
+  const page = list?.closest('main')
+  if (!list || !page) return
+  const fit = (): void => {
+    const room = page.getBoundingClientRect().bottom - list.getBoundingClientRect().top
+    list.style.maxHeight = `max(12rem, ${Math.floor(room)}px - 0.75rem)`
+  }
+  // También avisa al empezar, y si sale o se quita un aviso de arriba
+  const size = new ResizeObserver(fit)
+  size.observe(page)
+  return () => size.disconnect()
+}
+
+/** Qué más escribir para encontrarlo entre muchos */
+function howToNarrow(query: string): string {
+  return /^[\d\s()+.-]+$/.test(query)
+    ? 'Escribe más números, o el nombre.'
+    : 'Escribe también el apellido o parte del teléfono.'
+}
+
+/** Un cliente de la lista, con lo que ayuda a distinguirlo de los que se llaman igual. */
+function ClientOption({
+  client: c,
+  query
+}: Readonly<{ client: ClientSearchResult; query: string }>): ReactElement {
+  const last = lastDeviceText(c)
+  const phones = clientPhones(c)
+  // Si salió por otro de sus nombres o de sus números se enseña ese: si no, parece un error
+  const names = searchWords(query).filter((w) => !/^\d+$/.test(w))
+  const alias =
+    matchRank(c.name, names) === null
+      ? c.otherNames?.split('\n').find((n) => matchRank(n, names) !== null)
+      : undefined
+  const digits = onlyDigits(query)
+  const phone = phones.find((p) => digits.length >= 3 && p.phone.includes(digits)) ?? phones[0]
+
+  return (
+    <>
+      <UserRound className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-lg font-semibold">
+          {c.name}
+          {alias && (
+            <span className="text-base font-normal text-muted-foreground"> · También: {alias}</span>
+          )}
+        </span>
+        <span className="block truncate text-sm text-muted-foreground">
+          {last ? `Último equipo: ${last}` : 'Todavía sin notas'}
+        </span>
+      </span>
+      <span className="shrink-0 text-right font-mono text-base">
+        {formatPhone(phone?.phone)}
+        {phones.length > 1 && (
+          <span className="block font-sans text-sm text-muted-foreground">
+            y {phones.length - 1} número{phones.length === 2 ? '' : 's'} más
+          </span>
+        )}
+      </span>
+    </>
   )
 }
 
@@ -276,6 +347,9 @@ function SelectedClientCard({
     </div>
   )
 }
+
+/** Los demás se ven en su ficha: con todos, el aviso tapaba la nota que se está haciendo */
+const SHOWN_IN_SHOP = 5
 
 /**
  * "Ya tiene equipos aquí": muchas veces el cliente viene a recoger, no a dejar. Así no
@@ -318,7 +392,7 @@ function AlreadyInShop({ clientId }: Readonly<{ clientId: string }>): ReactEleme
       }. ¿Viene a recoger?`}
       details={
         <ul className="flex flex-col gap-1.5">
-          {items.slice(0, 5).map(({ note, item }) => (
+          {items.slice(0, SHOWN_IN_SHOP).map(({ note, item }) => (
             <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base">
               <span className="font-mono font-bold">
                 {note.items.length > 1 ? `${note.ticketNumber}-${item.letter}` : note.ticketNumber}
@@ -334,6 +408,16 @@ function AlreadyInShop({ clientId }: Readonly<{ clientId: string }>): ReactEleme
               </Link>
             </li>
           ))}
+          {items.length > SHOWN_IN_SHOP && (
+            <li className="text-base">
+              <Link
+                to={`/clients/${clientId}`}
+                className="font-semibold text-foreground underline underline-offset-4"
+              >
+                Ver los {items.length} en su ficha
+              </Link>
+            </li>
+          )}
         </ul>
       }
     />

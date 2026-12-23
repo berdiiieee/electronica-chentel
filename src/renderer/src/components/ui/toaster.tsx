@@ -4,7 +4,7 @@ import { ToastContent } from './toast'
 
 /**
  * Avisos abajo a la derecha (3 como máximo). Si una pantalla tiene una barra fija abajo
- * (Nueva nota), pone su alto en `--toast-lift` para que el aviso no tape "Guardar".
+ * (Nueva nota), pone su alto en `--bottom-bar` para que el aviso no tape "Guardar".
  */
 export function Toaster(): ReactElement | null {
   const { toasts, dismiss } = useToast()
@@ -14,7 +14,7 @@ export function Toaster(): ReactElement | null {
   return (
     <div
       className="fixed right-5 z-[60] flex flex-col gap-3"
-      style={{ bottom: 'calc(1.25rem + var(--toast-lift, 0px))' }}
+      style={{ bottom: 'calc(1.25rem + var(--bottom-bar, 0px))' }}
       onMouseEnter={() => holdToasts(true)}
       onMouseLeave={() => holdToasts(false)}
     >

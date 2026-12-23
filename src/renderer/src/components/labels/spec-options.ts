@@ -1,13 +1,16 @@
-/** Sugerencias al escribir los datos de una laptop o PC; se puede poner cualquier otra cosa. */
+/**
+ * Sugerencias al escribir los datos de una laptop o PC; se puede poner cualquier otra cosa.
+ * El procesador siempre con su marca (decisión del usuario, 23 dic 2026).
+ */
 export const CPU_OPTIONS = [
-  'Core i3',
-  'Core i5',
-  'Core i7',
-  'Ryzen 3',
-  'Ryzen 5',
-  'Ryzen 7',
-  'Celeron',
-  'Pentium'
+  'Intel Core i3',
+  'Intel Core i5',
+  'Intel Core i7',
+  'AMD Ryzen 3',
+  'AMD Ryzen 5',
+  'AMD Ryzen 7',
+  'Intel Celeron',
+  'Intel Pentium'
 ]
 export const RAM_OPTIONS = ['4 GB', '8 GB', '12 GB', '16 GB', '32 GB']
 export const STORAGE_OPTIONS = [

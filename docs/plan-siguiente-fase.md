@@ -274,6 +274,7 @@ Pedido del usuario (23 dic, después de la 1.0.4): que la falla muy larga no sal
 | Opciones de Configuración, en renglones                            | `settings/rows.tsx` (`SettingsRow`, `SettingsExpander`, `SettingsStatus`)                              |
 | Título tipo "Notas › ID-1012" con la flecha para regresar          | `lib/breadcrumb.ts`                                                                                    |
 | "¿Salir sin guardar?"                                              | `hooks/use-leave-guard.tsx`                                                                            |
+| Un campo que sugiere cosas                                         | `common/SuggestInput.tsx` (ver 2.10)                                                                   |
 | "Cargando…", "Guardando…", "Imprimiendo…" en el encabezado         | sale solo con `api()`; para lo demás, `withActivity()` de `lib/activity.ts`. Lo de fondo lleva `quiet` |
 
 - **Según el espacio:** el menú se reduce a íconos con menos de 92 rem (`layout/use-nav-mode.ts`); el encabezado, las tablas y las pestañas también se encogen (consultas de contenedor de Tailwind y `columnsFor` en `NotesTable.tsx`).
@@ -306,6 +307,25 @@ Pedido del usuario (23 dic): no tener que abrir la app de DYMO para precios, lap
 
 **Pruebas:** `npm test` 185 contando lo de 2.8 (nueva: `labels.test.ts`) y e2e nuevo `c-etiquetas`. En e2e no hay impresora: `CHENTEL_E2E_PICK_PRINT=<archivo.pdf>` recibe lo que se imprimiría. Falta verlas en la DYMO.
 
+## 2.10 Sesión 7: listas con muchas coincidencias
+
+Pedido del usuario (23 dic, ya con los datos reales): "registré un cliente que se llama Ángel y resulta que hay muchos Ángeles clientes y se satura, hay que tener previsto este tipo de cosas para todos los dropdowns". También: el procesador con su marca, y que el ID de Etiquetas sugiera los datos de la nota. Sale en la **1.0.6**.
+
+- **Regla para cualquier campo que sugiera algo:** usa `common/SuggestInput.tsx` (o sus dos envolturas, `Autocomplete` para un texto y `ListAutocomplete` para varios separados por coma). Ya resuelve lo que se satura: enseña 8 renglones y lo demás con scroll, dice cuántas opciones hay, sale arriba si abajo no cabe, no pasa de la orilla de la ventana o del diálogo, y con ↑↓ la marcada siempre se ve.
+- **Orden de lo que coincide** (`matchRank`): primero lo que es justo eso ("Ángel"), luego lo que trae la palabra completa ("Ángel López"), lo que así empieza ("Ángeles") y al final lo que la trae en medio ("Evangelina"). Las palabras van en cualquier orden, con o sin acentos y con comas. Está dos veces, en `server/src/lib/text.ts` y en `src/renderer/src/lib/match.ts`; una prueba revisa que den lo mismo.
+- **Buscar cliente en Nueva nota** (`GET /clients/search`, `services/client-search.ts`, `ClientPicker.tsx`): trae los 30 mejores y dice cuántos hay ("28 clientes con “angel”. Escribe también el apellido o parte del teléfono."). Entre iguales, primero quien vino hace menos; quien todavía no tiene notas cuenta desde que se registró, para que el recién dado de alta no quede al final. "angel 4567" busca el nombre y el teléfono juntos. "Registrar cliente nuevo" queda a la vista con cualquier tamaño de letra; con ↑ se llega directo.
+- **La lista de clientes sale encima de la barra "Guardar nota"** mientras se busca, como los demás desplegables. Al dar clic fuera, la barra vuelve a quedar encima.
+- **Etiquetas → ID** (`labels/IdField.tsx`, `GET /labels/note?code=`): si es el de una nota, sugiere ahí mismo un renglón por aparato y con Enter llena los demás campos. Si después se cambia el ID por el de otro aparato, se quitan los datos que venían de la nota; lo escrito a mano se queda.
+- **Procesador con su marca:** "Intel Core i5", "AMD Ryzen 5", "Intel Celeron" (`labels/spec-options.ts`), también en lo que se propone a partir de la descripción (`cpuName` en `lib/label-specs.ts`).
+
+**Trampas:**
+
+- SQLite pone la "Á" después de la "Z". Con orden alfabético y un límite, justo los que se llaman Ángel quedaban fuera: ordena con `bestFirst` y corta después, nunca antes.
+- Una barra fija abajo usa `bottomBarRef` (`lib/bottom-bar.ts`). Sin eso, el campo al que se llega con Enter queda escondido detrás de ella.
+- Radix oye Esc antes que React: `ui/dialog.tsx` no cierra la ventana si lo que está abierto es una lista.
+
+**Pruebas:** `npm test` 223 (nueva: `search.test.ts`) y e2e nuevo `c-listas-largas`; `c-etiquetas` prueba también el ID de una nota. Se midió con una copia de los datos reales, que ya se borró: de 4 a 23 ms por búsqueda.
+
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
 - **SQLite local**, sin servidor externo. ~~Empezar de cero~~ **Cambió (sesión 2):** el usuario pidió traer los clientes y las notas del programa anterior (base de Access), las viejas tal cual, y que el folio siga después del último (sección 2.4).
@@ -329,6 +349,7 @@ Pedido del usuario (23 dic): no tener que abrir la app de DYMO para precios, lap
 - **Respuestas de la sesión 5 (23 dic):** la falla larga de la etiqueta primero se achica y luego se quita; "En el taller" cuenta lo que **entró** en el periodo; las notas viejas del programa anterior **se quedan como están** (ni cerrarlas de golpe ni esconderlas); diseño inspirado en la Configuración de Windows 11 en todo el programa, con acento **negro**, íconos cuando no cabe el texto y siempre diciendo qué se está haciendo.
 - **Git (22 dic, sesión 2):** `master` se renombró a `main`, se avanzó hasta lo de C y **ya está en GitHub** (`1f713fd`). El repo es de la cuenta `berdiiieee` (la cuenta activa de `gh` en la Mac; `22041153ems` solo puede leer). **Seguir preguntando antes de cada commit.**
 - **Etiquetas a mano (23 dic, sesión 6):** solo el rollo de 28×89. Precio: nada más el precio, enorme. Laptop: detalles a la izquierda y precio a la derecha (modelo corto, CPU, RAM, SSD, sistema). Hotspot: número, red y contraseña grandes, **sin QR**. ID a mano igual a la de la nota. Una o copias de la misma (sin lista de varias). Se guardan las **últimas 5**. "No obligues al usuario a esas cosas no tan necesarias".
+- **Listas y sugerencias (23 dic, sesión 7):** todos los desplegables tienen que aguantar muchas coincidencias. El ID de Etiquetas sugiere los datos de la nota **en el mismo campo, sin botón nuevo**. Los procesadores van **todos con su marca**.
 
 ## 4. Fase A2: dos PCs y seguridad
 
@@ -676,6 +697,8 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
 
 ## 8. Lo que sigue (empieza aquí)
 
+Estado al 23 dic 2026 (sesión 7): lo de la sección 2.10 sale en la **1.0.6**, que es la primera que una PC con la 1.0.5 debe encontrar e instalar sola. Falta confirmarlo con el usuario.
+
 Estado al 23 dic 2026 (sesiones 5 y 6): lo de las secciones 2.8 y 2.9 sale en la **1.0.5**. La PC con Windows la necesita instalada **a mano, una vez** (ver 2.8). Falta confirmar con el usuario: que quedó instalada, las etiquetas en la DYMO, el diseño en Windows y, con la versión que siga, la primera actualización sola.
 
 Estado al 22 dic 2026 (sesión 3): lo de la sección 2.5 sale como **v1.0.1** (la primera actualización automática, etiquetada desde `windows/fase-d`; `main` todavía no se junta). Falta elegir qué sigue de la auditoría ([docs/auditoria-uso.md](auditoria-uso.md)).
@@ -800,3 +823,5 @@ Rama nueva (p. ej. `windows/fase-d`) desde `main` ya juntado. Sub-fases con revi
 ### 8.5 Después de D: funciones de negocio por preguntar
 
 No empezar sin preguntar al usuario qué quiere y cómo: anticipos, fotos al recibir, equipos no recogidos (aviso después de N días), corte del día, ligar partes a reparaciones (decidido: después de C), y si quiere un WhatsApp de "entregado" distinto para garantías.
+
+El buscador de **Notas** todavía busca el texto seguido: "angel martinez" no encuentra a "Ángel Eduardo Martínez", y el de clientes sí (2.10). Ofrecerlo.

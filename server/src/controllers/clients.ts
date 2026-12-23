@@ -3,17 +3,20 @@ import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import prisma from '../lib/prisma'
 import { badRequest, conflict, notFound } from '../lib/errors'
-import { buildSearchText, normalizeText, onlyDigits } from '../lib/text'
+import { buildSearchText } from '../lib/text'
 import { parse, optionalText, requiredText, phone10, phoneCountry } from '../lib/validate'
 import { deviceOf } from '../middleware/auth'
 import { audit } from '../services/audit'
 import { ensureClientPhone, phoneOwner, phoneTakenError } from '../services/client-phones'
+import {
+  bestFirst,
+  clientWhere,
+  phonesSelect,
+  searchClients,
+  withLastNote
+} from '../services/client-search'
 
 const LIVE = { deletedAt: null }
-const phonesSelect = {
-  orderBy: { createdAt: 'asc' },
-  select: { id: true, phone: true, phoneCountry: true }
-} satisfies Prisma.Client$phonesArgs
 
 const listQuery = z.object({
   q: z.string().trim().optional(),
@@ -25,25 +28,14 @@ const listQuery = z.object({
 
 export async function listClients(req: Request, res: Response): Promise<void> {
   const query = parse(listQuery, req.query)
-  const where: Prisma.ClientWhereInput = { ...LIVE }
-
-  if (query.q) {
-    const or: Prisma.ClientWhereInput[] = [{ searchText: { contains: normalizeText(query.q) } }]
-    // Si escribieron números (con o sin espacios/guiones), buscar también por teléfono
-    const digits = onlyDigits(query.q)
-    if (digits.length >= 3) {
-      or.push({ phone: { contains: digits } })
-      or.push({ phones: { some: { phone: { contains: digits } } } })
-    }
-    where.OR = or
-  }
+  const where: Prisma.ClientWhereInput = query.q ? clientWhere(query.q) : { ...LIVE }
 
   if (query.withStats === 'true') {
-    // Sin búsqueda van todos (la pantalla los enseña de 100 en 100), por su última visita
+    // Van todos (la pantalla los enseña de 100 en 100): cortar aquí dejaba fuera a algunos
     const rows = await prisma.client.findMany({
       where,
-      orderBy: query.q ? { name: 'asc' } : { createdAt: 'desc' },
-      take: query.limit ?? (query.q ? 200 : undefined),
+      orderBy: { createdAt: 'desc' },
+      take: query.limit,
       include: {
         _count: { select: { serviceNotes: { where: LIVE } } },
         serviceNotes: {
@@ -92,11 +84,13 @@ export async function listClients(req: Request, res: Response): Promise<void> {
       lastVisit: serviceNotes[0]?.date ?? null,
       lastItem: firstItem(serviceNotes[0]?.id)
     }))
-    if (!query.q) {
-      // Los que vinieron más recientemente primero; los que no tienen notas, al final
-      const time = (d: Date | null): number => (d ? d.getTime() : -Infinity)
-      list.sort((a, b) => time(b.lastVisit) - time(a.lastVisit))
+    if (query.q) {
+      res.json(bestFirst(query.q, list, (c) => c.lastVisit))
+      return
     }
+    // Los que vinieron más recientemente primero; los que no tienen notas, al final
+    const time = (d: Date | null): number => (d ? d.getTime() : -Infinity)
+    list.sort((a, b) => time(b.lastVisit) - time(a.lastVisit))
     res.json(list)
     return
   }
@@ -105,30 +99,20 @@ export async function listClients(req: Request, res: Response): Promise<void> {
     where,
     orderBy: query.q ? { name: 'asc' } : { createdAt: 'desc' },
     take: query.limit ?? (query.q ? 20 : 500),
-    include:
-      query.withLastNote === 'true'
-        ? {
-            phones: phonesSelect,
-            serviceNotes: {
-              where: LIVE,
-              take: 1,
-              orderBy: { date: 'desc' },
-              select: {
-                id: true,
-                ticketNumber: true,
-                date: true,
-                contactPhone: true,
-                contactCountry: true,
-                items: {
-                  orderBy: { position: 'asc' },
-                  select: { letter: true, deviceType: true, brand: true, model: true }
-                }
-              }
-            }
-          }
-        : { phones: phonesSelect }
+    include: query.withLastNote === 'true' ? withLastNote : { phones: phonesSelect }
   })
   res.json(clients)
+}
+
+const searchQuery = z.object({
+  q: requiredText('Escribe el nombre o el teléfono', 100),
+  limit: z.coerce.number().int().min(1).max(50).default(30)
+})
+
+/** Para elegir al cliente en Nueva nota: los mejores primero y cuántos hay en total. */
+export async function searchClientsHandler(req: Request, res: Response): Promise<void> {
+  const { q, limit } = parse(searchQuery, req.query)
+  res.json(await searchClients(q, limit))
 }
 
 /** Ficha del cliente (sus notas se piden aparte con /service-notes?clientId=). */

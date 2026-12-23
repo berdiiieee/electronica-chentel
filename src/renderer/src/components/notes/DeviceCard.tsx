@@ -85,11 +85,11 @@ export function DeviceCard({
   const tileValue = DEVICE_TILES.some((t) => t.value === officialDevice) ? officialDevice : null
 
   const deviceNames = useMemo(() => deviceTypes.map((d) => d.name), [deviceTypes])
-  const deviceFilter = useCallback(
-    (name: string, q: string): boolean => {
-      if (normalizeText(name).includes(q)) return true
+  /** También se encuentra por sus sinónimos: "tele" → "TV / Television" */
+  const deviceSearchText = useCallback(
+    (name: string): string => {
       const type = deviceTypes.find((d) => d.name === name)
-      return !!type?.synonyms.some((s) => normalizeText(s.name).includes(q))
+      return [name, ...(type?.synonyms.map((s) => s.name) ?? [])].join(' ')
     },
     [deviceTypes]
   )
@@ -158,7 +158,7 @@ export function DeviceCard({
               value={item.deviceType}
               onChange={changeDevice}
               suggestions={deviceNames}
-              filter={deviceFilter}
+              searchText={deviceSearchText}
               placeholder="…o escribe el aparato (ej. tele, cel, freidora)"
               onEnter={(value) => {
                 const official = resolveDevice(value)

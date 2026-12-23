@@ -14,6 +14,17 @@ export interface SavedLabel {
   label: LabelDraft
 }
 
+/** Un aparato de una nota, como sale en su etiqueta (GET /labels/note?code=1012) */
+export interface NoteLabel {
+  code: string
+  clientName: string
+  phone: string | null
+  device: string
+  defect: string
+  /** Cuándo se recibió */
+  date: string
+}
+
 export const LABEL_KIND_NAME: Record<LabelKind, string> = {
   price: 'Precio',
   laptop: 'Laptop / PC',
@@ -24,6 +35,8 @@ export const LABEL_KIND_NAME: Record<LabelKind, string> = {
 
 export const MAX_COPIES = 20
 export const MAX_TEXT_LINES = 3
+/** Lo más que acepta cada dato de la etiqueta de ID (igual que en server/src/lib/label-data.ts) */
+export const ID_MAX = { code: 20, phone: 20, clientName: 80, device: 80, defect: 200 } as const
 
 /** Lo escrito en la pantalla. Cada tipo guarda lo suyo: cambiar de uno a otro no borra nada. */
 export interface LabelForms {
@@ -91,6 +104,49 @@ export function formsWith(forms: LabelForms, label: LabelDraft): LabelForms {
   for (const [k, v] of Object.entries(label))
     if (k !== 'kind') values[k] = v === null || v === undefined ? '' : String(v)
   return { ...forms, [label.kind]: { ...emptyForms()[label.kind], ...values } }
+}
+
+/* --------------------------- ID de nota --------------------------- */
+
+/** Los datos de una nota en los campos de la etiqueta de ID. */
+export function idFormFrom(note: NoteLabel): LabelForms['id'] {
+  return {
+    code: note.code.slice(0, ID_MAX.code),
+    phone: note.phone ? formatPhone(note.phone).slice(0, ID_MAX.phone) : '',
+    clientName: note.clientName.slice(0, ID_MAX.clientName),
+    device: note.device.slice(0, ID_MAX.device),
+    defect: note.defect.slice(0, ID_MAX.defect),
+    date: todayInput(new Date(note.date))
+  }
+}
+
+/** "ID-1012-A" y "1012" son el mismo aparato; "1012-B" y "1013", no. */
+function isSameItem(code: string, noteCode: string): boolean {
+  const parts = (text: string): [number, string] => {
+    const m = /(\d+)\s*-?\s*([a-z]?)\s*$/i.exec(text)
+    return m ? [Number(m[1]), m[2].toUpperCase()] : [NaN, '']
+  }
+  const [number, letter] = parts(code)
+  const [noteNumber, noteLetter] = parts(noteCode)
+  return number === noteNumber && (letter === '' || letter === noteLetter)
+}
+
+/**
+ * Cambia el ID. Si ya no es el del aparato con el que se llenaron los datos, esos se quitan (lo
+ * escrito a mano se queda): si no, saldría el ID de un equipo con los datos de otro.
+ */
+export function withIdCode(
+  form: LabelForms['id'],
+  code: string,
+  filledWith: NoteLabel | null
+): LabelForms['id'] {
+  const next = { ...form, code }
+  if (!filledWith || isSameItem(code, filledWith.code)) return next
+  const filled = idFormFrom(filledWith)
+  const blank = emptyForms().id
+  for (const key of ['phone', 'clientName', 'device', 'defect', 'date'] as const)
+    if (form[key] === filled[key]) next[key] = blank[key]
+  return next
 }
 
 /* ------------------------- Mis productos ------------------------- */

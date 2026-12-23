@@ -25,6 +25,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
+import { SuggestInput } from '@/components/common/SuggestInput'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { FONT_SIZE_OPTIONS, getFontSize, setFontSize, type FontSize } from '@/lib/preferences'
@@ -33,7 +34,7 @@ import type { Technician } from '@/types'
 import { SettingsGroup, SettingsLoading, SettingsRow } from '@/components/settings/rows'
 import { UnsavedContext } from '@/components/settings/unsaved'
 import { useBreadcrumb } from '@/lib/breadcrumb'
-import { normalizeText } from '@/lib/format'
+import { bestMatches } from '@/lib/match'
 import { useConfirm } from '@/hooks/use-confirm'
 import { BusinessCard } from '@/components/settings/BusinessCard'
 import { MessagesCard } from '@/components/settings/MessagesCard'
@@ -111,8 +112,15 @@ const ADMIN: Section[] = [
   }
 ]
 
+interface Option {
+  label: string
+  words?: string
+  section: SectionId
+  anchor?: string
+}
+
 /** Lo que encuentra el buscador: cada opción, en qué sección está y su renglón (id) */
-const OPTIONS: { label: string; words?: string; section: SectionId; anchor?: string }[] = [
+const OPTIONS: Option[] = [
   { label: 'Tamaño de letra', words: 'grande zoom pantalla', section: 'pc', anchor: 'opt-letra' },
   { label: 'Impresora de etiquetas', words: 'dymo', section: 'pc', anchor: 'opt-impresora' },
   {
@@ -215,15 +223,6 @@ const OPTIONS: { label: string; words?: string; section: SectionId; anchor?: str
   }
 ]
 
-function searchOptions(query: string): typeof OPTIONS {
-  const words = normalizeText(query).split(/\s+/).filter(Boolean)
-  if (words.length === 0) return []
-  return OPTIONS.filter((o) => {
-    const text = normalizeText(`${o.label} ${o.words ?? ''}`)
-    return words.every((w) => text.includes(w))
-  }).slice(0, 7)
-}
-
 /** Lleva a un renglón: lo abre si está cerrado, lo centra y lo marca un momento. */
 function revealOption(anchor: string): boolean {
   const el = document.getElementById(anchor)
@@ -323,7 +322,7 @@ export default function Settings(): ReactElement {
     return () => clearInterval(timer)
   }, [anchor, visible, chosen])
 
-  async function openOption(o: (typeof OPTIONS)[number]): Promise<void> {
+  async function openOption(o: Option): Promise<void> {
     if (await choose(o.section)) setAnchor(o.anchor ?? null)
   }
 
@@ -401,86 +400,52 @@ const LEAVE_TEXTS = {
 const WIDE_TEXT = 'hidden @min-[54rem]/settings:inline'
 
 /** "Buscar una opción": como en Windows 11, los resultados salen debajo al escribir. */
-function OptionSearch({
-  onPick
-}: Readonly<{ onPick: (o: (typeof OPTIONS)[number]) => void }>): ReactElement {
+function OptionSearch({ onPick }: Readonly<{ onPick: (o: Option) => void }>): ReactElement {
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState(0)
   const input = useRef<HTMLInputElement>(null)
-  const results = searchOptions(query)
-  const open = query.trim().length > 0
-
-  function pick(o: (typeof OPTIONS)[number]): void {
-    setQuery('')
-    input.current?.blur()
-    onPick(o)
-  }
+  const text = query.trim()
+  const results = text ? bestMatches(OPTIONS, text, (o) => `${o.label} ${o.words ?? ''}`) : []
 
   return (
     <div className="relative col-span-2 @min-[54rem]/settings:col-span-1">
-      <Input
-        ref={input}
-        role="combobox"
+      <SuggestInput
+        inputRef={input}
         aria-label="Buscar una opción"
-        aria-expanded={open}
-        aria-controls="settings-results"
         placeholder="Buscar una opción"
         className="pr-10"
         value={query}
-        onChange={(e) => {
-          setQuery(e.target.value)
-          setActive(0)
+        onChange={setQuery}
+        options={results}
+        optionKey={(o) => o.label}
+        renderOption={(o) => (
+          <span>
+            <span className="block">{o.label}</span>
+            <span className="block text-sm text-muted-foreground">
+              {[...PUBLIC, ...ADMIN].find((sec) => sec.id === o.section)?.label}
+            </span>
+          </span>
+        )}
+        autoHighlight
+        onChoose={(o) => {
+          setQuery('')
+          input.current?.blur()
+          onPick(o)
         }}
-        onBlur={() => setTimeout(() => setQuery(''), 150)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') setQuery('')
-          else if (e.key === 'Enter' && results[active]) pick(results[active])
-          else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault()
-            const step = e.key === 'ArrowDown' ? 1 : -1
-            setActive((i) => Math.min(Math.max(0, i + step), Math.max(0, results.length - 1)))
-          }
-        }}
+        onEscape={() => setQuery('')}
+        onBlur={() => setQuery('')}
+        footer={
+          text &&
+          results.length === 0 && (
+            <p className="px-4 py-2.5 text-base text-muted-foreground">
+              No hay opciones con “{text}”
+            </p>
+          )
+        }
       />
       <Search
         className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
         aria-hidden
       />
-      {open && (
-        <ul
-          id="settings-results"
-          role="listbox"
-          className="absolute inset-x-0 top-full z-30 mt-1 rounded-xl border border-black/10 bg-popover p-1 shadow-lg"
-        >
-          {results.length === 0 && (
-            <li className="px-3 py-2.5 text-base text-muted-foreground">
-              No hay opciones con “{query.trim()}”
-            </li>
-          )}
-          {results.map((o, i) => {
-            const sec = [...PUBLIC, ...ADMIN].find((x) => x.id === o.section)
-            return (
-              <li
-                key={o.label}
-                role="option"
-                aria-selected={i === active}
-                // Antes de que el campo pierda el cursor (si no, la lista se cierra primero)
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  pick(o)
-                }}
-                className={cn(
-                  'cursor-pointer rounded-lg px-3 py-2 hover:bg-accent',
-                  i === active && 'bg-primary-soft'
-                )}
-              >
-                <span className="block text-base">{o.label}</span>
-                <span className="block text-sm text-muted-foreground">{sec?.label}</span>
-              </li>
-            )
-          })}
-        </ul>
-      )}
     </div>
   )
 }

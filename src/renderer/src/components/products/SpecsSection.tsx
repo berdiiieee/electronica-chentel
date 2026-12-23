@@ -27,7 +27,7 @@ export function SpecsSection({
     () => !!(form.shortName || form.cpu || form.ram || form.storage || form.os)
   )
   const fields = [
-    ['cpu', 'Procesador', CPU_OPTIONS, 'Ej. Core i5'],
+    ['cpu', 'Procesador', CPU_OPTIONS, 'Ej. Intel Core i5'],
     ['ram', 'RAM', RAM_OPTIONS, 'Ej. 8 GB'],
     ['storage', 'SSD o disco', STORAGE_OPTIONS, 'Ej. 256 GB'],
     ['os', 'Sistema', OS_OPTIONS, 'Ej. Windows 11']

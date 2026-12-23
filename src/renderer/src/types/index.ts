@@ -37,6 +37,12 @@ export interface ClientSearchResult extends Omit<Client, 'serviceNotes'> {
   }[]
 }
 
+/** GET /clients/search: los que mejor coinciden y cuántos hay en total */
+export interface ClientSearchPage {
+  total: number
+  clients: ClientSearchResult[]
+}
+
 export interface Technician {
   id: string
   name: string
