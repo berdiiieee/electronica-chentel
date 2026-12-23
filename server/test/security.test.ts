@@ -358,7 +358,9 @@ describe('avisos en vivo', () => {
               const line = block.split('\n').find((l) => l.startsWith('data: '))
               if (!line) continue
               const ev = JSON.parse(line.slice(6))
-              if (ev.type === 'changes') {
+              // Puede llegar antes el aviso de la prueba anterior (se juntan 300 ms): se espera
+              // el que trae al cliente
+              if (ev.type === 'changes' && ev.entities.includes('Client')) {
                 req.destroy()
                 resolve(ev.entities)
               }
