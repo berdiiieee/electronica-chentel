@@ -1,4 +1,5 @@
-import type { NoteItem, ServiceNote } from '@/types'
+import { formatDate } from './format'
+import type { ClientSearchResult, NoteItem, ServiceNote } from '@/types'
 
 /** "Smartphone Apple iPhone 15" */
 export function deviceLabel(item: {
@@ -59,4 +60,12 @@ export function daysLabel(days: number): string {
 export function joinEs(items: string[]): string {
   if (items.length <= 1) return items.join('')
   return `${items.slice(0, -1).join(', ')} y ${items[items.length - 1]}`
+}
+
+/** "Último equipo: Laptop HP Pavilion · ID-1012 · 12/12/2026" */
+export function lastDeviceText(client: Partial<Pick<ClientSearchResult, 'serviceNotes'>>): string {
+  const note = client.serviceNotes?.[0]
+  if (!note) return 'Todavía sin notas'
+  const device = joinEs(note.items.map((i) => deviceLabel(i)).filter(Boolean))
+  return `Último equipo: ${[device, note.ticketNumber, formatDate(note.date)].filter(Boolean).join(' · ')}`
 }

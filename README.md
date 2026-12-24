@@ -6,7 +6,7 @@ App de escritorio para **Electrónica Chentel**, un taller de reparación de ele
 
 - **Notas de servicio.** Cada equipo recibe un folio con el tipo de equipo, la marca, el modelo, el número de serie, la falla, el costo estimado y el final, el trabajo realizado y su estado.
 - **Garantías y reingresos.** Una nota puede abrir una garantía con fechas de inicio y fin. Un reingreso queda ligado a su nota original.
-- **Clientes.** Directorio con historial de servicios. El teléfono no se repite: si ya existe, se usa el cliente que ya está.
+- **Clientes.** Directorio con historial de servicios. El teléfono no se repite: si ya es de alguien, la app avisa de quién y la nota queda en su ficha.
 - **Avisos por WhatsApp.** La app se vincula una vez con un código QR y después envía mensajes al cliente, por ejemplo cuando su equipo está listo. Los textos se editan en Configuración. Si no hay conexión, el mensaje queda pendiente y se reintenta solo. Cada mensaje queda registrado en la nota.
 - **Mis productos.** Equipos que el taller compra para reparar y revender: precio de compra, precio esperado y mínimo, precio de venta y costo de las piezas usadas.
 - **Partes.** Inventario de refacciones.

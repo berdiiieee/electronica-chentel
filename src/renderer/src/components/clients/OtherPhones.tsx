@@ -5,7 +5,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { api, isCancelledPin } from '@/lib/api'
-import { formatPhone, onlyDigits } from '@/lib/format'
+import { formatPhone } from '@/lib/format'
+import { PHONE_LENGTH } from '@/lib/phone'
+import { usePhoneInput } from '@/lib/use-phone-input'
 import { toast } from '@/hooks/use-toast'
 import type { Client, ClientPhone } from '@/types'
 
@@ -26,7 +28,10 @@ export function OtherPhones({
   const [isUS, setIsUS] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const digits = onlyDigits(phone).slice(0, 10)
+  const phoneInput = usePhoneInput(phone, (digits, country) => {
+    setPhone(digits)
+    if (country) setIsUS(country === 'us')
+  })
 
   async function run(path: string, method: 'POST' | 'DELETE', body?: unknown): Promise<boolean> {
     setBusy(true)
@@ -44,13 +49,13 @@ export function OtherPhones({
   }
 
   async function add(): Promise<void> {
-    if (digits.length !== 10) return
+    if (phone.length !== PHONE_LENGTH) return
     const ok = await run(`/clients/${client.id}/phones`, 'POST', {
-      phone: digits,
+      phone,
       phoneCountry: isUS ? 'us' : 'mx'
     })
     if (ok) {
-      toast({ title: `Se agregó el ${formatPhone(digits)}` })
+      toast({ title: `Se agregó el ${formatPhone(phone)}` })
       setPhone('')
       setIsUS(false)
       setAdding(false)
@@ -110,8 +115,7 @@ export function OtherPhones({
             inputMode="numeric"
             className="w-52 font-mono text-lg"
             placeholder="867 123 4567"
-            value={digits.length === 10 ? formatPhone(digits) : digits}
-            onChange={(e) => setPhone(onlyDigits(e.target.value).slice(0, 10))}
+            {...phoneInput}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void add()
               if (e.key === 'Escape') setAdding(false)
@@ -121,7 +125,7 @@ export function OtherPhones({
             <Checkbox checked={isUS} onCheckedChange={(v) => setIsUS(v === true)} />
             Estados Unidos (+1)
           </label>
-          <Button disabled={busy || digits.length !== 10} onClick={() => void add()}>
+          <Button disabled={busy || phone.length !== PHONE_LENGTH} onClick={() => void add()}>
             Agregar
           </Button>
           <Button variant="ghost" disabled={busy} onClick={() => setAdding(false)}>

@@ -283,7 +283,7 @@ export function DeliverDialog({
         <DialogHeader>
           <DialogTitle className="text-2xl">Entregar al cliente</DialogTitle>
           <DialogDescription className="text-base">
-            {note.client?.name} · {note.ticketNumber}
+            {note.clientName ?? note.client?.name} · {note.ticketNumber}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">

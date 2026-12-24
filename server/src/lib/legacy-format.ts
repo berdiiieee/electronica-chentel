@@ -8,6 +8,7 @@
  *   ("21/12/2026 05:30:12 p. m."), Reparacion
  * Las fotos (tabla Fotos) no se pasan: el programa nuevo todavía no tiene fotos.
  */
+import { NO_NAME } from './client-names'
 import { onlyDigits } from './text'
 
 export interface LegacyClienteRow {
@@ -150,7 +151,7 @@ function namePart(text: string | null | undefined): string {
 }
 
 /** Para comparar nombres: sin acentos, mayúsculas ni espacios de más. */
-export function sameName(name: string): string {
+function sameName(name: string): string {
   return clean(name)
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -180,7 +181,7 @@ export function convertLegacy(
   let mergedClients = 0
   for (const c of clientes) {
     const phone = phoneKey(c.Telefono)
-    const name = clean([c.Nombre, c.ApellidoP, c.ApellidoM].map(namePart).join(' ')) || 'Sin nombre'
+    const name = clean([c.Nombre, c.ApellidoP, c.ApellidoM].map(namePart).join(' ')) || NO_NAME
     if (!phone) continue
     if (phone.length < 10) incompletePhones++
     phoneOfLegacy.set(c.Id, phone)
@@ -245,7 +246,7 @@ export function convertLegacy(
   for (const v of byPhone.values()) {
     const seen = new Set([sameName(v.client.name)])
     for (const n of v.names) {
-      if (seen.has(sameName(n)) || n === 'Sin nombre') continue
+      if (seen.has(sameName(n)) || n === NO_NAME) continue
       seen.add(sameName(n))
       v.client.otherNames.push(n)
     }

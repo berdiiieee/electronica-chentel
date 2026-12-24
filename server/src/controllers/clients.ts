@@ -7,7 +7,12 @@ import { buildSearchText } from '../lib/text'
 import { parse, optionalText, requiredText, phone10, phoneCountry } from '../lib/validate'
 import { deviceOf } from '../middleware/auth'
 import { audit } from '../services/audit'
-import { ensureClientPhone, phoneOwner, phoneTakenError } from '../services/client-phones'
+import {
+  ensureClientPhone,
+  phoneOwner,
+  phoneTakenError,
+  setMainPhone
+} from '../services/client-phones'
 import {
   bestFirst,
   clientWhere,
@@ -115,11 +120,14 @@ export async function searchClientsHandler(req: Request, res: Response): Promise
   res.json(await searchClients(q, limit))
 }
 
-/** Ficha del cliente (sus notas se piden aparte con /service-notes?clientId=). */
+/**
+ * Ficha del cliente. De sus notas solo trae la última (para proponer el número al que se le
+ * avisó); todas se piden aparte con /service-notes?clientId=.
+ */
 export async function getClient(req: Request, res: Response): Promise<void> {
   const client = await prisma.client.findFirst({
     where: { id: String(req.params.id), ...LIVE },
-    include: { _count: { select: { serviceNotes: { where: LIVE } } }, phones: phonesSelect }
+    include: { _count: { select: { serviceNotes: { where: LIVE } } }, ...withLastNote }
   })
   if (!client) throw notFound('Cliente no encontrado')
   const { _count, ...rest } = client
@@ -200,15 +208,8 @@ export async function updateClient(req: Request, res: Response): Promise<void> {
     if (data.phone && data.phone !== current.phone) {
       const owner = await phoneOwner(tx, data.phone)
       if (owner && owner.id !== id) throw phoneTakenError(owner)
-      if (owner) {
-        // Era uno de sus otros números: pasa a principal y el principal de antes
-        // se queda como otro número (no se pierde)
-        await tx.clientPhone.delete({ where: { phone: data.phone } })
-        await tx.client.update({ where: { id }, data: { phone: data.phone } })
-        await tx.clientPhone.create({
-          data: { clientId: id, phone: current.phone, phoneCountry: current.phoneCountry }
-        })
-      }
+      // Era uno de sus otros números: el principal de antes no se pierde
+      if (owner) await setMainPhone(tx, current, data.phone)
     }
     return tx.client.update({
       where: { id },
@@ -327,14 +328,7 @@ export async function makeMainPhone(req: Request, res: Response): Promise<void> 
   })
   if (!phone) throw notFound('Ese número ya no está')
   await prisma.$transaction(async (tx) => {
-    await tx.clientPhone.delete({ where: { id: phone.id } })
-    await tx.client.update({
-      where: { id },
-      data: { phone: phone.phone, phoneCountry: phone.phoneCountry }
-    })
-    await tx.clientPhone.create({
-      data: { clientId: id, phone: current.phone, phoneCountry: current.phoneCountry }
-    })
+    await setMainPhone(tx, current, phone.phone)
     await audit(
       {
         action: 'update',

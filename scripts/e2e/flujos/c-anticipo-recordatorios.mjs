@@ -29,14 +29,6 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, dataDir }) => 
   }
   const text = () => js('document.body.innerText')
   const dialog = '[role="dialog"]'
-  /** "Más" de la nota (menú de Radix: se abre con teclado) */
-  const openNoteMenu = async () => {
-    await js(
-      `[...document.querySelectorAll('section button')].find(b => b.textContent.includes('Más')).focus()`
-    )
-    await key('Enter')
-    await sleep(400)
-  }
   /** Cambia la base directo (la app la tiene abierta; SQLite lo permite) */
   const sql = (q) => execFileSync('sqlite3', [path.join(dataDir, 'chentel.db'), q])
 
@@ -45,8 +37,9 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, dataDir }) => 
   await sleep(1200)
 
   // 1. Nueva nota: aparato, lo que dejó y anticipo
-  await type('input[aria-label="Buscar cliente por nombre o teléfono"]', 'fernanda')
-  await sleep(900)
+  await type('#client-name', 'fernanda')
+  await waitFor(`!!document.querySelector('[role="option"]')`, 'el cliente en la lista')
+  await key('ArrowDown')
   await key('Enter')
   await sleep(400)
   await type('input[aria-label="Tipo de aparato"]', 'tv')

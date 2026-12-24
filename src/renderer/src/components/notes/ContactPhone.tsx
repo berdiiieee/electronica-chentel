@@ -10,12 +10,19 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { PhoneChooser } from '@/components/common/ClientPicker'
-import type { ContactChoice } from '@/components/common/client-choice'
 import { api, isCancelledPin } from '@/lib/api'
-import { formatPhone, onlyDigits } from '@/lib/format'
+import { formatPhone } from '@/lib/format'
+import {
+  chooseClient,
+  EMPTY_CLIENT,
+  phoneComplete,
+  phoneOwner,
+  type ClientRecord
+} from '@/lib/note-client'
 import { toast } from '@/hooks/use-toast'
 import type { ServiceNote } from '@/types'
+import { OtherOwner, PhoneField } from './ClientFields'
+import { useNoteClient } from './use-note-client'
 
 /** Número al que se avisa en esta nota, con "Cambiar" (uno de los del cliente u otro nuevo). */
 export function ContactPhone({
@@ -23,83 +30,99 @@ export function ContactPhone({
   onSaved
 }: Readonly<{ note: ServiceNote; onSaved: (n: ServiceNote) => void }>): ReactElement {
   const client = note.client
-  const phone = note.contactPhone || client?.phone || null
   const [open, setOpen] = useState(false)
-  const [choice, setChoice] = useState<ContactChoice | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const several = (client?.phones?.length ?? 0) > 0
-
-  function start(): void {
-    setChoice({ phone: phone ?? '', isUS: note.contactCountry === 'us', isNew: false })
-    setError('')
-    setOpen(true)
-  }
-
-  async function save(): Promise<void> {
-    if (!choice) return
-    setBusy(true)
-    setError('')
-    try {
-      const updated = await api<ServiceNote>(`/service-notes/${note.id}/contact`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          contactPhone: onlyDigits(choice.phone),
-          contactCountry: choice.isUS ? 'us' : 'mx'
-        })
-      })
-      onSaved(updated)
-      setOpen(false)
-      toast({ title: `Los avisos de esta nota van al ${formatPhone(choice.phone)}` })
-    } catch (err) {
-      if (!isCancelledPin(err)) setError(err instanceof Error ? err.message : 'No se guardó')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const ready = !!choice && onlyDigits(choice.phone).length === 10 && !choice.takenBy && !busy
 
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <p className="text-xl text-foreground">{formatPhone(phone)}</p>
+      <p className="text-xl text-foreground">{formatPhone(note.contactPhone || client?.phone)}</p>
       {several && (
         <span className="flex items-center gap-1 text-sm text-muted-foreground">
           <MessageCircle className="size-4" aria-hidden /> aquí se avisa
         </span>
       )}
       {client && (
-        <Button variant="outline" onClick={start}>
+        <Button variant="outline" onClick={() => setOpen(true)}>
           <Pencil aria-hidden /> Cambiar número
         </Button>
       )}
-
-      <Dialog open={open} onOpenChange={(o) => !o && !busy && setOpen(false)}>
-        <DialogContent className="sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle className="text-xl">¿A qué número se le avisa?</DialogTitle>
-            <DialogDescription className="text-base">
-              Los mensajes de WhatsApp de esta nota (listo, entregado) van a este número.
-            </DialogDescription>
-          </DialogHeader>
-          {client && choice && (
-            <PhoneChooser
-              client={{ ...client, phone: client.phone ?? null }}
-              value={choice}
-              onChange={setChoice}
-            />
-          )}
-          {error && <InfoBar tone="error">{error}</InfoBar>}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
-              Cancelar
-            </Button>
-            <Button onClick={() => void save()} disabled={!ready}>
-              {busy ? 'Guardando…' : 'Guardar'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {client && open && (
+        <ChangeDialog
+          note={note}
+          client={client}
+          onClose={() => setOpen(false)}
+          onSaved={onSaved}
+        />
+      )}
     </div>
+  )
+}
+
+function ChangeDialog({
+  note,
+  client,
+  onClose,
+  onSaved
+}: Readonly<{
+  note: ServiceNote
+  client: ClientRecord
+  onClose: () => void
+  onSaved: (n: ServiceNote) => void
+}>): ReactElement {
+  const form = useNoteClient({
+    ...chooseClient(EMPTY_CLIENT, client),
+    phone: note.contactPhone || client.phone || '',
+    isUS: (note.contactCountry ?? client.phoneCountry) === 'us'
+  })
+  const { state } = form
+  const owner = phoneOwner(state)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const ready = phoneComplete(state) && !busy
+
+  async function save(): Promise<void> {
+    if (!ready) return
+    setBusy(true)
+    setError('')
+    try {
+      const updated = await api<ServiceNote>(`/service-notes/${note.id}/contact`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          contactPhone: state.phone,
+          contactCountry: state.isUS ? 'us' : 'mx',
+          contactShared: !!owner
+        })
+      })
+      onSaved(updated)
+      onClose()
+      toast({ title: `Los avisos de esta nota van al ${formatPhone(state.phone)}` })
+    } catch (err) {
+      if (!isCancelledPin(err)) setError(err instanceof Error ? err.message : 'No se guardó')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle className="text-xl">¿A qué número se le avisa?</DialogTitle>
+          <DialogDescription className="text-base">
+            Los mensajes de WhatsApp de esta nota (listo, entregado) van a este número.
+          </DialogDescription>
+        </DialogHeader>
+        <PhoneField form={form} autoFocus onEnter={() => void save()} />
+        {owner && <OtherOwner state={state} owner={owner} />}
+        {error && <InfoBar tone="error">{error}</InfoBar>}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button onClick={() => void save()} disabled={!ready}>
+            {busy ? 'Guardando…' : 'Guardar'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

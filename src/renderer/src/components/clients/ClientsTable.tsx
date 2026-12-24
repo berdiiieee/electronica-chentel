@@ -77,7 +77,7 @@ function ClientTableRow({
         {otherNames && (
           <span
             className="block truncate text-sm text-muted-foreground"
-            title={`También aparecía como: ${otherNames}`}
+            title={`También aparece como: ${otherNames}`}
           >
             También: {otherNames}
           </span>

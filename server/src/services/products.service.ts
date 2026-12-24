@@ -1,7 +1,7 @@
 import prisma from '../lib/prisma'
 import { Prisma, type Product } from '@prisma/client'
 import { badRequest, notFound } from '../lib/errors'
-import { buildSearchText, normalizeText } from '../lib/text'
+import { buildSearchText, searchWords } from '../lib/text'
 
 const LIVE = { deletedAt: null }
 const productInclude = {
@@ -32,7 +32,8 @@ export function listProducts(
 ): Promise<ProductWithRelations[]> {
   const where: Prisma.ProductWhereInput = { ...LIVE }
   if (filters.status) where.status = filters.status
-  if (filters.q) where.searchText = { contains: normalizeText(filters.q) }
+  if (filters.q)
+    where.AND = searchWords(filters.q).map((word) => ({ searchText: { contains: word } }))
   return prisma.product.findMany({
     where,
     orderBy: { createdAt: 'desc' },

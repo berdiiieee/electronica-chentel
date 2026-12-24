@@ -1,4 +1,5 @@
 import prisma from '../lib/prisma'
+import { nameOf } from '../lib/client-names'
 import { labelSchema, type LabelData } from '../lib/label-data'
 import { itemCode, parseNoteCode } from '../lib/note-status'
 import type { SavedLabel } from '@prisma/client'
@@ -90,7 +91,7 @@ export async function noteLabels(code: string): Promise<NoteLabel[] | null> {
     .filter((i) => !wanted.letter || i.letter === wanted.letter)
     .map((i) => ({
       code: itemCode(note.ticketNumber, i.letter, note.items.length),
-      clientName: note.clientName || note.client.name,
+      clientName: nameOf(note),
       phone: note.contactPhone || note.client.phone,
       device: [i.deviceType, i.brand, i.model].filter((v) => v?.trim()).join(' '),
       defect: i.defect,

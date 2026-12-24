@@ -18,6 +18,8 @@ import { api } from '@/lib/api'
 import { useBreadcrumb } from '@/lib/breadcrumb'
 import { useLiveRefresh } from '@/lib/system'
 import { formatPhone, onlyDigits } from '@/lib/format'
+import { PHONE_LENGTH } from '@/lib/phone'
+import { usePhoneInput } from '@/lib/use-phone-input'
 import type { Client } from '@/types'
 import { pageClass } from '@/components/layout/page-layout'
 import { PageLoading } from '@/components/layout/PageLoading'
@@ -26,6 +28,7 @@ import { useNotePages } from '@/lib/use-note-pages'
 
 interface Form {
   name: string
+  /** Solo dígitos: usePhoneInput los enseña separados */
   phone: string
   isUS: boolean
   email: string
@@ -36,8 +39,7 @@ interface Form {
 function toForm(c: Client): Form {
   return {
     name: c.name,
-    // Con espacios, como en el resto del programa (al guardar se quitan)
-    phone: c.phone ? formatPhone(c.phone) : '',
+    phone: onlyDigits(c.phone ?? ''),
     isUS: c.phoneCountry === 'us',
     email: c.email ?? '',
     address: c.address ?? '',
@@ -56,6 +58,10 @@ export default function ClientDetail(): ReactElement {
   const [error, setError] = useState('')
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
+
+  const phoneInput = usePhoneInput(form?.phone ?? '', (phone, country) =>
+    setForm((f) => f && { ...f, phone, ...(country && { isUS: country === 'us' }) })
+  )
 
   const dirty = !!client && !!form && JSON.stringify(toForm(client)) !== JSON.stringify(form)
   const removed = useRef(false)
@@ -99,7 +105,7 @@ export default function ClientDetail(): ReactElement {
         method: 'PUT',
         body: JSON.stringify({
           name: form.name.trim(),
-          phone: onlyDigits(form.phone),
+          phone: form.phone,
           phoneCountry: form.isUS ? 'us' : 'mx',
           email: form.email,
           address: form.address,
@@ -156,7 +162,7 @@ export default function ClientDetail(): ReactElement {
 
   const missing: string[] = []
   if (!form.name.trim()) missing.push('nombre')
-  if (onlyDigits(form.phone).length !== 10) missing.push('teléfono de 10 dígitos')
+  if (form.phone.length !== PHONE_LENGTH) missing.push('teléfono de 10 dígitos')
   const set = (patch: Partial<Form>): void => setForm({ ...form, ...patch })
 
   return (
@@ -177,7 +183,7 @@ export default function ClientDetail(): ReactElement {
           </p>
           {client.otherNames && (
             <p className="text-base text-muted-foreground">
-              También aparecía como: {client.otherNames.split('\n').join(', ')}
+              También aparece como: {client.otherNames.split('\n').join(', ')}
             </p>
           )}
         </div>
@@ -225,12 +231,7 @@ export default function ClientDetail(): ReactElement {
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="c-phone">Teléfono principal (10 dígitos) *</Label>
-            <Input
-              id="c-phone"
-              inputMode="numeric"
-              value={form.phone}
-              onChange={(e) => set({ phone: e.target.value })}
-            />
+            <Input id="c-phone" inputMode="numeric" {...phoneInput} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="c-email">Correo</Label>

@@ -8,9 +8,9 @@ Este documento no lleva datos de clientes: el repositorio es público.
 
 ## Lo que ya quedó en esta ronda
 
-- **Teléfono en cada nota:** al elegir un cliente salen sus números para escoger uno, o "Otro número". El WhatsApp de esa nota va al número elegido.
+- **Teléfono en cada nota:** al elegir un cliente se pone su número, y ahí mismo se puede escoger otro de los suyos o escribir uno nuevo. El WhatsApp de esa nota va a ese número.
 - **Varios números por cliente:** en la ficha se agregan, se quitan o se cambia cuál es el principal.
-- **Mismo teléfono con otro nombre** (del programa anterior): quedan en una sola ficha. La ficha dice "También aparecía como…" y cada nota conserva el nombre con el que llegó. El buscador encuentra los dos nombres.
+- **Mismo teléfono con otro nombre** (del programa anterior): quedan en una sola ficha. La ficha dice "También aparece como…" y cada nota conserva el nombre con el que llegó. El buscador encuentra los dos nombres.
 - **Lista de notas como tabla:** columnas de fecha de recibido, días en el taller (o día de entrega), cliente, teléfono, aparato, falla, costo, quién recibió y estado. Cada estado tiene su color en la orilla, en el fondo y en la etiqueta. Las pestañas son tarjetas de color con su conteo, y al abrir el programa siempre empieza en **"Todas"**.
 - **Pestaña "+90 días":** lo que lleva más de 90 días sin entregarse sale aparte (ya no llena "En taller" ni "Listos"). Ahí están los olvidados, los entregados sin marcar y los que dejaron.
 - **Clientes en tabla:** ya salen todos (antes solo 200), de 100 en 100, primero los que vinieron más recientemente. Cada renglón dice su último equipo y cuántos tiene ahorita en el taller.
@@ -43,7 +43,7 @@ Este documento no lleva datos de clientes: el repositorio es público.
 12. **Ficha del cliente:** primero sus notas y después los datos para editar (o los datos plegados). Casi siempre se abre la ficha para ver qué ha traído, no para cambiarle el nombre.
 13. **El teléfono en la ficha** se ve como 8671234567, sin espacios. Mostrarlo como en todo lo demás: 867 123 4567.
 14. **La lista de aparatos sugeridos** se abre sola al elegir al cliente y tapa parte del formulario. Que se abra solo al escribir.
-15. **Nombres con errores del programa anterior** (por ejemplo "MRAIA" en vez de "MARIA"). No se corrigen solos, pero se pueden arreglar en la ficha del cliente. Idea: al cambiar el nombre, guardar el anterior en "También aparecía como" para que siga sirviendo al buscar.
+15. **Nombres con errores del programa anterior** (por ejemplo "MRAIA" en vez de "MARIA"). No se corrigen solos, pero se pueden arreglar en la ficha del cliente. Idea: al cambiar el nombre, guardar el anterior en "También aparece como" para que siga sirviendo al buscar.
 
 ## Más adelante (ya estaban en el plan)
 

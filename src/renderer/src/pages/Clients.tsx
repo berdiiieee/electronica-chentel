@@ -19,7 +19,8 @@ import { MissingFields } from '@/components/common/MissingFields'
 import { ClientsTable, type ClientRow } from '@/components/clients/ClientsTable'
 import { useLiveRefresh } from '@/lib/system'
 import { api, ApiError } from '@/lib/api'
-import { onlyDigits } from '@/lib/format'
+import { PHONE_LENGTH, phoneDigits } from '@/lib/phone'
+import { usePhoneInput } from '@/lib/use-phone-input'
 import { toast } from '@/hooks/use-toast'
 import type { Client } from '@/types'
 import { pageClass } from '@/components/layout/page-layout'
@@ -148,8 +149,12 @@ export default function Clients(): ReactElement {
 
       {creating && (
         <NewClientDialog
-          initialName={/\d/.test(search) ? '' : search.trim()}
-          initialPhone={/\d/.test(search) ? onlyDigits(search) : ''}
+          // De lo buscado, los números son el teléfono y lo demás el nombre
+          initialName={search
+            .replace(/[+(]?\d[\d\s().-]*/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()}
+          initialPhone={phoneDigits(search).slice(0, PHONE_LENGTH)}
           onCancel={() => setCreating(false)}
           onCreated={(c) => {
             setCreating(false)
@@ -175,11 +180,15 @@ function NewClientDialog({
   const [name, setName] = useState(initialName)
   const [phone, setPhone] = useState(initialPhone)
   const [isUS, setIsUS] = useState(false)
+  const phoneInput = usePhoneInput(phone, (digits, country) => {
+    setPhone(digits)
+    if (country) setIsUS(country === 'us')
+  })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const missing: string[] = []
   if (!name.trim()) missing.push('nombre')
-  if (onlyDigits(phone).length !== 10) missing.push('teléfono de 10 dígitos')
+  if (phone.length !== PHONE_LENGTH) missing.push('teléfono de 10 dígitos')
 
   async function save(): Promise<void> {
     setBusy(true)
@@ -189,7 +198,7 @@ function NewClientDialog({
         method: 'POST',
         body: JSON.stringify({
           name: name.trim(),
-          phone: onlyDigits(phone),
+          phone,
           phoneCountry: isUS ? 'us' : 'mx'
         })
       })
@@ -233,9 +242,8 @@ function NewClientDialog({
             <Input
               id="new-client-phone"
               inputMode="numeric"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
               placeholder="000 000 0000"
+              {...phoneInput}
             />
           </div>
           <label className="flex cursor-pointer items-center gap-3 text-base">

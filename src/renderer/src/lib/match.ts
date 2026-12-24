@@ -1,4 +1,5 @@
 import { normalizeText } from './format'
+import { looksLikePhone, phoneDigits } from './phone'
 
 /** Lo escrito en un buscador, por palabras: "López, Ángel" → ["lopez", "angel"] */
 export function searchWords(query: string): string[] {
@@ -6,6 +7,16 @@ export function searchWords(query: string): string[] {
     .split(/[\s,;]+/)
     .filter(Boolean)
 }
+
+/**
+ * Lo mismo cuando también se busca por teléfono: uno con espacios o guiones ("867 123-4567")
+ * cuenta como una sola palabra. Igual que en el servidor: server/src/lib/text.ts
+ */
+export function queryWords(query: string): string[] {
+  return looksLikePhone(query) ? [phoneDigits(query)] : searchWords(query)
+}
+
+export const isNumber = (word: string): boolean => /^\d+$/.test(word)
 
 /**
  * Qué tan bien coincide un texto con lo escrito (menor es mejor), o null si le falta alguna

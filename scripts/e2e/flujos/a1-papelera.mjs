@@ -6,13 +6,14 @@ const check = (ok, msg) => {
   console.log('✓', msg)
 }
 
-export default async ({ js, sleep, shot, type, key, clickText }) => {
+export default async ({ js, sleep, shot, type, key, clickText, waitFor }) => {
   await sleep(2000)
   // 1. Nueva nota con cliente existente
   await js(`location.hash = '#/notes/new'`)
   await sleep(1200)
-  await type('input[aria-label="Buscar cliente por nombre o teléfono"]', 'fernanda')
-  await sleep(900)
+  await type('#client-name', 'fernanda')
+  await waitFor(`!!document.querySelector('[role="option"]')`, 'el cliente en la lista')
+  await key('ArrowDown')
   await key('Enter')
   await sleep(400)
   await type('input[aria-label="Tipo de aparato"]', 'tele')

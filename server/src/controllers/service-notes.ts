@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import prisma, { type Tx } from '../lib/prisma'
 import { badRequest, notFound } from '../lib/errors'
-import { buildSearchText, normalizeText, onlyDigits } from '../lib/text'
+import { nameOf } from '../lib/client-names'
+import { buildSearchText } from '../lib/text'
 import {
   parse,
   optionalText,
@@ -28,7 +29,8 @@ import { ensureCatalogEntries, splitList } from '../services/catalog'
 import { getSettings, renderTemplate, type AppSettings } from '../services/settings'
 import { messageQueue } from '../services/message-queue'
 import { audit } from '../services/audit'
-import { ensureClientPhone, type PhoneCountry } from '../services/client-phones'
+import { nameOnNote, noteContact, registerClient } from '../services/note-client'
+import { noteWhere } from '../services/note-search'
 
 const LIVE = { deletedAt: null }
 const MAX_ITEMS = 10
@@ -347,7 +349,8 @@ async function enqueueMessage(
     withLogo: template === 'templateReceived',
     message: renderTemplate(s[template], {
       ...itemVars(note, items),
-      nombre: note.client.name,
+      // Se saluda a quien trajo el equipo, aunque la nota esté en la ficha de otra persona
+      nombre: nameOf(note),
       horario: s.businessHours,
       taller: s.businessName
     })
@@ -405,22 +408,7 @@ export async function listNotes(req: Request, res: Response): Promise<void> {
   if (query.age === 'recent') and.push({ date: { gte: oldInShopCutoff() } })
   if (query.clientId) and.push({ clientId: query.clientId })
   if (query.deviceType) and.push({ items: { some: { deviceType: query.deviceType } } })
-  if (query.q) {
-    const key = normalizeText(query.q)
-    const digits = onlyDigits(query.q)
-    const or: Prisma.ServiceNoteWhereInput[] = [
-      { searchText: { contains: key } },
-      { client: { searchText: { contains: key } } }
-    ]
-    // "1012-B" o "ID-1012b" es el código de un aparato, no un pedazo de teléfono
-    const looksLikeCode = /^(id[-\s]?)?\d+[-\s]?[a-z]$/i.test(query.q)
-    if (digits.length >= 3 && !looksLikeCode) {
-      or.push({ client: { phone: { contains: digits } } })
-      or.push({ contactPhone: { contains: digits } })
-      or.push({ client: { phones: { some: { phone: { contains: digits } } } } })
-    }
-    and.push({ OR: or })
-  }
+  if (query.q) and.push(noteWhere(query.q))
   if (query.from || query.to) {
     const date: Prisma.DateTimeFilter = {}
     if (query.from) date.gte = new Date(query.from)
@@ -544,14 +532,31 @@ function parseItems(raw: unknown, firstLetter = 'A'): ItemInput[] {
   })
 }
 
+/** A qué número se avisa: uno del cliente, o uno nuevo que se le agrega */
+const contactFields = {
+  contactCountry: phoneCountry.optional(),
+  /** Es de otro cliente y ya se le avisó a quien hace la nota: se usa solo aquí */
+  contactShared: z.boolean().default(false)
+}
+
 const createSchema = z.object({
-  clientId: requiredText('Falta el cliente'),
+  /** Un cliente registrado… */
+  clientId: optionalText(60),
+  /** …o uno nuevo, que se registra junto con la nota */
+  newClient: z
+    .object({
+      name: requiredText('Falta el nombre del cliente', 120),
+      phone: phone10,
+      phoneCountry
+    })
+    .optional(),
+  /** Quién lo trae, si no es el de la ficha (vino su hijo y dio el teléfono de ella) */
+  clientName: optionalText(120),
   items: z.unknown(),
   receivedById: optionalText(60),
   sendWhatsApp: z.boolean().default(true),
-  /** Número al que se avisa (uno del cliente, o uno nuevo que se le agrega) */
   contactPhone: phone10.optional(),
-  contactCountry: phoneCountry.optional(),
+  ...contactFields,
   /** Anticipo (opcional): casi nunca se pide, pero hay quien lo deja */
   deposit: optionalMoney
 })
@@ -587,38 +592,26 @@ async function createItems(
   }
 }
 
-/**
- * El número de aviso de una nota: el elegido (si es nuevo, se le agrega al
- * cliente; si es de otro cliente, error) o el principal.
- */
-async function resolveContact(
-  tx: Tx,
-  client: { id: string; phone: string; phoneCountry: string },
-  phone: string | undefined,
-  country: PhoneCountry | undefined
-): Promise<{ phone: string; country: string }> {
-  if (!phone || phone === client.phone) return { phone: client.phone, country: client.phoneCountry }
-  await ensureClientPhone(tx, client, phone, country ?? 'mx')
-  const saved = await tx.clientPhone.findUnique({ where: { phone } })
-  return { phone, country: saved?.phoneCountry ?? country ?? 'mx' }
-}
-
 export async function createNote(req: Request, res: Response): Promise<void> {
   const data = parse(createSchema, req.body)
+  if (!data.clientId && !data.newClient) throw badRequest('Falta el cliente')
   const items = parseItems(data.items)
-
-  const client = await prisma.client.findFirst({ where: { id: data.clientId, ...LIVE } })
-  if (!client) throw notFound('Cliente no encontrado')
   await checkTechnician(data.receivedById)
 
-  // Todo o nada: catálogo, folio, nota y aparatos se guardan juntos
+  // Todo o nada: cliente, catálogo, folio, nota y aparatos se guardan juntos
   const noteId = await prisma.$transaction(async (tx) => {
-    const contact = await resolveContact(tx, client, data.contactPhone, data.contactCountry)
+    const client = data.newClient
+      ? await registerClient(tx, data.newClient, deviceOf(req))
+      : await tx.client.findFirst({ where: { id: data.clientId ?? '', ...LIVE } })
+    if (!client) throw notFound('Cliente no encontrado')
+    const contact = await noteContact(tx, client, data)
+    const clientName = await nameOnNote(tx, client, data.clientName)
     const ticket = await nextTicket(tx)
     const note = await tx.serviceNote.create({
       data: {
         ...ticket,
         clientId: client.id,
+        clientName,
         receivedById: data.receivedById,
         contactPhone: contact.phone,
         contactCountry: contact.country,
@@ -646,7 +639,7 @@ const updateNoteSchema = z.object({
   receivedById: optionalText(60).optional()
 })
 
-const contactSchema = z.object({ contactPhone: phone10, contactCountry: phoneCountry.optional() })
+const contactSchema = z.object({ contactPhone: phone10, ...contactFields })
 
 /** Cambiar a qué número se le avisa en esta nota (si es nuevo, se le agrega al cliente). */
 export async function updateNoteContact(req: Request, res: Response): Promise<void> {
@@ -654,7 +647,7 @@ export async function updateNoteContact(req: Request, res: Response): Promise<vo
   const data = parse(contactSchema, req.body)
   const note = await findLiveNote(id)
   await prisma.$transaction(async (tx) => {
-    const contact = await resolveContact(tx, note.client, data.contactPhone, data.contactCountry)
+    const contact = await noteContact(tx, note.client, data)
     await tx.serviceNote.update({
       where: { id },
       data: { contactPhone: contact.phone, contactCountry: contact.country }
@@ -1175,7 +1168,7 @@ export async function deleteNote(req: Request, res: Response): Promise<void> {
         action: 'delete',
         entity: 'note',
         entityId: note.id,
-        summary: `${note.ticketNumber} (${note.client.name}, ${joinSpanish(note.items.map((i) => deviceLabel(i) || 'aparato'))})`,
+        summary: `${note.ticketNumber} (${nameOf(note)}, ${joinSpanish(note.items.map((i) => deviceLabel(i) || 'aparato'))})`,
         device
       },
       tx
@@ -1283,7 +1276,7 @@ export async function listReminders(_req: Request, res: Response): Promise<void>
       return {
         id: n.id,
         ticketNumber: n.ticketNumber,
-        clientName: n.clientName ?? n.client.name,
+        clientName: nameOf(n),
         phone: n.contactPhone || n.client.phone,
         devices: waiting.map((i) => ({
           id: i.id,

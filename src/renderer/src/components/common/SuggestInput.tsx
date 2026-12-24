@@ -1,6 +1,7 @@
 import {
   useId,
   useState,
+  type ChangeEvent,
   type ComponentProps,
   type KeyboardEvent,
   type ReactElement,
@@ -20,10 +21,17 @@ const GAP = 12
 
 export interface SuggestInputProps<T> extends Pick<
   ComponentProps<'input'>,
-  'id' | 'placeholder' | 'maxLength' | 'autoFocus' | 'className' | 'aria-label'
+  | 'id'
+  | 'placeholder'
+  | 'maxLength'
+  | 'autoFocus'
+  | 'className'
+  | 'inputMode'
+  | 'aria-label'
+  | 'aria-describedby'
 > {
   value: string
-  onChange: (value: string) => void
+  onChange: (value: string, event: ChangeEvent<HTMLInputElement>) => void
   /** Lo que coincide con lo escrito, ya en orden (ver lib/match.ts → bestMatches) */
   options: readonly T[]
   optionKey: (option: T) => string
@@ -37,6 +45,8 @@ export interface SuggestInputProps<T> extends Pick<
   inputRef?: Ref<HTMLInputElement>
   /** Título de la lista ("Lo más común con este aparato") */
   heading?: string
+  /** Qué decir en vez de "N opciones…" (por ejemplo, si solo llegaron las primeras); null = nada */
+  countNote?: ReactNode
   /** Renglón de abajo que no se elige ("se agregará como marca nueva") */
   footer?: ReactNode
   /** Abrir la lista al llegar al campo. Si no se dice, solo cuando ya tiene algo escrito */
@@ -69,6 +79,7 @@ export function SuggestInput<T>({
   onBlur,
   inputRef,
   heading,
+  countNote,
   footer,
   openOnFocus,
   keepOpen = false,
@@ -78,16 +89,29 @@ export function SuggestInput<T>({
 }: Readonly<SuggestInputProps<T>>): ReactElement {
   const listId = useId()
   const [open, setOpen] = useState(false)
-  const [marked, setMarked] = useState(-1)
+  // Se recuerda cuál opción es, no en qué renglón va: si la lista cambia (llegó otra búsqueda),
+  // Enter no debe elegir a la que ahora quedó en ese lugar
+  const [marked, setMarked] = useState<string | null>(null)
 
   const rows = options.slice(0, MAX_ROWS)
-  const first = autoHighlight ? 0 : -1
-  const highlight = Math.min(Math.max(marked, first), rows.length - 1)
+  const first = autoHighlight && rows.length > 0 ? 0 : -1
+  const at = marked === null ? -1 : rows.findIndex((row) => optionKey(row) === marked)
+  const highlight = at >= 0 ? at : first
   const isOpen = open && (rows.length > 0 || !!footer)
+
+  const howMany =
+    options.length > VISIBLE &&
+    `${options.length} opciones. Escribe ${value.trim() ? 'más' : 'las primeras'} letras para encontrarla más rápido.`
+  const note = countNote === undefined ? howMany : countNote
+
+  function mark(row: number): void {
+    const option = rows[Math.min(row, rows.length - 1)]
+    setMarked(option === undefined ? null : optionKey(option))
+  }
 
   function choose(option: T): void {
     setOpen(keepOpen)
-    setMarked(-1)
+    setMarked(null)
     onChoose(option)
   }
 
@@ -95,10 +119,10 @@ export function SuggestInput<T>({
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       setOpen(true)
-      setMarked(isOpen ? highlight + 1 : 0)
+      mark(isOpen ? highlight + 1 : 0)
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
-      setMarked(Math.max(highlight - 1, first))
+      mark(Math.max(highlight - 1, first))
     } else if (e.key === 'Escape') {
       if (!isOpen) return
       e.preventDefault()
@@ -127,9 +151,9 @@ export function SuggestInput<T>({
         aria-activedescendant={isOpen && highlight >= 0 ? `${listId}-${highlight}` : undefined}
         value={value}
         onChange={(e) => {
-          onChange(e.target.value)
+          onChange(e.target.value, e)
           setOpen(true)
-          setMarked(-1)
+          setMarked(null)
         }}
         // Al llegar a un campo vacío (por ejemplo, al elegir al cliente) la lista no se abre
         // sola: tapaba medio formulario. Se abre al escribir, con ↓ o con un clic.
@@ -139,7 +163,7 @@ export function SuggestInput<T>({
         onMouseDown={() => setOpen(true)}
         onBlur={() => {
           setOpen(false)
-          setMarked(-1)
+          setMarked(null)
           onBlur?.()
         }}
         onKeyDown={handleKeyDown}
@@ -172,17 +196,16 @@ export function SuggestInput<T>({
                 optionKey={optionKey}
                 renderOption={renderOption}
                 highlight={highlight}
-                onHighlight={setMarked}
+                onHighlight={mark}
                 onChoose={choose}
                 className="max-h-[21rem] py-1"
                 rowClassName="gap-2.5 px-4 py-2"
               />
             )}
           </div>
-          {options.length > VISIBLE && (
+          {note && (
             <p className="shrink-0 border-t border-border px-4 py-2 text-sm text-muted-foreground">
-              {options.length} opciones. Escribe {value.trim() ? 'más' : 'las primeras'} letras para
-              encontrarla más rápido.
+              {note}
             </p>
           )}
           {footer && (

@@ -122,6 +122,10 @@ describe('Productos: "Editar" no revive un producto (auditoría del 19 dic)', ()
     // La búsqueda usa la descripción nueva
     const found = await t.req<Product[]>('GET', '/api/products?q=dell')
     expect(found.data.map((x) => x.id)).toContain(p.id)
+    // Las palabras van en cualquier orden, también las de sus notas
+    const words = await t.req<Product[]>('GET', '/api/products?q=subasta%20dell')
+    expect(words.data.map((x) => x.id)).toEqual([p.id])
+    expect((await t.req<Product[]>('GET', '/api/products?q=dell%20zzz')).data).toEqual([])
   })
 
   it('la cantidad y "Vendido" no se cambian con Editar', async () => {

@@ -3,11 +3,11 @@ import { ChevronDown } from 'lucide-react'
 import { Autocomplete } from '@/components/common/Autocomplete'
 import {
   CPU_OPTIONS,
+  MODEL_OPTIONS,
   OS_OPTIONS,
   RAM_OPTIONS,
   STORAGE_OPTIONS
 } from '@/components/labels/spec-options'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import type { SpecsForm } from './specs'
@@ -54,11 +54,12 @@ export function SpecsSection({
         <div className="grid grid-cols-2 gap-4 px-4 pt-1 pb-4">
           <div className="col-span-2 flex flex-col gap-1.5">
             <Label htmlFor="sp-name">Modelo corto</Label>
-            <Input
+            <Autocomplete
               id="sp-name"
               maxLength={60}
               value={form.shortName}
-              onChange={(e) => onChange({ shortName: e.target.value })}
+              suggestions={MODEL_OPTIONS}
+              onChange={(shortName) => onChange({ shortName })}
               placeholder="Ej. HP Pavilion 15"
             />
           </div>

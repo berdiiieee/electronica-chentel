@@ -131,7 +131,7 @@ export interface ServiceNote {
   /** Número al que se avisa por WhatsApp (vacío = el principal del cliente) */
   contactPhone?: string | null
   contactCountry?: 'mx' | 'us' | null
-  /** Nombre con el que se hizo la nota, si es distinto al del cliente (programa anterior) */
+  /** De quién es la nota, si no es del cliente en cuya ficha está (dio el teléfono de ella) */
   clientName?: string | null
   /** Anticipo que dejó (opcional) y cuándo; depositUsedAt = ya se descontó al entregar */
   deposit?: number | null
@@ -211,6 +211,7 @@ export interface TrashContents {
     }[]
     deletedAt: string
     deletedBy: string | null
+    clientName: string | null
     client: { name: string }
   }[]
   clients: {

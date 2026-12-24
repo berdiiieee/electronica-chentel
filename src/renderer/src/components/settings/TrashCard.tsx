@@ -41,7 +41,7 @@ function toRows(t: TrashContents): TrashRow[] {
       type: 'note' as const,
       id: n.id,
       kind: 'Nota',
-      label: `${n.ticketNumber} · ${n.client.name} · ${joinEs(n.items.map((i) => deviceLabel(i)).filter(Boolean))}`,
+      label: `${n.ticketNumber} · ${n.clientName ?? n.client.name} · ${joinEs(n.items.map((i) => deviceLabel(i)).filter(Boolean))}`,
       deletedAt: n.deletedAt,
       deletedBy: n.deletedBy
     })),

@@ -13,7 +13,13 @@ import {
 } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { IdField } from './IdField'
-import { CPU_OPTIONS, OS_OPTIONS, RAM_OPTIONS, STORAGE_OPTIONS } from './spec-options'
+import {
+  CPU_OPTIONS,
+  MODEL_OPTIONS,
+  OS_OPTIONS,
+  RAM_OPTIONS,
+  STORAGE_OPTIONS
+} from './spec-options'
 
 function Field({
   id,
@@ -69,12 +75,15 @@ export function LabelFields({
       return (
         <div className="grid grid-cols-2 gap-4">
           <Field id="l-model" label="Modelo" hint="Corto, para que la letra salga grande">
-            <Input
+            <Autocomplete
               id="l-model"
               autoFocus
+              // Con "Cambiar algo" ya viene escrito: la lista no tapa los demás datos al llegar
+              openOnFocus={false}
               maxLength={60}
               value={f.model}
-              onChange={(e) => onChange('laptop', { model: e.target.value })}
+              suggestions={MODEL_OPTIONS}
+              onChange={(model) => onChange('laptop', { model })}
               placeholder="Ej. HP Pavilion 15"
             />
           </Field>

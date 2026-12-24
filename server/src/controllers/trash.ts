@@ -1,5 +1,6 @@
 import { Request, Response } from 'express'
 import prisma from '../lib/prisma'
+import { nameOf } from '../lib/client-names'
 import { badRequest, notFound } from '../lib/errors'
 import { deviceOf } from '../middleware/auth'
 import { audit } from '../services/audit'
@@ -15,6 +16,7 @@ export async function listTrash(_req: Request, res: Response): Promise<void> {
       select: {
         id: true,
         ticketNumber: true,
+        clientName: true,
         items: {
           orderBy: { position: 'asc' },
           select: { letter: true, deviceType: true, brand: true, model: true, defect: true }
@@ -68,7 +70,7 @@ export async function restoreFromTrash(req: Request, res: Response): Promise<voi
           await tx.client.update({ where: { id: note.clientId }, data: RESTORE })
         await tx.serviceNote.update({ where: { id }, data: RESTORE })
       })
-      summary = `${note.ticketNumber} (${note.client.name})`
+      summary = `${note.ticketNumber} (${nameOf(note)})`
       break
     }
     case 'client': {

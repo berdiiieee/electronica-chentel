@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import prisma from '../lib/prisma'
-import { matchRank, onlyDigits, searchWords } from '../lib/text'
+import { isNumber, matchRank, queryWords } from '../lib/text'
 
 const LIVE = { deletedAt: null }
 
@@ -33,26 +33,20 @@ export const withLastNote = {
 
 type ClientWithLastNote = Prisma.ClientGetPayload<{ include: typeof withLastNote }>
 
-const isNumber = (word: string): boolean => /^\d+$/.test(word)
-
-/** Un teléfono escrito con espacios o guiones ("867 123-4567") cuenta como una sola palabra */
-function wordsOf(query: string): string[] {
-  const digits = onlyDigits(query)
-  return digits && /^[\d\s()+.-]+$/.test(query) ? [digits] : searchWords(query)
-}
-
 /**
  * Clientes que tienen todo lo escrito, en cualquier orden: cada palabra en su nombre (o en
- * sus otros nombres) y, si es un número de 3 cifras o más, también en sus teléfonos. Así
- * "angel lópez" encuentra a "Ángel Eduardo López" y "angel 4567" al que tiene ese teléfono.
+ * sus otros nombres) y, si es un número, también en sus teléfonos. Así "angel lópez" encuentra
+ * a "Ángel Eduardo López" y "angel 4567" al que tiene ese teléfono. Un número solo cuenta
+ * desde 3 cifras: con menos saldrían casi todos.
  */
 export function clientWhere(query: string): Prisma.ClientWhereInput {
+  const words = queryWords(query)
   return {
     ...LIVE,
-    AND: wordsOf(query).map((word) => ({
+    AND: words.map((word) => ({
       OR: [
         { searchText: { contains: word } },
-        ...(isNumber(word) && word.length >= 3
+        ...(isNumber(word) && (word.length >= 3 || words.length > 1)
           ? [{ phone: { contains: word } }, { phones: { some: { phone: { contains: word } } } }]
           : [])
       ]
@@ -71,7 +65,7 @@ export function bestFirst<T extends { name: string; createdAt: Date }>(
   clients: T[],
   lastVisit: (client: T) => Date | null | undefined
 ): T[] {
-  const words = wordsOf(query).filter((w) => !isNumber(w))
+  const words = queryWords(query).filter((w) => !isNumber(w))
   return clients
     .map((client) => ({
       client,
@@ -94,7 +88,7 @@ export async function searchClients(
   limit: number
 ): Promise<{ total: number; clients: ClientWithLastNote[] }> {
   // Una coma sola no es una búsqueda: sin palabras saldrían todos
-  if (wordsOf(query).length === 0) return { total: 0, clients: [] }
+  if (queryWords(query).length === 0) return { total: 0, clients: [] }
   const found = await prisma.client.findMany({
     where: clientWhere(query),
     select: {

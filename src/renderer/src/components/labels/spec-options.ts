@@ -1,7 +1,50 @@
 /**
  * Sugerencias al escribir los datos de una laptop o PC; se puede poner cualquier otra cosa.
- * El procesador siempre con su marca (decisión del usuario, 23 dic 2026).
+ * Pocas y generales (decisión del usuario, 23 dic 2026): del modelo solo la línea, sin números
+ * ni códigos, y el procesador siempre con su marca. No son para tenerlos todos.
  */
+export const MODEL_OPTIONS = [
+  'HP Pavilion',
+  'HP EliteBook',
+  'HP ProBook',
+  'HP Envy',
+  'HP Stream',
+  'HP Victus',
+  'HP ProDesk',
+  'HP EliteDesk',
+  'Dell Latitude',
+  'Dell Inspiron',
+  'Dell Vostro',
+  'Dell XPS',
+  'Dell Precision',
+  'Dell OptiPlex',
+  'Lenovo ThinkPad',
+  'Lenovo IdeaPad',
+  'Lenovo Yoga',
+  'Lenovo Legion',
+  'Lenovo ThinkCentre',
+  'Acer Aspire',
+  'Acer Nitro',
+  'Asus VivoBook',
+  'Asus ZenBook',
+  'Asus TUF Gaming',
+  'Asus ROG',
+  'MacBook Air',
+  'MacBook Pro',
+  'iMac',
+  'Mac mini',
+  'Toshiba Satellite',
+  'Sony VAIO',
+  'Compaq Presario',
+  'Gateway',
+  'Huawei MateBook',
+  'Microsoft Surface',
+  'Chromebook',
+  'PC Gamer',
+  'PC armada',
+  'Mini PC',
+  'All in One'
+]
 export const CPU_OPTIONS = [
   'Intel Core i3',
   'Intel Core i5',

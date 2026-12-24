@@ -32,6 +32,7 @@ import { useConfirm } from '@/hooks/use-confirm'
 import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
 import { formatDate, formatMoney, normalizeText } from '@/lib/format'
+import { searchWords } from '@/lib/match'
 import { groupParts, originLine, partsToUse, type PartGroup } from '@/lib/parts'
 import { useLiveRefresh } from '@/lib/system'
 import { cn } from '@/lib/utils'
@@ -90,8 +91,8 @@ export default function Partes(): ReactElement {
   useLiveRefresh(['Part', 'Product'], () => void load(true))
 
   const groups = groupParts(parts)
-  const q = normalizeText(search)
-  const matching = q ? groups.filter((g) => g.key.includes(q)) : groups
+  const words = searchWords(search)
+  const matching = groups.filter((g) => words.every((w) => g.key.includes(w)))
   const counts = {
     available: matching.filter((g) => g.total > 0).length,
     out: matching.filter((g) => g.total === 0).length
@@ -206,7 +207,7 @@ export default function Partes(): ReactElement {
       ) : shown.length === 0 ? (
         !(error && parts.length === 0) && (
           <div className="rounded-2xl border border-dashed border-border px-6 py-14 text-center text-lg text-muted-foreground">
-            {q
+            {words.length > 0
               ? `No hay partes ${tab === 'available' ? 'disponibles' : 'agotadas'} que coincidan con “${search.trim()}”.`
               : tab === 'available'
                 ? 'No hay partes disponibles.'

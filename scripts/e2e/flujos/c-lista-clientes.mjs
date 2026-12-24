@@ -6,7 +6,7 @@ const check = (ok, msg) => {
   console.log('✓', msg)
 }
 
-export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
+export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
   const click = async (text, scope = 'body') => {
     const r = await js(`(() => {
       const root = document.querySelector(${JSON.stringify(scope)})
@@ -157,9 +157,49 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   check(true, 'avisa que el teléfono ya es de otro cliente')
   await shot('cl4-ficha')
   await click('Deshacer cambios')
+  // Los teléfonos se separan solos, y uno pegado con +52 o +1 queda en sus 10 dígitos
+  await js(`(() => { const i = document.querySelector('#c-phone'); i.focus(); i.select() })()`)
+  await cdp('Input.insertText', { text: '+52 000 005 5001' })
+  await sleep(150)
+  check(
+    (await js(`document.querySelector('#c-phone').value`)) === '000 005 5001',
+    'en la ficha, un teléfono pegado con +52 queda bien'
+  )
+  await click('Deshacer cambios')
+  await click('Agregar otro número')
+  const OTHER = 'input[aria-label="Otro número (10 dígitos)"]'
+  await type(OTHER, '00000550')
+  check(
+    (await js(`document.querySelector('${OTHER}').value`)) === '000 005 50',
+    'otro número también se separa solo'
+  )
+  await key('Escape')
+  await js(`location.hash = '#/clients'`)
+  await waitFor(`!!document.querySelector('input[aria-label="Buscar cliente"]')`, 'Clientes')
+  await type('input[aria-label="Buscar cliente"]', 'Lidia Pérez 0000055003')
+  await click('Nuevo cliente')
+  await waitFor(`!!document.querySelector('#new-client-phone')`, 'Nuevo cliente')
+  check(
+    (await js(
+      `[document.querySelector('#new-client-name').value, document.querySelector('#new-client-phone').value].join('|')`
+    )) === 'Lidia Pérez|000 005 5003',
+    'lo buscado pasa a Nuevo cliente: el nombre y el teléfono, cada uno en su campo'
+  )
+  await click('Guardar cliente', '[role="dialog"]')
+  await waitFor(`document.querySelector('#c-name')?.value === 'Lidia Pérez'`, 'su ficha')
+  check(true, 'y queda registrado')
+  await js(`location.hash = '#/clients'`)
+  await waitFor(`!!document.querySelector('input[aria-label="Buscar cliente"]')`, 'Clientes')
+  await type('input[aria-label="Buscar cliente"]', 'ricardo')
+  await waitFor(
+    `document.querySelectorAll('table[aria-label="Clientes"] tbody tr').length === 1`,
+    'uno'
+  )
+  await key('Enter')
+  await waitFor(`!!document.querySelector('#c-phone')`, 'ficha')
   await click('Nueva nota para este cliente')
   await waitFor(
-    `document.body.innerText.includes('Ricardo Mendoza') && location.hash === '#/notes/new'`,
+    `document.querySelector('#client-name')?.value.startsWith('Ricardo Mendoza') && location.hash === '#/notes/new'`,
     'nota'
   )
   check(true, 'Nueva nota llega con el cliente ya elegido')

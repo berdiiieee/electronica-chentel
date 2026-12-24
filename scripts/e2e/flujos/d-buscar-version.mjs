@@ -64,11 +64,22 @@ export default async ({ js, sleep, shot, waitFor, clickText }) => {
   const says = (text, msg) =>
     waitFor(`document.body.innerText.includes(${JSON.stringify(text)})`, msg)
   const search = async () => {
+    // Si nadie contesta, "Buscando…" dura un instante: se anota desde antes del clic
+    await js(`(() => {
+      window.searchSeen = false
+      const header = document.querySelector('header')
+      new MutationObserver((_, me) => {
+        const labels = [...header.querySelectorAll('button')].map(b => b.getAttribute('aria-label') ?? '')
+        if (!labels.some(l => l.includes('Buscando actualización…'))) return
+        window.searchSeen = true
+        me.disconnect()
+      }).observe(header, { subtree: true, childList: true, attributes: true })
+    })()`)
     check(
       (await clickText('Buscar versión nueva', 'main button')) === 'clic',
       'clic en "Buscar versión nueva"'
     )
-    await header('Buscando actualización…', 'el encabezado dice que está buscando')
+    await waitFor('window.searchSeen', 'el encabezado dice que está buscando')
   }
 
   try {

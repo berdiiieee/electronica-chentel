@@ -65,6 +65,21 @@ describe('qué tan bien coincide', () => {
           screen.matchRank(text, screen.searchWords(q))
         )
   })
+
+  it('y leen igual lo que se busca: un teléfono con espacios es una sola palabra', () => {
+    expect(server.queryWords('867 123-4567')).toEqual(['8671234567'])
+    expect(server.queryWords('Ángel 4567')).toEqual(['angel', '4567'])
+    for (const q of [
+      '867 123-4567',
+      '+52 867 123 4567',
+      '(867) 12',
+      'Ángel 4567',
+      'TV / LG',
+      ',',
+      ''
+    ])
+      expect(screen.queryWords(q), `“${q}”`).toEqual(server.queryWords(q))
+  })
 })
 
 describe('el ID como se escribe a mano', () => {
@@ -181,5 +196,107 @@ describe('elegir cliente en Nueva nota', () => {
     ])
     const list = await t.req<{ name: string }[]>('GET', '/api/clients?withStats=true&q=angel')
     expect(list.data.slice(0, 2).map((c) => c.name)).toEqual(['Ángel', 'Ángel Otro'])
+  })
+})
+
+describe('buscar en Notas', () => {
+  let t: TestServer
+  const phone = '0000006101'
+
+  const search = async (q: string): Promise<string[]> => {
+    const r = await t.req<{ notes: { ticketNumber: string }[] }>(
+      'GET',
+      `/api/service-notes?q=${encodeURIComponent(q)}`
+    )
+    expect(r.status).toBe(200)
+    return r.data.notes.map((n) => n.ticketNumber)
+  }
+  /** Una nota con un ID conocido */
+  const note = async (
+    seq: number,
+    newClient: { name: string; phone: string } | string,
+    ...items: [deviceType: string, brand: string, model: string][]
+  ): Promise<string> => {
+    await t.exec(`UPDATE counters SET value = ${seq - 1} WHERE name = 'ticket'`)
+    const r = await t.req<{ clientId: string; ticketNumber: string }>(
+      'POST',
+      '/api/service-notes',
+      {
+        ...(typeof newClient === 'string' ? { clientId: newClient } : { newClient }),
+        items: items.map(([deviceType, brand, model]) => ({
+          deviceType,
+          brand,
+          model,
+          defect: 'No enciende'
+        })),
+        sendWhatsApp: false
+      }
+    )
+    expect(r.data.ticketNumber).toBe(`ID-${seq}`)
+    return r.data.clientId
+  }
+
+  beforeAll(async () => {
+    t = await startTestServer()
+    await t.req('POST', '/api/clients', { name: 'Contador', phone: '0000006100' })
+    await t.exec("INSERT OR IGNORE INTO counters (name, value) VALUES ('ticket', 0)")
+    const angel = await note(1171, { name: 'Ángel Eduardo Martínez', phone }, [
+      'Laptop',
+      'HP',
+      'Pavilion 15'
+    ])
+    await t.req('POST', `/api/clients/${angel}/phones`, { phone: '0000006199' })
+    await note(
+      1172,
+      { name: 'Ángel Soto', phone: '0000006102' },
+      ['Celular', 'Apple', 'iPhone 8'],
+      ['Celular', 'Apple', 'iPhone 11']
+    )
+    const maria = await note(1183, { name: 'María Ruiz', phone: '0000006103' }, [
+      'Celular',
+      'Apple',
+      'iPhone 11'
+    ])
+    await note(1184, maria, ['Televisión', 'Samsung', 'UN32J4000'])
+    await note(1185, maria, ['Celular', 'Apple', 'iPhone 5s'])
+    await note(1186, { name: 'Luis Vega', phone: '0000001171' }, ['Tablet', 'Lenovo', 'M10'])
+  })
+  afterAll(() => t.close())
+
+  it('las palabras van en cualquier orden y pueden ser del cliente y del aparato', async () => {
+    expect(await search('angel')).toEqual(['ID-1172', 'ID-1171'])
+    expect(await search('angel martinez')).toEqual(['ID-1171'])
+    expect(await search('Martínez, Ángel')).toEqual(['ID-1171'])
+    expect(await search('angel laptop')).toEqual(['ID-1171'])
+    expect(await search('pavilion hp eduardo')).toEqual(['ID-1171'])
+    expect(await search('angel tablet')).toEqual([])
+  })
+
+  it('por cualquiera de sus teléfonos, también junto con el nombre', async () => {
+    expect(await search('6199')).toEqual(['ID-1171'])
+    expect(await search('angel 6101')).toEqual(['ID-1171'])
+    for (const q of ['000 000-6101', '+52 000 000 6101', '044 0000006101', '(000) 000 6101'])
+      expect(await search(q), q).toEqual(['ID-1171'])
+  })
+
+  it('un número corto es del modelo, no del ID que traen todas', async () => {
+    // El ID-1183 y el ID-1184 también llevan un 8
+    expect(await search('iphone 8')).toEqual(['ID-1172'])
+    expect(await search('apple 11 iphone')).toEqual(['ID-1183', 'ID-1172'])
+    expect(await search('samsung 32')).toEqual(['ID-1184'])
+    expect(await search('iphone 5s')).toEqual(['ID-1185'])
+    expect(await search('5s')).toEqual(['ID-1185'])
+  })
+
+  it('por su ID, como se escriba', async () => {
+    for (const q of ['1172-b', '1172 B', '1172b', 'id 1172 b', 'ID-1172-B'])
+      expect(await search(q), q).toEqual(['ID-1172'])
+    expect(await search('1172-c')).toEqual([])
+    // Solo el número también puede ser parte de un teléfono; con "ID" ya no
+    expect(await search('1171')).toEqual(['ID-1186', 'ID-1171'])
+    for (const q of ['id 1171', 'ID-1171', 'id1171'])
+      expect(await search(q), q).toEqual(['ID-1171'])
+    expect(await search('id 117')).toEqual(['ID-1172', 'ID-1171'])
+    expect(await search('angel id-1172')).toEqual(['ID-1172'])
   })
 })

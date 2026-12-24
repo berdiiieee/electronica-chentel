@@ -32,8 +32,9 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   await sleep(1200)
 
   // 1. Cliente y aparato A
-  await type('input[aria-label="Buscar cliente por nombre o teléfono"]', 'fernanda')
-  await sleep(900)
+  await type('#client-name', 'fernanda')
+  await waitFor(`!!document.querySelector('[role="option"]')`, 'el cliente en la lista')
+  await key('ArrowDown')
   await key('Enter')
   await sleep(400)
   await type('input[aria-label="Tipo de aparato"]', 'cel')

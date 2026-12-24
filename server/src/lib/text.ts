@@ -45,6 +45,25 @@ export function onlyDigits(value: string | null | undefined): string {
   return (value ?? '').replace(/\D/g, '')
 }
 
+/**
+ * Los dígitos de un teléfono, sin lo que a veces lleva antes de sus 10 ("+52", "+52 1", "044",
+ * "01", "+1"). Igual que en la pantalla: src/renderer/src/lib/phone.ts
+ */
+export function phoneDigits(value: string | null | undefined): string {
+  return onlyDigits(value).replace(/^(?:521|52|1|01|044|045)(?=\d{10}$)/, '')
+}
+
+/**
+ * Lo escrito en el buscador de Notas o de Clientes, por palabras. Un teléfono con espacios o
+ * guiones ("867 123-4567") cuenta como una sola.
+ */
+export function queryWords(query: string): string[] {
+  const isPhone = /\d/.test(query) && /^[\d\s()+.-]+$/.test(query)
+  return isPhone ? [phoneDigits(query)] : searchWords(query)
+}
+
+export const isNumber = (word: string): boolean => /^\d+$/.test(word)
+
 /** Recorta y convierte "" en null (para campos opcionales). */
 export function cleanOptional(value: string | null | undefined): string | null {
   const v = value?.trim()

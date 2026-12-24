@@ -9,6 +9,10 @@ interface AutocompleteProps {
   onChange: (value: string) => void
   suggestions: readonly string[]
   placeholder?: string
+  maxLength?: number
+  autoFocus?: boolean
+  /** Abrir la lista al llegar al campo. Si no se dice, solo cuando ya tiene algo escrito */
+  openOnFocus?: boolean
   inputRef?: Ref<HTMLInputElement>
   /** Enter sin lista abierta (o después de elegir): pasar al siguiente campo */
   onEnter?: (value: string) => void

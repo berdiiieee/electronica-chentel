@@ -183,8 +183,8 @@ Rama `windows/fase-d` (sale de `main` ya juntado). Lo de la sección 8.4 está h
 El usuario instaló `c1ba8ea` en Windows 11, trajo `Servicio.accdb` y la DYMO ya imprime con la **Forma 1**. Pidió lo siguiente, y ya está hecho en `windows/fase-d`:
 
 - **Varios teléfonos por cliente:** tabla `client_phones` (migración `20261223000000_client_phones`; un número es de un solo cliente, sea principal u otro). `server/src/services/client-phones.ts` (`phoneOwner`, `clientIdsByPhone`, `ensureClientPhone`). Rutas `POST /clients/:id/phones`, `DELETE /clients/:id/phones/:phoneId`, `POST /clients/:id/phones/:phoneId/main`; si en el PUT el principal nuevo es uno de los otros, se intercambian. Ficha: `components/clients/OtherPhones.tsx`.
-- **Teléfono de cada nota** (`service_notes.contact_phone` / `contact_country`): en "Nueva nota", al elegir cliente salen sus números como opciones + "Otro número" (`PhoneChooser` en `ClientPicker.tsx`; ayuda en `common/client-choice.ts`). Un número nuevo se agrega al cliente; uno de otro cliente da 409. **El WhatsApp de la nota va a ese número** (`contactOf` en `service-notes.ts`). Se cambia en el detalle con "Cambiar número" (`notes/ContactPhone.tsx`, `PUT /service-notes/:id/contact`). Las garantías copian el de la nota original.
-- **Mismo teléfono con otros nombres en el programa viejo:** el usuario eligió **dejarlos juntos**. `clients.other_names` (se busca por ellos; la ficha dice "También aparecía como…") y `service_notes.client_name` (el nombre con el que llegó esa nota, si es otro). Al **repetir** "Traer datos" se acomodan los nombres de lo ya traído (la tarjeta lo dice y deja traer aunque no haya notas nuevas). La migración además limpia marcas de relleno ("X", "NA", "-"…) **solo** en notas traídas.
+- **Teléfono de cada nota** (`service_notes.contact_phone` / `contact_country`): en "Nueva nota" el teléfono está siempre a la vista y se puede cambiar (así desde la 1.0.7, ver 2.11). Un número nuevo se agrega al cliente; uno de otro cliente da 409. **El WhatsApp de la nota va a ese número** (`contactOf` en `service-notes.ts`). Se cambia en el detalle con "Cambiar número" (`notes/ContactPhone.tsx`, `PUT /service-notes/:id/contact`). Las garantías copian el de la nota original.
+- **Mismo teléfono con otros nombres en el programa viejo:** el usuario eligió **dejarlos juntos**. `clients.other_names` (se busca por ellos; la ficha dice "También aparece como…") y `service_notes.client_name` (el nombre con el que llegó esa nota, si es otro). Al **repetir** "Traer datos" se acomodan los nombres de lo ya traído (la tarjeta lo dice y deja traer aunque no haya notas nuevas). La migración además limpia marcas de relleno ("X", "NA", "-"…) **solo** en notas traídas.
 - **Lista de notas como tabla** (`notes/NotesTable.tsx`, reemplaza a `NoteRow.tsx`): recibido, días / entrega, cliente, teléfono, aparato, falla, costo, recibió y estado; color por estado en orilla, fondo y etiqueta. Pestañas como tarjetas de color; **por defecto "Todas"** (se recuerda solo en la sesión: `sessionStorage`). La ficha del cliente usa la misma tabla (sin cliente; muestra el nombre propio de la nota si lo tiene).
 - **Clientes en tabla** (`clients/ClientsTable.tsx`): con `withStats` y sin búsqueda trae **todos** (antes 200), ordenados por última visita; la pantalla los muestra de 100 en 100. Cada renglón trae `inShop` (notas en taller) y `lastItem` (primer aparato de la última nota). **Trampa:** pedir ese aparato anidado, o con `orderBy` y una lista `in` de miles de ids, hace tronar a Prisma ("no entry found for key"); se pide aparte, en tandas de 500 y sin `orderBy`.
 - **Pestaña "+90 días"** (pidió el usuario: hay muchos olvidados, entregados sin marcar o dejados): las notas sin entregar (pendientes o listas) recibidas hace más de 90 días (`OLD_IN_SHOP_DAYS` en `server/src/lib/note-status.ts` y en `renderer/lib/notes.ts`). `GET /service-notes?age=old|recent`; En taller y Listos piden `age=recent`. `/service-notes/counts` trae `old`, y `pending`/`completed` ya no cuentan lo de más de 90 días.
@@ -218,7 +218,7 @@ La 1.0.2 (`a87b1a3`) se publicó el 23 dic a pedido del usuario; esta vez salió
 - **Cancelar la impresión** ya no sale como error (`isPrintCancel` en `label-print.ts`: en Mac llega "Print job canceled", no "cancelled").
 - **Tablas que no caben** (`lib/use-container-rem.ts`): Notas quita "Recibió" y "Recibido" y luego junta Aparato y Falla; Mis productos quita "Comprado".
 - **Auditoría** con heurísticas y leyes de UX, casos de uso por trámite, pendientes y preguntas: [auditoria-ux.md](auditoria-ux.md).
-- **Arreglos chicos de la auditoría:** "A cobrar" con el costo ya puesto, aviso de equipos que ya tiene el cliente (`ClientPicker` → `AlreadyInShop`), Ctrl+F, sugerencias que no se abren solas, "Para guardar falta" en gris, ficha con notas primero, × de 40 px, "Cambiar número" como botón.
+- **Arreglos chicos de la auditoría:** "A cobrar" con el costo ya puesto, aviso de equipos que ya tiene el cliente (`notes/AlreadyInShop.tsx`), Ctrl+F, sugerencias que no se abren solas, "Para guardar falta" en gris, ficha con notas primero, × de 40 px, "Cambiar número" como botón.
 - **Colores** (`assets/main.css`, con las reglas en un comentario): botón principal negro (`primary`), rojo solo para la marca (`brand`), errores y borrar; azul solo para el foco (`ring`).
 - **"Usé…" con cantidad** (`pages/Partes.tsx`): diálogo con cantidad y "¿En qué equipo?" (ID opcional), descuenta de varias compras en orden (`lib/parts.ts` → `partsToUse`), aviso con "Deshacer" (los avisos aceptan `action`). Servidor: `POST /parts/consume` (todo o nada) y `POST /parts/uses/undo`; el `POST /parts/:id/use` viejo se queda (por si la otra PC no se ha actualizado) y también guarda el uso.
 - **Migración `20261224000000_part_uses_ready_at`:** tabla `part_uses` (cada uso con nombre y costo de la pieza, para que las cuentas no cambien si la parte se borra) y `note_items.ready_at` (se rellena con `notified_at`, o `updated_at` si sigue listo). `markItemReady` y "No tiene arreglo" la ponen; "Regresar al taller" la quita.
@@ -313,7 +313,7 @@ Pedido del usuario (23 dic, ya con los datos reales): "registré un cliente que 
 
 - **Regla para cualquier campo que sugiera algo:** usa `common/SuggestInput.tsx` (o sus dos envolturas, `Autocomplete` para un texto y `ListAutocomplete` para varios separados por coma). Ya resuelve lo que se satura: enseña 8 renglones y lo demás con scroll, dice cuántas opciones hay, sale arriba si abajo no cabe, no pasa de la orilla de la ventana o del diálogo, y con ↑↓ la marcada siempre se ve.
 - **Orden de lo que coincide** (`matchRank`): primero lo que es justo eso ("Ángel"), luego lo que trae la palabra completa ("Ángel López"), lo que así empieza ("Ángeles") y al final lo que la trae en medio ("Evangelina"). Las palabras van en cualquier orden, con o sin acentos y con comas. Está dos veces, en `server/src/lib/text.ts` y en `src/renderer/src/lib/match.ts`; una prueba revisa que den lo mismo.
-- **Buscar cliente en Nueva nota** (`GET /clients/search`, `services/client-search.ts`, `ClientPicker.tsx`): trae los 30 mejores y dice cuántos hay ("28 clientes con “angel”. Escribe también el apellido o parte del teléfono."). Entre iguales, primero quien vino hace menos; quien todavía no tiene notas cuenta desde que se registró, para que el recién dado de alta no quede al final. "angel 4567" busca el nombre y el teléfono juntos. "Registrar cliente nuevo" queda a la vista con cualquier tamaño de letra; con ↑ se llega directo.
+- **Buscar cliente en Nueva nota** (`GET /clients/search`, `services/client-search.ts`; los campos cambiaron en 2.11): trae los 30 mejores y dice cuántos hay ("28 clientes con “angel”. Escribe también el apellido o parte del teléfono."). Entre iguales, primero quien vino hace menos; quien todavía no tiene notas cuenta desde que se registró, para que el recién dado de alta no quede al final. "angel 4567" busca el nombre y el teléfono juntos.
 - **La lista de clientes sale encima de la barra "Guardar nota"** mientras se busca, como los demás desplegables. Al dar clic fuera, la barra vuelve a quedar encima.
 - **Etiquetas → ID** (`labels/IdField.tsx`, `GET /labels/note?code=`): si es el de una nota, sugiere ahí mismo un renglón por aparato y con Enter llena los demás campos. Si después se cambia el ID por el de otro aparato, se quitan los datos que venían de la nota; lo escrito a mano se queda.
 - **Procesador con su marca:** "Intel Core i5", "AMD Ryzen 5", "Intel Celeron" (`labels/spec-options.ts`), también en lo que se propone a partir de la descripción (`cpuName` en `lib/label-specs.ts`).
@@ -325,6 +325,27 @@ Pedido del usuario (23 dic, ya con los datos reales): "registré un cliente que 
 - Radix oye Esc antes que React: `ui/dialog.tsx` no cierra la ventana si lo que está abierto es una lista.
 
 **Pruebas:** `npm test` 223 (nueva: `search.test.ts`) y e2e nuevo `c-listas-largas`; `c-etiquetas` prueba también el ID de una nota. Se midió con una copia de los datos reales, que ya se borró: de 4 a 23 ms por búsqueda.
+
+## 2.11 Sesión 8: de quién es la nota, y buscar por palabras en todos lados
+
+Pedido del usuario (23 dic): "deja el buscador de notas igual que el de clientes" y "debería salir siempre el campo de teléfono, y las sugerencias de cliente bajo el nombre, y si se selecciona uno ya se pone el número registrado, pero también la opción de cambiar los números manualmente". Sale en la **1.0.7**.
+
+- **Nombre y Teléfono siempre a la vista** (`notes/ClientFields.tsx`). Los dos sugieren a quien ya ha venido; al elegirlo se llenan solos. Las reglas están en `lib/note-client.ts`, sin pantalla, y se prueban solas; `notes/use-note-client.ts` busca. Ya no existen `ClientPicker` ni `client-choice`.
+- **Nadie queda elegido por llamarse igual:** Enter en el nombre pasa al teléfono, y si hay uno con ese nombre se ofrece "Es la misma persona". En cambio, un teléfono completo que ya está registrado sí elige a su dueño, si el nombre escrito no dice otra cosa.
+- **Otro número para un cliente registrado:** se guardan los dos y la nota avisa al nuevo.
+- **El teléfono es de otro cliente:** se avisa de quién es y se deja seguir. Sin cliente elegido, la nota queda en la ficha del dueño del teléfono con el nombre que se escribió (`service_notes.client_name`), y ese nombre se agrega a "También aparece como". Con otro cliente elegido, el número se usa solo en esa nota (`contactShared`). El WhatsApp saluda a quien trajo el equipo (`nameOf` en `lib/client-names.ts`).
+- **El cliente nuevo se registra junto con la nota**, todo o nada (`newClient` en `POST /service-notes`, `services/note-client.ts`). Si su teléfono era de alguien en la Papelera, se recupera esa ficha con el nombre nuevo. Si la ficha del programa anterior no tenía nombre o traía el teléfono incompleto, se completa con lo que se escriba.
+- **Teléfonos** (`lib/phone.ts`, `lib/use-phone-input.ts`): se acomodan solos al escribir ("867 123 4567"), al corregir uno de en medio el cursor no brinca, y si se pega con +52, 044 o +1 se le quita. También en Clientes y en la ficha.
+- **Buscar por palabras, en cualquier orden:** Notas (`services/note-search.ts`: aparato, falla, ID, nombre y teléfonos), Mis productos y Partes. "1012-B" o "ID 1012" sigue siendo un ID, no un pedazo de teléfono.
+- **"Nueva nota" o F2 después de guardar** empieza otra, y un segundo Ctrl+Enter ya no guarda la misma nota dos veces.
+- **Etiquetas de laptop y PC:** el modelo también sugiere (`MODEL_OPTIONS` en `labels/spec-options.ts`), igual que "Modelo corto" en Mis productos. Son **pocas y generales** ("Dell Latitude", "HP Pavilion"), sin números ni códigos. Se había hecho con miles de modelos y el usuario lo rechazó: no volver a llenarla.
+
+**Trampas:**
+
+- `phoneDigits` y `queryWords` están dos veces (`server/src/lib/text.ts` y, en la pantalla, `lib/phone.ts` y `lib/match.ts`); una prueba revisa que den lo mismo.
+- En `SuggestInput`, lo marcado se recuerda por su clave y no por su renglón: si llega otra búsqueda, Enter no debe elegir a quien quedó en ese lugar.
+
+**Pruebas:** `npm test` 272 (nuevas: `note-client`, `client-fields` y `spec-options`) y e2e nuevos `c-cliente-nota` y `c-modelos`.
 
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
@@ -350,6 +371,8 @@ Pedido del usuario (23 dic, ya con los datos reales): "registré un cliente que 
 - **Git (22 dic, sesión 2):** `master` se renombró a `main`, se avanzó hasta lo de C y **ya está en GitHub** (`1f713fd`). El repo es de la cuenta `berdiiieee` (la cuenta activa de `gh` en la Mac; `22041153ems` solo puede leer). **Seguir preguntando antes de cada commit.**
 - **Etiquetas a mano (23 dic, sesión 6):** solo el rollo de 28×89. Precio: nada más el precio, enorme. Laptop: detalles a la izquierda y precio a la derecha (modelo corto, CPU, RAM, SSD, sistema). Hotspot: número, red y contraseña grandes, **sin QR**. ID a mano igual a la de la nota. Una o copias de la misma (sin lista de varias). Se guardan las **últimas 5**. "No obligues al usuario a esas cosas no tan necesarias".
 - **Listas y sugerencias (23 dic, sesión 7):** todos los desplegables tienen que aguantar muchas coincidencias. El ID de Etiquetas sugiere los datos de la nota **en el mismo campo, sin botón nuevo**. Los procesadores van **todos con su marca**.
+- **De quién es la nota (23 dic, sesión 8):** el teléfono se ve siempre y se puede cambiar a mano; si es otro número, se guardan **los dos**; si es de otro cliente, se avisa y **se deja seguir**; los clientes se sugieren **en los dos campos**.
+- **Sugerencias de datos (23 dic, sesión 8):** pocas y generales, "tampoco es tenerlos todos". Del modelo de una laptop, solo la línea.
 
 ## 4. Fase A2: dos PCs y seguridad
 
@@ -697,6 +720,8 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
 
 ## 8. Lo que sigue (empieza aquí)
 
+Estado al 23 dic 2026 (sesión 8): lo de la sección 2.11 sale en la **1.0.7**. Falta confirmar con el usuario que la PC con Windows se actualiza sola, y cómo salen las etiquetas en la DYMO.
+
 Estado al 23 dic 2026 (sesión 7): lo de la sección 2.10 sale en la **1.0.6**, que es la primera que una PC con la 1.0.5 debe encontrar e instalar sola. Falta confirmarlo con el usuario.
 
 Estado al 23 dic 2026 (sesiones 5 y 6): lo de las secciones 2.8 y 2.9 sale en la **1.0.5**. La PC con Windows la necesita instalada **a mano, una vez** (ver 2.8). Falta confirmar con el usuario: que quedó instalada, las etiquetas en la DYMO, el diseño en Windows y, con la versión que siga, la primera actualización sola.
@@ -823,5 +848,3 @@ Rama nueva (p. ej. `windows/fase-d`) desde `main` ya juntado. Sub-fases con revi
 ### 8.5 Después de D: funciones de negocio por preguntar
 
 No empezar sin preguntar al usuario qué quiere y cómo: anticipos, fotos al recibir, equipos no recogidos (aviso después de N días), corte del día, ligar partes a reparaciones (decidido: después de C), y si quiere un WhatsApp de "entregado" distinto para garantías.
-
-El buscador de **Notas** todavía busca el texto seguido: "angel martinez" no encuentra a "Ángel Eduardo Martínez", y el de clientes sí (2.10). Ofrecerlo.

@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { prisma, type Tx } from '../lib/prisma'
 import { changes } from '../lib/changes'
+import { mergeNames, noteName } from '../lib/client-names'
 import { buildSearchText } from '../lib/text'
 import { noteSearchText } from '../lib/note-status'
 import {
@@ -9,7 +10,6 @@ import {
   type LegacyClienteRow,
   type LegacyData,
   type LegacyNote,
-  sameName,
   type LegacyServicioRow
 } from '../lib/legacy-format'
 import { HttpError } from '../lib/errors'
@@ -145,24 +145,6 @@ interface Plan {
   noteNames: { seq: number; clientName: string | null }[]
   /** Teléfono → id y nombre del cliente que ya existe */
   existing: Map<string, { id: string; name: string }>
-}
-
-/** Junta los otros nombres sin repetir y sin el nombre principal; uno por línea. */
-export function mergeNames(name: string, current: string | null, more: string[]): string | null {
-  const seen = new Set([sameName(name)])
-  const out: string[] = []
-  for (const n of [...(current ?? '').split('\n'), ...more]) {
-    const t = n.trim()
-    if (!t || t === 'Sin nombre' || seen.has(sameName(t))) continue
-    seen.add(sameName(t))
-    out.push(t)
-  }
-  return out.length ? out.join('\n') : null
-}
-
-/** El nombre que se guarda en la nota: solo si es distinto al del cliente. */
-function noteName(legacyName: string, clientName: string): string | null {
-  return legacyName && sameName(legacyName) !== sameName(clientName) ? legacyName : null
 }
 
 async function makePlan(data: LegacyData, tx: Tx): Promise<Plan> {

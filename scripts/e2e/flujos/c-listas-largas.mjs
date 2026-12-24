@@ -7,7 +7,7 @@ const check = (ok, msg) => {
   console.log('✓', msg)
 }
 
-const CLIENT = 'input[aria-label="Buscar cliente por nombre o teléfono"]'
+const CLIENT = '#client-name'
 const DEVICE = 'input[aria-label="Tipo de aparato"]'
 
 export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
@@ -94,7 +94,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
     if (r.status !== 201) throw new Error('No se pudo crear la nota de prueba')
   }
 
-  // 1. Cliente: los que se llaman así van primero, dice cuántos son y "Registrar" se ve
+  // 1. Cliente: los que se llaman así van primero, dice cuántos son y qué hacer si no está
   await newNote()
   await type(CLIENT, 'angel')
   await waitFor(`document.body.innerText.includes('28 clientes con “angel”')`, 'cuántos hay')
@@ -104,7 +104,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
     found.slice(0, 7).every((n) => n.startsWith('Ángel ')),
     'primero los que se llaman Ángel (antes salían las Evangelinas)'
   )
-  check(found.at(-2).startsWith('Evangelina'), 'los que solo traen esas letras, al final')
+  check(found.at(-1).startsWith('Evangelina'), 'los que solo traen esas letras, al final')
   /** El elemento está en la ventana y no tiene nada encima */
   const seen = (find) =>
     js(`(() => {
@@ -113,25 +113,19 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
       return [r.top + 3, r.bottom - 3].every(y =>
         el.contains(document.elementFromPoint(r.left + r.width / 2, y)))
     })()`)
-  const reachable = () => seen(`[...document.querySelectorAll('[role="option"]')].pop()`)
-  check(await reachable(), '"Registrar cliente nuevo" se ve sin bajar la pantalla')
+  const reachable = () =>
+    seen(`[...document.querySelectorAll('p')].find(p => p.textContent.startsWith('¿No está?'))`)
+  check(await reachable(), 'qué hacer si no está en la lista se ve sin bajar la pantalla')
   for (let i = 0; i < 9; i++) await key('ArrowDown')
   await sleep(150)
   check((await marked())?.seen, 'al bajar con las flechas, el marcado siempre se ve')
   await retype(CLIENT, 'cano angel')
-  await waitFor(`document.querySelectorAll('[role="option"]').length === 5`, 'solo los Cano')
-  check(
-    !(await js(`document.body.innerText`)).includes('clientes con “'),
-    'con el apellido (en cualquier orden) quedan pocos y ya no hace falta el aviso'
-  )
-  await key('ArrowUp')
-  await sleep(100)
-  check(
-    (await marked()).text === 'Registrar cliente nuevo: “cano angel”',
-    'con ↑ desde el primero se llega directo a "Registrar cliente nuevo"'
-  )
+  await waitFor(`document.querySelectorAll('[role="option"]').length === 4`, 'solo los Cano')
+  await waitFor(`!document.body.innerText.includes('clientes con “')`, 'ya sin el aviso')
+  check(true, 'con el apellido (en cualquier orden) quedan pocos y ya no hace falta el aviso')
+  check((await marked()) === null, 'ninguno sale marcado: Enter no elige a uno que se llama igual')
   await retype(CLIENT, 'angel 20004')
-  await waitFor(`document.querySelectorAll('[role="option"]').length === 2`, 'nombre y teléfono')
+  await waitFor(`document.querySelectorAll('[role="option"]').length === 1`, 'nombre y teléfono')
   check((await options())[0] === 'Ángel Escobedo', 'nombre y parte del teléfono: uno solo')
   await size(1100, 650)
   await retype(CLIENT, 'angel')
@@ -140,7 +134,10 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
   check(await reachable(), 'también en la ventana más chica')
   const font = await js(`document.documentElement.dataset.fontSize ?? null`)
   await js(`document.documentElement.dataset.fontSize = 'xlarge'`)
-  await sleep(300)
+  await retype(CLIENT, 'ange')
+  await waitFor(`document.body.innerText.includes('clientes con “ange”')`, 'con letra grande')
+  await sleep(200)
+  await shot('listas-1-cliente-letra-grande')
   check(await reachable(), 'y con la letra más grande')
   const cancel = `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancelar')`
   check(!(await seen(cancel)), 'mientras se busca, la lista sale encima de la barra de abajo')
@@ -156,7 +153,8 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
 
   // 2. "Ya tiene equipos aquí": con muchos no se pierde ninguno
   await retype(CLIENT, 'angel arroyo')
-  await waitFor(`document.querySelectorAll('[role="option"]').length === 5`, 'los Arroyo')
+  await waitFor(`document.querySelectorAll('[role="option"]').length === 4`, 'los Arroyo')
+  await key('ArrowDown')
   await key('Enter')
   await waitFor(`document.body.innerText.includes('Ya tiene 7 equipos aquí')`, 'ya tiene equipos')
   check(

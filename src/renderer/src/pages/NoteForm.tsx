@@ -6,11 +6,10 @@ import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { ChoiceChips } from '@/components/common/ChoiceChips'
-import { ClientPicker } from '@/components/common/ClientPicker'
-import { existingChoice, type ClientChoice } from '@/components/common/client-choice'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { MissingFields } from '@/components/common/MissingFields'
 import { MoneyInput } from '@/components/common/MoneyInput'
+import { ClientFields } from '@/components/notes/ClientFields'
 import { DeviceCard } from '@/components/notes/DeviceCard'
 import {
   emptyItem,
@@ -20,30 +19,35 @@ import {
   type DraftItem
 } from '@/components/notes/draft-item'
 import { PrintLabels } from '@/components/notes/PrintLabels'
+import { useNoteClient } from '@/components/notes/use-note-client'
 import { DETAIL_WIDTH, pageClass } from '@/components/layout/page-layout'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { cleanList, formatMoney, formatPhone, onlyDigits } from '@/lib/format'
+import { cleanList, formatMoney, formatPhone } from '@/lib/format'
+import {
+  chooseClient,
+  clientPayload,
+  clientReady,
+  EMPTY_CLIENT,
+  missingClient,
+  phoneChecked,
+  phoneComplete,
+  type ClientRecord
+} from '@/lib/note-client'
 import { codeOf, deviceLabel } from '@/lib/notes'
 import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
 import { toast } from '@/hooks/use-toast'
 import { bottomBarRef } from '@/lib/bottom-bar'
-import type {
-  Client,
-  ClientSearchResult,
-  DeviceTypeResponse,
-  ServiceNote,
-  Technician
-} from '@/types'
+import type { DeviceTypeResponse, ServiceNote, Technician } from '@/types'
 
 const MAX_ITEMS = 10
 const LETTERS = 'ABCDEFGHIJ'
 
 interface CreatedNote {
   note: ServiceNote
-  clientName: string
-  clientPhone: string | null
   sendWhatsApp: boolean
+  /** Visita a esta pantalla en la que se guardó: con "Nueva nota" (menú o F2) empieza otra */
+  visit: string
 }
 
 export default function NoteForm(): ReactElement {
@@ -57,7 +61,8 @@ export default function NoteForm(): ReactElement {
   const [technicians, setTechnicians] = useState<Technician[]>([])
 
   // Datos de la nota
-  const [client, setClient] = useState<ClientChoice | null>(null)
+  const clientForm = useNoteClient()
+  const { state: client, set: setClient } = clientForm
   const [items, setItems] = useState<DraftItem[]>(() => [emptyItem()])
   const [techniciansError, setTechniciansError] = useState('')
   const [receivedById, setReceivedById] = useState<string | null>(null)
@@ -67,9 +72,11 @@ export default function NoteForm(): ReactElement {
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
-  const [created, setCreated] = useState<CreatedNote | null>(null)
+  const [lastCreated, setCreated] = useState<CreatedNote | null>(null)
+  const created = lastCreated?.visit === location.key ? lastCreated : null
 
-  const clientSearchRef = useRef<HTMLInputElement>(null)
+  const clientNameRef = useRef<HTMLInputElement>(null)
+  const clientPhoneRef = useRef<HTMLInputElement>(null)
   const firstDeviceRef = useRef<HTMLInputElement>(null)
   const newDeviceRef = useRef<HTMLInputElement>(null)
   const saveButtonRef = useRef<HTMLButtonElement>(null)
@@ -101,21 +108,28 @@ export default function NoteForm(): ReactElement {
       )
     loadTechnicians()
     if (presetClientId) {
-      api<Client>(`/clients/${presetClientId}`)
+      api<ClientRecord>(`/clients/${presetClientId}`)
         .then((c) => {
-          setClient(existingChoice({ ...c, serviceNotes: [] } as ClientSearchResult))
-          setTimeout(() => firstDeviceRef.current?.focus(), 0)
+          const chosen = chooseClient(EMPTY_CLIENT, c)
+          setClient(chosen)
+          // Si a su ficha le falta algo del programa anterior, primero eso
+          const next = !phoneComplete(chosen)
+            ? clientPhoneRef
+            : clientReady(chosen)
+              ? firstDeviceRef
+              : clientNameRef
+          next.current?.focus()
         })
         .catch(() => {
           toast({
             title: 'No se pudo cargar el cliente',
-            description: 'Búscalo aquí por nombre o teléfono.',
+            description: 'Escribe su nombre o su teléfono para encontrarlo.',
             variant: 'destructive'
           })
-          clientSearchRef.current?.focus()
+          clientNameRef.current?.focus()
         })
-    } else clientSearchRef.current?.focus()
-  }, [presetClientId, loadTechnicians])
+    }
+  }, [presetClientId, loadTechnicians, setClient])
 
   /* ---------------- aparatos ---------------- */
 
@@ -146,25 +160,11 @@ export default function NoteForm(): ReactElement {
 
   /* ---------------- validación ---------------- */
 
-  const phoneTaken =
-    (client?.kind === 'new' && !!client.takenBy) ||
-    (client?.kind === 'existing' && client.contact.isNew && !!client.contact.takenBy)
-  const contactReady =
-    client?.kind !== 'existing' ||
-    (onlyDigits(client.contact.phone).length === 10 && !client.contact.takenBy)
-  const clientReady =
-    (client?.kind === 'existing' && contactReady) ||
-    (client?.kind === 'new' &&
-      client.name.trim().length > 0 &&
-      onlyDigits(client.phone).length === 10 &&
-      !phoneTaken)
   const needsTechnician = technicians.length > 0
 
   const missing: string[] = []
-  if (phoneTaken) missing.push('un teléfono que no sea de otro cliente')
-  else if (client?.kind === 'existing' && !contactReady) missing.push('el teléfono para avisar')
-  else if (!clientReady)
-    missing.push(client?.kind === 'new' ? 'nombre y teléfono del cliente' : 'cliente')
+  const missingInClient = missingClient(client)
+  if (missingInClient) missing.push(missingInClient)
   items.forEach((it, i) => {
     const m = itemMissing(it)
     if (m.length === 0) return
@@ -177,63 +177,33 @@ export default function NoteForm(): ReactElement {
     missing.push('un anticipo válido')
   const canSubmit = missing.length === 0 && !submitting
 
-  const hasData = !!client || items.some(itemHasData) || deposit.trim() !== ''
+  const hasData =
+    client.name.trim() !== '' ||
+    client.phone !== '' ||
+    items.some(itemHasData) ||
+    deposit.trim() !== ''
 
   /* ---------------- guardar ---------------- */
 
+  function clearForm(): void {
+    setClient(EMPTY_CLIENT)
+    setItems([emptyItem()])
+    setDeposit('')
+    setSendWhatsApp(true)
+    setError('')
+  }
+
   async function handleSubmit(): Promise<void> {
-    if (!canSubmit || !client) return
+    if (!canSubmit) return
     setSubmitting(true)
     setError('')
 
     try {
-      let clientId: string
-      let clientName: string
-      let clientPhone: string | null
-      let contact: { contactPhone: string; contactCountry: 'mx' | 'us' } | undefined
-
-      if (client.kind === 'existing') {
-        clientId = client.client.id
-        clientName = client.client.name
-        clientPhone = onlyDigits(client.contact.phone)
-        contact = {
-          contactPhone: clientPhone,
-          contactCountry: client.contact.isUS ? 'us' : 'mx'
-        }
-      } else {
-        try {
-          const newClient = await api<Client>('/clients', {
-            method: 'POST',
-            body: JSON.stringify({
-              name: client.name.trim(),
-              phone: onlyDigits(client.phone),
-              phoneCountry: client.isUS ? 'us' : 'mx'
-            })
-          })
-          clientId = newClient.id
-          clientName = newClient.name
-          clientPhone = newClient.phone
-        } catch (err) {
-          // El teléfono ya era de otro cliente: lo seleccionamos y pedimos revisar
-          if (err instanceof ApiError && err.status === 409) {
-            const existing = (err.data as { client?: Client })?.client
-            if (existing) {
-              setClient(existingChoice({ ...existing, serviceNotes: [] } as ClientSearchResult))
-              setError(
-                `Ese teléfono ya estaba registrado a nombre de ${existing.name}. Lo seleccioné; revisa que sea la persona correcta y vuelve a guardar.`
-              )
-              setSubmitting(false)
-              return
-            }
-          }
-          throw err
-        }
-      }
-
+      // Si el cliente es nuevo se registra junto con la nota: todo o nada
       const note = await api<ServiceNote>('/service-notes', {
         method: 'POST',
         body: JSON.stringify({
-          clientId,
+          ...clientPayload(client),
           items: items.map((it) => ({
             deviceType: resolveDevice(it.deviceType) ?? it.deviceType.trim(),
             brand: it.brand.trim(),
@@ -246,18 +216,38 @@ export default function NoteForm(): ReactElement {
           })),
           receivedById: receivedById ?? undefined,
           deposit: depositValue ? depositValue : undefined,
-          sendWhatsApp,
-          ...contact
+          sendWhatsApp
         })
       })
-
       if (receivedById) setLastTechnicianId(receivedById)
-      setCreated({ note, clientName, clientPhone, sendWhatsApp })
+      setCreated({ note, sendWhatsApp, visit: location.key })
+      // Vacía desde ya: otro Ctrl+Enter no debe guardar la misma nota dos veces
+      clearForm()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la nota. Intenta de nuevo.')
+      await showPhoneOwner(err)
     } finally {
       setSubmitting(false)
     }
+  }
+
+  /**
+   * El teléfono resultó ser de otro cliente y aquí no se alcanzó a avisar (se guardó muy rápido, o
+   * lo acaban de registrar en la otra PC): sale el aviso para decidir, y se vuelve a guardar.
+   */
+  async function showPhoneOwner(err: unknown): Promise<void> {
+    if (!(err instanceof ApiError) || err.status !== 409) return
+    const id = (err.data as { client?: { id: string } } | null)?.client?.id
+    if (!id) return
+    const owner = await api<ClientRecord>(`/clients/${id}`).catch(() => null)
+    if (!owner) return
+    setClient((c) => phoneChecked(c, client.phone, owner))
+    setError(`${err.message}. Revisa el aviso de arriba y vuelve a guardar.`)
+    // El aviso sale debajo de los campos: ya dibujado, la pantalla se mueve hasta verlo completo
+    setTimeout(() => {
+      const section = clientNameRef.current?.closest('section')
+      section?.scrollIntoView({ block: 'end', behavior: 'smooth' })
+    }, 50)
   }
 
   // Ctrl+Enter (o Cmd+Enter en Mac) guarda desde cualquier campo
@@ -276,21 +266,11 @@ export default function NoteForm(): ReactElement {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  function resetForm(): void {
-    setClient(null)
-    setItems([emptyItem()])
-    setDeposit('')
-    setSendWhatsApp(true)
-    setError('')
-    setCreated(null)
-    setTimeout(() => clientSearchRef.current?.focus(), 0)
-  }
-
   /* ---------------- salir sin guardar ---------------- */
 
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      hasData && !created && currentLocation.pathname !== nextLocation.pathname
+      hasData && currentLocation.pathname !== nextLocation.pathname
   )
 
   /* ---------------- render ---------------- */
@@ -299,7 +279,7 @@ export default function NoteForm(): ReactElement {
     return (
       <NoteCreated
         created={created}
-        onNew={resetForm}
+        onNew={() => setCreated(null)}
         onView={() => navigate(`/notes/${created.note.id}`)}
       />
     )
@@ -312,12 +292,12 @@ export default function NoteForm(): ReactElement {
     <div className="flex w-full flex-1 flex-col">
       <div className={pageClass('detail', 'pb-8')}>
         {/* 1. Cliente */}
-        <Section number={1} title="Cliente" done={clientReady}>
-          <ClientPicker
-            value={client}
-            onChange={setClient}
-            searchRef={clientSearchRef}
-            onDone={() => setTimeout(() => firstDeviceRef.current?.focus(), 0)}
+        <Section number={1} title="Cliente" done={clientReady(client)}>
+          <ClientFields
+            form={clientForm}
+            nameRef={clientNameRef}
+            phoneRef={clientPhoneRef}
+            onDone={() => firstDeviceRef.current?.focus()}
           />
         </Section>
 
@@ -511,7 +491,8 @@ function NoteCreated({
   onNew,
   onView
 }: Readonly<{ created: CreatedNote; onNew: () => void; onView: () => void }>): ReactElement {
-  const { note, clientName, clientPhone, sendWhatsApp } = created
+  const { note, sendWhatsApp } = created
+  const phone = note.contactPhone ?? note.client?.phone
   const count = note.items.length
   return (
     <div className="flex flex-1 items-center justify-center p-8">
@@ -525,7 +506,7 @@ function NoteCreated({
           </p>
         </div>
         <div className="w-full rounded-xl bg-secondary px-5 py-4 text-left text-lg">
-          <p className="font-semibold text-foreground">{clientName}</p>
+          <p className="font-semibold text-foreground">{note.clientName ?? note.client?.name}</p>
           {note.items.map((it) => (
             <div key={it.id} className="mt-1 flex gap-3">
               {count > 1 && (
@@ -560,8 +541,8 @@ function NoteCreated({
         />
         <p className="flex items-center gap-2 text-base text-muted-foreground">
           <MessageCircle className="size-5" aria-hidden />
-          {sendWhatsApp && clientPhone
-            ? `Aviso de recibido en camino por WhatsApp a ${formatPhone(clientPhone)}.`
+          {sendWhatsApp && phone
+            ? `Aviso de recibido en camino por WhatsApp a ${formatPhone(phone)}.`
             : 'No se mandó aviso por WhatsApp.'}
         </p>
         <div className="grid w-full grid-cols-3 gap-3">

@@ -72,3 +72,19 @@ export async function ensureClientPhone(
   await tx.clientPhone.create({ data: { clientId: client.id, phone, phoneCountry: country } })
   return true
 }
+
+/** Hace principal uno de los otros números del cliente; el principal de antes queda como otro. */
+export async function setMainPhone(
+  tx: Tx,
+  client: { id: string; phone: string; phoneCountry: string },
+  phone: string
+): Promise<void> {
+  const other = await tx.clientPhone.delete({ where: { phone } })
+  await tx.client.update({
+    where: { id: client.id },
+    data: { phone, phoneCountry: other.phoneCountry }
+  })
+  await tx.clientPhone.create({
+    data: { clientId: client.id, phone: client.phone, phoneCountry: client.phoneCountry }
+  })
+}
