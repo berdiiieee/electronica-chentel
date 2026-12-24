@@ -47,8 +47,9 @@ export function Header(): ReactElement {
       {back?.to && (
         <Link
           to={back.to}
-          title={`Regresar a ${back.label}`}
+          title={`Regresar a ${back.label} (Esc)`}
           aria-label={`Regresar a ${back.label}`}
+          data-back-key
           className="-mr-2 -ml-2 flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40"
         >
           <ArrowLeft className="size-5" aria-hidden />

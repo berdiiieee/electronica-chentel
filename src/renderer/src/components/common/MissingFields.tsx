@@ -10,7 +10,11 @@ import { joinEs } from '@/lib/format'
 export function MissingFields({ missing }: Readonly<{ missing: string[] }>): ReactElement | null {
   if (missing.length === 0) return null
   return (
-    <p className="flex items-center gap-2 text-base text-muted-foreground" role="status">
+    <p
+      className="flex items-center gap-2 text-base text-muted-foreground"
+      role="status"
+      data-missing
+    >
       <ListChecks className="size-5 shrink-0" aria-hidden />
       <span>
         Para guardar falta: <span className="font-semibold text-foreground">{joinEs(missing)}</span>

@@ -26,6 +26,8 @@ const errorText = (err: unknown, fallback: string): string =>
  */
 export function useNotePages(filter: string | null): {
   notes: ServiceNote[]
+  /** Las notas ya son las de `filter` (al cambiarlo se quedan las de antes mientras llegan) */
+  ready: boolean
   loading: boolean
   loadingMore: boolean
   hasMore: boolean
@@ -36,6 +38,8 @@ export function useNotePages(filter: string | null): {
   retry: () => void
 } {
   const [notes, setNotes] = useState<ServiceNote[]>([])
+  /** De qué filtro son las notas que hay */
+  const [loadedFilter, setLoadedFilter] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(false)
@@ -92,12 +96,14 @@ export function useNotePages(filter: string | null): {
         .then((page) => {
           if (g !== gen.current) return
           apply(page, false)
+          setLoadedFilter(filter)
           loaded.current = true
         })
         .catch((err) => {
           if (g !== gen.current) return
           failed.current = true
           setNotes([])
+          setLoadedFilter(filter)
           setHasMore(false)
           setError(errorText(err, 'No se pudieron cargar las notas'))
         })
@@ -169,5 +175,15 @@ export function useNotePages(filter: string | null): {
     else setAttempt((n) => n + 1)
   }, [loadMore])
 
-  return { notes, loading, loadingMore, hasMore, error, loadMore, refresh, retry }
+  return {
+    notes,
+    ready: loadedFilter === filter,
+    loading,
+    loadingMore,
+    hasMore,
+    error,
+    loadMore,
+    refresh,
+    retry
+  }
 }

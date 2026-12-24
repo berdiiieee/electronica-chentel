@@ -5,6 +5,7 @@ import { normalizeText } from '../lib/text'
 import { parse, requiredText } from '../lib/validate'
 import { z } from 'zod'
 import { findDeviceType, getSuggestions } from '../services/catalog'
+import { listHidden } from '../services/hidden-suggestions'
 
 const catalogInclude = {
   synonyms: { orderBy: { name: 'asc' as const } },
@@ -22,8 +23,19 @@ export async function getDeviceTypeSuggestions(req: Request, res: Response): Pro
   res.json(await getSuggestions(String(req.params.name)))
 }
 
+/**
+ * Los que se quitaron de la lista también vienen, marcados: al escribir uno se sigue
+ * reconociendo ("tele" → "TV / Television"), solo ya no se sugiere.
+ */
 export async function getDeviceTypes(_req: Request, res: Response): Promise<void> {
-  res.json(await prisma.deviceType.findMany({ include: catalogInclude, orderBy: { name: 'asc' } }))
+  const [types, hidden] = await Promise.all([
+    prisma.deviceType.findMany({ include: catalogInclude, orderBy: { name: 'asc' } }),
+    listHidden()
+  ])
+  const removed = new Set(
+    hidden.filter((h) => h.list === 'device').map((h) => normalizeText(h.name))
+  )
+  res.json(types.map((t) => ({ ...t, hidden: removed.has(t.nameKey) })))
 }
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- el tipo lo infiere zod

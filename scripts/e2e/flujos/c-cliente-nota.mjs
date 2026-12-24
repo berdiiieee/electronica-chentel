@@ -207,6 +207,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
   check((await text()).includes('vuelve a guardar'), 'dice qué hacer')
   check((await value(NAME)) === 'Hugo Salas', 'lo escrito sigue ahí')
   await shot('cliente-6-registrado-en-la-otra-pc')
+  await sleep(500) // lo que se tarda en leerlo: dos toques seguidos cuentan como uno (pressMain)
   await key('Enter', 2)
   await waitFor(SAVED, 'se guarda la segunda vez')
 

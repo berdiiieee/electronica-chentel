@@ -37,7 +37,7 @@ export function SaveBar<K extends keyof AppSettings>({
       <Button variant="outline" disabled={!form.dirty || form.saving} onClick={form.discard}>
         Descartar cambios
       </Button>
-      <Button disabled={!form.dirty || form.saving} onClick={() => void form.save()}>
+      <Button data-main-key disabled={!form.dirty || form.saving} onClick={() => void form.save()}>
         {form.saving ? 'Guardando…' : 'Guardar'}
       </Button>
     </div>

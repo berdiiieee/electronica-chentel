@@ -1,7 +1,9 @@
 import { useMemo, type ReactElement, type Ref } from 'react'
 import { Plus } from 'lucide-react'
 import { cleanList, normalizeText, splitList } from '@/lib/format'
+import type { ListEdit } from '@/lib/hidden-suggestions'
 import { bestMatches } from '@/lib/match'
+import { RemovedHint } from './ListEditing'
 import { SuggestInput } from './SuggestInput'
 
 interface ListAutocompleteProps {
@@ -13,6 +15,8 @@ interface ListAutocompleteProps {
   heading?: string
   placeholder?: string
   inputRef?: Ref<HTMLInputElement>
+  /** Para quitar opciones con clic derecho (y regresarlas) */
+  edit?: ListEdit
   /** Enter sin nada marcado en la lista: pasar al siguiente campo */
   onEnter?: () => void
   id?: string
@@ -28,6 +32,7 @@ export function ListAutocomplete({
   value,
   onChange,
   suggestions,
+  edit,
   onEnter,
   ...input
 }: Readonly<ListAutocompleteProps>): ReactElement {
@@ -41,6 +46,8 @@ export function ListAutocomplete({
     const left = suggestions.filter((s) => !chosen.has(normalizeText(s)))
     return bestMatches(left, query, (s) => s)
   }, [suggestions, before, query])
+
+  const removed = edit?.hidden.find((h) => normalizeText(h) === normalizeText(query))
 
   function finish(): void {
     const clean = cleanList(value)
@@ -61,6 +68,10 @@ export function ListAutocomplete({
         </>
       )}
       onChoose={(item) => onChange([...splitList(before), item].join(', ') + ', ')}
+      onRemove={edit?.remove}
+      footer={
+        edit && removed && <RemovedHint name={removed} onRestore={() => edit.restore(removed)} />
+      }
       onEnter={() => {
         finish()
         onEnter?.()

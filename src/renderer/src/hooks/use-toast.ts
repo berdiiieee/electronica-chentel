@@ -10,7 +10,8 @@ export interface Toast {
   id: string
   title: string
   description?: string
-  variant?: 'default' | 'destructive'
+  /** "info": solo explica algo; no es que algo haya salido bien o mal */
+  variant?: 'default' | 'info' | 'destructive'
   action?: ToastAction
   /** Cuántas veces llegó el mismo aviso seguido (se muestra "×2" en vez de repetirlo) */
   count: number

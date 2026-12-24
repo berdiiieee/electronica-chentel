@@ -57,6 +57,8 @@ export interface DeviceSuggestions {
   defects: string[]
   /** Lo que suelen dejar con ese aparato (control, base…) */
   accessories: string[]
+  /** Lo que se quitó de cada lista con clic derecho */
+  hidden?: { brands: string[]; defects: string[]; accessories: string[] }
 }
 
 export interface ServiceNoteSummary {
@@ -237,6 +239,8 @@ export interface DeviceTypeResponse {
   synonyms: { id: string; name: string }[]
   brands: { id: string; name: string }[]
   defects: { id: string; name: string }[]
+  /** Se quitó de la lista: ya no se sugiere, pero al escribirlo se reconoce */
+  hidden?: boolean
 }
 
 export interface Product {

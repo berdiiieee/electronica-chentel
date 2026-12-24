@@ -13,13 +13,7 @@ import {
 } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { IdField } from './IdField'
-import {
-  CPU_OPTIONS,
-  MODEL_OPTIONS,
-  OS_OPTIONS,
-  RAM_OPTIONS,
-  STORAGE_OPTIONS
-} from './spec-options'
+import { useSpecLists } from './use-spec-lists'
 
 function Field({
   id,
@@ -70,69 +64,8 @@ export function LabelFields({
           />
         </Field>
       )
-    case 'laptop': {
-      const f = forms.laptop
-      return (
-        <div className="grid grid-cols-2 gap-4">
-          <Field id="l-model" label="Modelo" hint="Corto, para que la letra salga grande">
-            <Autocomplete
-              id="l-model"
-              autoFocus
-              // Con "Cambiar algo" ya viene escrito: la lista no tapa los demás datos al llegar
-              openOnFocus={false}
-              maxLength={60}
-              value={f.model}
-              suggestions={MODEL_OPTIONS}
-              onChange={(model) => onChange('laptop', { model })}
-              placeholder="Ej. HP Pavilion 15"
-            />
-          </Field>
-          <Field id="l-lprice" label="Precio">
-            <MoneyInput
-              id="l-lprice"
-              value={f.price}
-              onChange={(price) => onChange('laptop', { price })}
-            />
-          </Field>
-          <Field id="l-cpu" label="Procesador">
-            <Autocomplete
-              id="l-cpu"
-              value={f.cpu}
-              suggestions={CPU_OPTIONS}
-              onChange={(cpu) => onChange('laptop', { cpu })}
-              placeholder="Ej. Intel Core i5"
-            />
-          </Field>
-          <Field id="l-ram" label="RAM">
-            <Autocomplete
-              id="l-ram"
-              value={f.ram}
-              suggestions={RAM_OPTIONS}
-              onChange={(ram) => onChange('laptop', { ram })}
-              placeholder="Ej. 8 GB"
-            />
-          </Field>
-          <Field id="l-storage" label="SSD o disco">
-            <Autocomplete
-              id="l-storage"
-              value={f.storage}
-              suggestions={STORAGE_OPTIONS}
-              onChange={(storage) => onChange('laptop', { storage })}
-              placeholder="Ej. 256 GB"
-            />
-          </Field>
-          <Field id="l-os" label="Sistema">
-            <Autocomplete
-              id="l-os"
-              value={f.os}
-              suggestions={OS_OPTIONS}
-              onChange={(os) => onChange('laptop', { os })}
-              placeholder="Ej. Windows 11"
-            />
-          </Field>
-        </div>
-      )
-    }
+    case 'laptop':
+      return <LaptopFields form={forms.laptop} onChange={(patch) => onChange('laptop', patch)} />
     case 'hotspot': {
       const f = forms.hotspot
       return (
@@ -243,4 +176,70 @@ export function LabelFields({
         </Field>
       )
   }
+}
+
+function LaptopFields({
+  form: f,
+  onChange
+}: Readonly<{
+  form: LabelForms['laptop']
+  onChange: (patch: Partial<LabelForms['laptop']>) => void
+}>): ReactElement {
+  const lists = useSpecLists()
+  return (
+    <div className="grid grid-cols-2 gap-4">
+      <Field id="l-model" label="Modelo" hint="Corto, para que la letra salga grande">
+        <Autocomplete
+          id="l-model"
+          autoFocus
+          // Con "Cambiar algo" ya viene escrito: la lista no tapa los demás datos al llegar
+          openOnFocus={false}
+          maxLength={60}
+          value={f.model}
+          {...lists.model}
+          onChange={(model) => onChange({ model })}
+          placeholder="Ej. HP Pavilion 15"
+        />
+      </Field>
+      <Field id="l-lprice" label="Precio">
+        <MoneyInput id="l-lprice" value={f.price} onChange={(price) => onChange({ price })} />
+      </Field>
+      <Field id="l-cpu" label="Procesador">
+        <Autocomplete
+          id="l-cpu"
+          value={f.cpu}
+          {...lists.cpu}
+          onChange={(cpu) => onChange({ cpu })}
+          placeholder="Ej. Intel Core i5"
+        />
+      </Field>
+      <Field id="l-ram" label="RAM">
+        <Autocomplete
+          id="l-ram"
+          value={f.ram}
+          {...lists.ram}
+          onChange={(ram) => onChange({ ram })}
+          placeholder="Ej. 8 GB"
+        />
+      </Field>
+      <Field id="l-storage" label="SSD o disco">
+        <Autocomplete
+          id="l-storage"
+          value={f.storage}
+          {...lists.storage}
+          onChange={(storage) => onChange({ storage })}
+          placeholder="Ej. 256 GB"
+        />
+      </Field>
+      <Field id="l-os" label="Sistema">
+        <Autocomplete
+          id="l-os"
+          value={f.os}
+          {...lists.os}
+          onChange={(os) => onChange({ os })}
+          placeholder="Ej. Windows 11"
+        />
+      </Field>
+    </div>
+  )
 }

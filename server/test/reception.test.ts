@@ -218,6 +218,27 @@ describe('Sin arreglo: se cobra la revisión', () => {
     expect(item.status).toBe('unrepairable')
     expect(item.finalCost).toBe(150)
   })
+
+  it('la revisión que se anota al marcarlo se cobra al devolverlo, no el costo final de antes', async () => {
+    const n = await newNote({ items: [tv({ estimatedCost: 100 })] })
+    const [a] = n.items
+    const url = `/api/service-notes/${n.id}/items/${a.id}`
+    // Quedó listo en $900, regresó al taller y al final no tuvo arreglo
+    await t.req('POST', `${url}/ready`, { finalCost: 900, sendWhatsApp: false })
+    await t.req('PUT', url, { status: 'pending' })
+    // Lo que manda la ventana "No tiene arreglo"
+    const r = await t.req('PUT', url, {
+      status: 'unrepairable',
+      estimatedCost: 250,
+      finalCost: null
+    })
+    expect(r.status).toBe(200)
+    let item = (await get(n.id)).items[0]
+    expect(item).toMatchObject({ status: 'unrepairable', estimatedCost: 250, finalCost: null })
+    await t.req('POST', `/api/service-notes/${n.id}/deliver`, { sendWhatsApp: false })
+    item = (await get(n.id)).items[0]
+    expect(item.finalCost).toBe(250)
+  })
 })
 
 describe('Recordatorios (a mano)', () => {

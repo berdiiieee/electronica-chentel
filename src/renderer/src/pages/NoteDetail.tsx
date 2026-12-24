@@ -27,6 +27,7 @@ import {
   KeepDialog,
   LabelsDialog,
   ReadyDialog,
+  UnrepairableDialog,
   WarrantyDialog,
   type DeliverInput,
   type KeepInput,
@@ -42,6 +43,7 @@ import { useLiveRefresh } from '@/lib/system'
 import { formatDate, formatDateTime, formatMoney } from '@/lib/format'
 import { codeOf, daysSince, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
 import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
+import { usePrintKey } from '@/lib/shortcuts'
 import type { AppSettings, NoteItem, ServiceNote, Technician } from '@/types'
 import { MENU_ITEM } from '@/components/common/menu'
 import { pageClass } from '@/components/layout/page-layout'
@@ -49,6 +51,7 @@ import { PageLoading } from '@/components/layout/PageLoading'
 
 type Dialog =
   | { kind: 'ready'; item: NoteItem }
+  | { kind: 'unrepairable'; item: NoteItem }
   | { kind: 'deliver'; preselect: string[] }
   | { kind: 'warranty'; item: NoteItem }
   | { kind: 'labels'; itemIds: string[] | null }
@@ -71,7 +74,8 @@ export default function NoteDetail(): ReactElement {
   const [dialog, setDialog] = useState<Dialog>(null)
   const [busy, setBusy] = useState(false)
   // Mientras se edita un aparato no se recarga encima de lo que se escribe
-  const editing = useRef(new Set<string>())
+  const [editing, setEditing] = useState<string[]>([])
+  const editingItem = note?.items.find((i) => editing.includes(i.id))
   // Aparatos con cambios sin guardar: se pregunta antes de salir
   const unsaved = useRef(new Set<string>())
   const onUnsaved = useCallback((itemId: string, on: boolean): void => {
@@ -110,9 +114,10 @@ export default function NoteDetail(): ReactElement {
   useLiveRefresh(
     ['ServiceNote', 'NoteItem', 'Client', 'Warranty', 'WhatsAppMessage', 'Technician'],
     () => {
-      if (editing.current.size === 0) load()
+      if (!editingItem) load()
     }
   )
+  usePrintKey(() => setDialog({ kind: 'labels', itemIds: null }))
 
   /** Llama al servidor, muestra el error si falla y actualiza la nota. */
   async function run<T>(fn: () => Promise<T>, failTitle: string): Promise<T | null> {
@@ -167,6 +172,9 @@ export default function NoteDetail(): ReactElement {
   const remindDue = hasPhone && !!lastNotice && daysSince(lastNotice) >= reminderDays
   const canRemind = hasPhone && notified.length > 0 && toNotify.length === 0
   const deposit = current.deposit != null ? Number(current.deposit) : 0
+  // El botón de F9: guardar lo que se está editando, entregar todos los listos o el siguiente paso
+  const deliverAll = !editingItem && waiting.length > 1
+  const mainItem = editingItem ?? (deliverAll ? undefined : open[0])
 
   /* ---------------- acciones ---------------- */
 
@@ -193,17 +201,12 @@ export default function NoteDetail(): ReactElement {
         setDialog({ kind: 'keep', item })
         return
       case 'unrepairable':
+        setDialog({ kind: 'unrepairable', item })
+        return
       case 'cancel':
       case 'back-to-shop': {
-        const status =
-          action === 'unrepairable' ? 'unrepairable' : action === 'cancel' ? 'cancelled' : 'pending'
+        const status = action === 'cancel' ? 'cancelled' : 'pending'
         const texts = {
-          unrepairable: {
-            title: `¿${code} no tiene arreglo?`,
-            description:
-              'Queda esperando a que el cliente lo recoja. Al devolverlo no lleva garantía.',
-            confirmLabel: 'Sí, no tiene arreglo'
-          },
           cancelled: {
             title: `¿Cancelar la reparación de ${code}?`,
             description: 'El aparato ya no cuenta como pendiente.',
@@ -232,7 +235,6 @@ export default function NoteDetail(): ReactElement {
         // Que se note que sí se hizo (antes solo cambiaba la tarjeta)
         toast({
           title: {
-            unrepairable: `${code} quedó sin arreglo`,
             cancelled: `Se canceló la reparación de ${code}`,
             pending: `${code} regresó al taller`
           }[status]
@@ -301,6 +303,26 @@ export default function NoteDetail(): ReactElement {
       description: input.sendWhatsApp
         ? 'Aviso en camino por WhatsApp; el resultado aparece abajo, en Mensajes.'
         : undefined
+    })
+  }
+
+  async function markUnrepairable(item: NoteItem, reviewCost: string): Promise<void> {
+    const price = money(reviewCost)
+    const updated = await run(
+      () =>
+        api<ServiceNote>(`/service-notes/${current.id}/items/${item.id}`, {
+          method: 'PUT',
+          // Sin costo final: al devolverlo se cobra la revisión, no la reparación que no quedó
+          body: JSON.stringify({ status: 'unrepairable', estimatedCost: price, finalCost: null })
+        }),
+      'No se pudo cambiar el estado'
+    )
+    if (!updated) return
+    setNote(updated)
+    setDialog(null)
+    toast({
+      title: `${codeOf(updated, item)} quedó sin arreglo`,
+      description: price ? `Revisión: ${formatMoney(price)}` : undefined
     })
   }
 
@@ -553,6 +575,7 @@ export default function NoteDetail(): ReactElement {
             {waiting.length > 1 && (
               <Button
                 size="lg"
+                data-main-key={deliverAll || undefined}
                 className="h-14 px-6 text-lg"
                 disabled={busy}
                 onClick={() => setDialog({ kind: 'deliver', preselect: waiting.map((w) => w.id) })}
@@ -633,12 +656,12 @@ export default function NoteDetail(): ReactElement {
           multi={multi}
           technicians={technicians}
           busy={busy}
+          mainKey={item === mainItem}
           onAction={(a) => void itemAction(item, a)}
           onSave={(patch) => saveItem(item, patch)}
-          onEditingChange={(on) => {
-            if (on) editing.current.add(item.id)
-            else editing.current.delete(item.id)
-          }}
+          onEditingChange={(on) =>
+            setEditing((ids) => (on ? [...ids, item.id] : ids.filter((i) => i !== item.id)))
+          }
           onUnsaved={onUnsaved}
         />
       ))}
@@ -654,6 +677,14 @@ export default function NoteDetail(): ReactElement {
           defaultTechnician={getLastTechnicianId()}
           onCancel={() => setDialog(null)}
           onConfirm={(input) => markReady(dialog.item, input)}
+        />
+      )}
+      {dialog?.kind === 'unrepairable' && (
+        <UnrepairableDialog
+          note={current}
+          item={dialog.item}
+          onCancel={() => setDialog(null)}
+          onConfirm={(cost) => markUnrepairable(dialog.item, cost)}
         />
       )}
       {dialog?.kind === 'deliver' && (

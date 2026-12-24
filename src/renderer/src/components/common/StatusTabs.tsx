@@ -82,7 +82,8 @@ export function StatusTabs<T extends string>({
               title={t.title ?? (t.short && t.label)}
               onClick={() => onChange(t.value)}
               className={cn(
-                'flex cursor-pointer items-center justify-between gap-2 rounded-xl border-2 px-3.5 py-3 text-left text-base font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 @min-[88rem]/tabs:px-4 @min-[88rem]/tabs:text-lg',
+                // Si el nombre y el conteo no caben juntos (letra grande), el conteo va abajo
+                'flex cursor-pointer flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-xl border-2 px-3.5 py-3 text-left text-base font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 @min-[88rem]/tabs:px-4 @min-[88rem]/tabs:text-lg',
                 active
                   ? cn(tone.active, 'font-bold text-foreground')
                   : cn(

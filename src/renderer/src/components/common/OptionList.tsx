@@ -13,6 +13,7 @@ export function OptionList<T>({
   highlight,
   onHighlight,
   onChoose,
+  onMenu,
   className,
   rowClassName
 }: Readonly<{
@@ -25,6 +26,8 @@ export function OptionList<T>({
   highlight: number
   onHighlight: (index: number) => void
   onChoose: (option: T, index: number) => void
+  /** Clic derecho en un renglón */
+  onMenu?: (option: T, at: { x: number; y: number }) => void
   className?: string
   rowClassName?: string
 }>): ReactElement {
@@ -52,6 +55,13 @@ export function OptionList<T>({
           aria-selected={i === highlight}
           tabIndex={-1}
           onClick={() => onChoose(option, i)}
+          onContextMenu={
+            onMenu &&
+            ((e) => {
+              e.preventDefault()
+              onMenu(option, { x: e.clientX, y: e.clientY })
+            })
+          }
           // Si la lista se movió con las flechas, el mouse quieto encima no cambia lo marcado
           onMouseMove={(e) => {
             if (i !== highlight && (e.movementX || e.movementY)) onHighlight(i)

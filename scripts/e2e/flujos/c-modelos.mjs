@@ -51,7 +51,7 @@ export default async ({ js, sleep, shot, key, type, api, waitFor, cdp }) => {
   await sleep(1200)
   await size(1366, 700)
   await api('POST', '/labels', { kind: 'laptop', model: 'HP Pavilion', ram: '8 GB' })
-  await key('F3')
+  await key('F7')
   await waitFor(`!!document.querySelector('[aria-label="Tipo de etiqueta"]')`, 'Etiquetas')
   await js(
     `[...document.querySelectorAll('[aria-label="Tipo de etiqueta"] button, [aria-label="Tipo de etiqueta"] label')].find(b => b.textContent.includes('Laptop')).click()`

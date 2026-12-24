@@ -190,7 +190,7 @@ export default function Products(): ReactElement {
             placeholder="Buscar producto (en todas las pestañas)"
           />
         </div>
-        <Button size="lg" onClick={() => setDialog({ kind: 'new' })}>
+        <Button size="lg" data-main-key onClick={() => setDialog({ kind: 'new' })}>
           <PackagePlus aria-hidden /> Nuevo producto
         </Button>
       </div>

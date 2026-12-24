@@ -170,6 +170,90 @@ export function ReadyDialog({
 }
 
 /* ------------------------------------------------------------------ */
+/*  No tiene arreglo                                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Se anota la revisión en cuanto se sabe que no quedó; al devolverlo ya viene puesta.
+ * Es opcional: a veces no se cobra.
+ */
+export function UnrepairableDialog({
+  note,
+  item,
+  onCancel,
+  onConfirm
+}: Readonly<{
+  note: ServiceNote
+  item: NoteItem
+  onCancel: () => void
+  /** Lo que se cobra por revisarlo ('' = nada) */
+  onConfirm: (reviewCost: string) => Promise<void>
+}>): ReactElement {
+  const [cost, setCost] = useState(item.estimatedCost?.toString() ?? '')
+  const [busy, setBusy] = useState(false)
+  const amount = cost.trim() === '' ? 0 : Number(cost)
+  const valid = Number.isFinite(amount) && amount >= 0
+
+  async function submit(): Promise<void> {
+    if (!valid || busy) return
+    setBusy(true)
+    try {
+      await onConfirm(cost)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="text-2xl">¿{codeOf(note, item)} no tiene arreglo?</DialogTitle>
+          <DialogDescription className="text-base">
+            {deviceLabel(item) || 'Aparato'} · Falla: {item.defect}
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
+        >
+          <Label htmlFor="unrepairable-cost">¿Cuánto se cobra de revisión? (opcional)</Label>
+          <MoneyInput
+            id="unrepairable-cost"
+            value={cost}
+            onChange={setCost}
+            placeholder="0"
+            autoFocus
+          />
+          <p className="text-base text-muted-foreground">
+            {item.finalCost !== null
+              ? `Tenía un costo final de ${formatMoney(item.finalCost)}: se quita y solo se cobra la revisión.`
+              : 'Si no se cobra, déjalo vacío. Al devolverlo todavía lo puedes cambiar.'}
+          </p>
+        </form>
+        <p className="text-base text-muted-foreground">
+          Queda esperando a que el cliente lo recoja. Al devolverlo no lleva garantía.
+        </p>
+        <DialogFooter className="items-center gap-3 sm:justify-between">
+          <MissingFields missing={valid ? [] : ['un precio válido']} />
+          <div className="flex gap-3 sm:ml-auto">
+            <Button variant="outline" size="lg" onClick={onCancel} disabled={busy}>
+              Cancelar
+            </Button>
+            <Button size="lg" disabled={busy || !valid} onClick={() => void submit()}>
+              {busy ? 'Guardando…' : 'Sí, no tiene arreglo'}
+            </Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/* ------------------------------------------------------------------ */
 /*  Entregar uno o varios                                              */
 /* ------------------------------------------------------------------ */
 

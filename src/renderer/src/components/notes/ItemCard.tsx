@@ -86,6 +86,8 @@ interface ItemCardProps {
   multi: boolean
   technicians: Technician[]
   busy: boolean
+  /** Su botón negro es el de la tecla F9 */
+  mainKey: boolean
   onAction: (action: ItemAction) => void
   onSave: (patch: Partial<ItemEdit>) => Promise<boolean>
   /** Avisa si se está editando (para no recargar encima de lo que se escribe) */
@@ -105,6 +107,7 @@ export function ItemCard({
   multi,
   technicians,
   busy,
+  mainKey,
   onAction,
   onSave,
   onEditingChange,
@@ -241,7 +244,12 @@ export function ItemCard({
             <Button variant="outline" size="lg" onClick={stopEdit} disabled={saving}>
               Cancelar
             </Button>
-            <Button size="lg" onClick={() => void save()} disabled={saving}>
+            <Button
+              size="lg"
+              data-main-key={mainKey || undefined}
+              onClick={() => void save()}
+              disabled={saving}
+            >
               {saving ? 'Guardando…' : 'Guardar cambios'}
             </Button>
           </div>
@@ -250,6 +258,7 @@ export function ItemCard({
             {next && (
               <Button
                 size="lg"
+                data-main-key={mainKey || undefined}
                 className="h-14 px-6 text-lg"
                 disabled={busy}
                 onClick={() => onAction(next.action)}
@@ -475,6 +484,7 @@ function EditForm({
   technicians: Technician[]
 }>): ReactElement {
   const accessories = useAccessorySuggestions(edit.deviceType)
+  const common = accessories.suggestions.slice(0, 3)
   const field = (
     key: keyof ItemEdit,
     label: string,
@@ -508,12 +518,10 @@ function EditForm({
           id="edit-accessories"
           value={edit.accessories}
           onChange={(v) => setEdit({ ...edit, accessories: v })}
-          suggestions={accessories}
+          {...accessories}
           heading="Lo más común con este aparato"
           placeholder={
-            accessories.length > 0
-              ? `Ej. ${accessories.slice(0, 3).join(', ')}`
-              : 'Ej. cargador, control, funda'
+            common.length > 0 ? `Ej. ${common.join(', ')}` : 'Ej. cargador, control, funda'
           }
         />
       </div>

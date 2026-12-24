@@ -28,14 +28,23 @@ import {
   plural,
   signedMoney0,
   type Period,
+  type PresetPeriod,
   type Stats
 } from '@/lib/stats'
 import { cn } from '@/lib/utils'
 
 type LoadState = 'loading' | 'ready' | 'error' | 'pin'
 
+const PERIOD_KEY = 'chentel-stats-period'
+
+/** El último periodo que se eligió en esta PC; la primera vez, esta semana. */
+function savedPeriod(): Period {
+  const v = localStorage.getItem(PERIOD_KEY)
+  return { kind: PRESETS.some((p) => p.value === v) ? (v as PresetPeriod) : 'week' }
+}
+
 export default function StatsPage(): ReactElement {
-  const [period, setPeriod] = useState<Period>({ kind: 'month' })
+  const [period, setPeriod] = useState<Period>(savedPeriod)
   const [data, setData] = useState<Stats | null>(null)
   const [state, setState] = useState<LoadState>('loading')
   const [error, setError] = useState('')
@@ -82,6 +91,12 @@ export default function StatsPage(): ReactElement {
     [data, range]
   )
 
+  // Un mes elegido en la gráfica no se guarda: es para verlo un momento
+  function choosePeriod(kind: PresetPeriod): void {
+    setPeriod({ kind })
+    localStorage.setItem(PERIOD_KEY, kind)
+  }
+
   const loading = state === 'loading'
   /** El periodo: todo lo de abajo cambia con él, también lo del taller */
   const periodBar = (
@@ -91,7 +106,7 @@ export default function StatsPage(): ReactElement {
         label="Periodo de las cuentas"
         options={PRESETS}
         value={period.kind === 'pickedMonth' ? null : period.kind}
-        onChange={(v) => setPeriod({ kind: v as Exclude<Period['kind'], 'pickedMonth'> })}
+        onChange={(v) => choosePeriod(v as PresetPeriod)}
       />
       <span className="flex items-center gap-2 text-base text-muted-foreground">
         {loading && <Loader2 className="size-4 animate-spin" aria-hidden />}
@@ -110,7 +125,7 @@ export default function StatsPage(): ReactElement {
             icon={<KeyRound className="size-6" aria-hidden />}
             title="Las cuentas del negocio piden el PIN del encargado"
             action={
-              <Button size="lg" onClick={() => void load()}>
+              <Button size="lg" data-main-key onClick={() => void load()}>
                 Poner el PIN
               </Button>
             }

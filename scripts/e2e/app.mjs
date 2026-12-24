@@ -25,10 +25,11 @@ const KEYS = {
   ArrowRight: 39,
   Backspace: 8,
   Delete: 46,
-  Tab: 9,
-  F2: 113,
-  F3: 114
+  Tab: 9
 }
+/** Código de Windows de una tecla: F1 = 112 … F12 = 123; las letras, en mayúscula */
+const keyCode = (key) =>
+  KEYS[key] ?? (/^F\d+$/.test(key) ? 111 + Number(key.slice(1)) : key.toUpperCase().charCodeAt(0))
 
 /**
  * @param {object} o
@@ -134,7 +135,7 @@ export async function launchApp(o) {
     },
     /** Tecla con modificadores CDP: 1 Alt, 2 Ctrl, 4 Meta, 8 Shift */
     key: async (key, modifiers = 0) => {
-      const code = KEYS[key] ?? key.charCodeAt(0)
+      const code = keyCode(key)
       const base = {
         key,
         code: key,

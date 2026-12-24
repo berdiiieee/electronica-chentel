@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, session } from 'electron'
+import { app, shell, BrowserWindow, Menu, session } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -10,6 +10,11 @@ import { Updater } from './updater'
 
 app.commandLine.appendSwitch('disable-gpu')
 app.commandLine.appendSwitch('disable-software-rasterizer')
+
+// Sin el menú en inglés de Electron (salía al tocar Alt) ni sus teclas: Ctrl+W cerraba el programa
+// a media nota. Los atajos del programa están en renderer/src/lib/shortcuts.ts. En la Mac (solo
+// para desarrollar) se queda, porque sin él no se puede copiar ni pegar
+if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
 
 let mainWindow: BrowserWindow | null = null
 let controller: AppController | null = null

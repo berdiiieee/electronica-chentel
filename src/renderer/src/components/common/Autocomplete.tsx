@@ -1,7 +1,9 @@
 import { useMemo, type ReactElement, type Ref } from 'react'
 import { CirclePlus } from 'lucide-react'
 import { normalizeText } from '@/lib/format'
+import type { ListEdit } from '@/lib/hidden-suggestions'
 import { bestMatches } from '@/lib/match'
+import { RemovedHint } from './ListEditing'
 import { SuggestInput } from './SuggestInput'
 
 interface AutocompleteProps {
@@ -20,6 +22,8 @@ interface AutocompleteProps {
   newHint?: (value: string) => string
   /** Texto cuando nada coincide y lo escrito no se va a guardar */
   emptyHint?: (value: string) => string
+  /** Para quitar opciones con clic derecho (y regresarlas) */
+  edit?: ListEdit
   /** Dónde buscar si no es solo en el texto que se ve (por ejemplo, con sinónimos) */
   searchText?: (item: string) => string
   id?: string
@@ -41,6 +45,7 @@ export function Autocomplete({
   onEnter,
   newHint,
   emptyHint,
+  edit,
   searchText = asIs,
   ...input
 }: Readonly<AutocompleteProps>): ReactElement {
@@ -51,6 +56,7 @@ export function Autocomplete({
   const key = normalizeText(value)
   const isNew = key !== '' && !suggestions.some((s) => normalizeText(s) === key)
   const empty = key !== '' && options.length === 0
+  const removed = key !== '' && edit?.hidden.find((h) => normalizeText(h) === key)
 
   return (
     <SuggestInput
@@ -65,8 +71,11 @@ export function Autocomplete({
         onEnter?.(item)
       }}
       onEnter={() => onEnter?.(value)}
+      onRemove={edit?.remove}
       footer={
-        newHint && isNew ? (
+        edit && removed ? (
+          <RemovedHint name={removed} onRestore={() => edit.restore(removed)} />
+        ) : newHint && isNew ? (
           <p className="flex items-center gap-2 px-4 py-2.5 text-base text-muted-foreground">
             <CirclePlus className="size-5 shrink-0" aria-hidden />
             {newHint(value.trim())}

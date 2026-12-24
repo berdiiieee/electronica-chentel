@@ -42,6 +42,7 @@ function DialogContent({
   children,
   showCloseButton = true,
   onEscapeKeyDown,
+  onInteractOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
@@ -62,6 +63,12 @@ function DialogContent({
           if (at instanceof Element && at.matches('[role="combobox"][aria-expanded="true"]'))
             e.preventDefault()
           onEscapeKeyDown?.(e)
+        }}
+        // Los avisos salen encima de la ventana: tocar "Deshacer" o cerrar uno no es hacer clic
+        // afuera (cerraba la ventana y borraba lo escrito)
+        onInteractOutside={(e) => {
+          if (e.target instanceof Element && e.target.closest('[data-toaster]')) e.preventDefault()
+          onInteractOutside?.(e)
         }}
         {...props}
       >

@@ -185,7 +185,7 @@ export default function Partes(): ReactElement {
             placeholder="Buscar parte por nombre"
           />
         </div>
-        <Button size="lg" onClick={() => setDialog({ kind: 'new' })}>
+        <Button size="lg" data-main-key onClick={() => setDialog({ kind: 'new' })}>
           <PackagePlus aria-hidden /> Nueva parte
         </Button>
       </div>

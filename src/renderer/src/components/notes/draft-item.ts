@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import { normalizeText } from '@/lib/format'
+import { listEdit, type ListEdit } from '@/lib/hidden-suggestions'
 import type { DeviceSuggestions, DeviceTypeResponse } from '@/types'
 
 export interface DraftItem {
@@ -76,17 +77,25 @@ export function useDeviceResolver(
 }
 
 /** Lo que suelen dejar con ese aparato, para el campo "¿Dejó algo más?" al editar. */
-export function useAccessorySuggestions(deviceType: string): string[] {
+export function useAccessorySuggestions(deviceType: string): {
+  suggestions: string[]
+  edit: ListEdit
+} {
   const key = deviceType.trim()
-  const [found, setFound] = useState<{ key: string; list: string[] } | null>(null)
-  useEffect(() => {
+  const [found, setFound] = useState<{ key: string; data: DeviceSuggestions } | null>(null)
+  const load = useCallback((): void => {
     if (!key) return
-    const timer = setTimeout(() => {
-      api<DeviceSuggestions>(`/device-types/${encodeURIComponent(key)}/suggestions`)
-        .then((data) => setFound({ key, list: data.accessories ?? [] }))
-        .catch(() => undefined)
-    }, 200)
-    return () => clearTimeout(timer)
+    api<DeviceSuggestions>(`/device-types/${encodeURIComponent(key)}/suggestions`)
+      .then((data) => setFound({ key, data }))
+      .catch(() => undefined)
   }, [key])
-  return key && found?.key === key ? found.list : []
+  useEffect(() => {
+    const timer = setTimeout(load, 200)
+    return () => clearTimeout(timer)
+  }, [load])
+  const data = key && found?.key === key ? found.data : null
+  return {
+    suggestions: data?.accessories ?? [],
+    edit: listEdit({ list: 'accessory', device: key }, data?.hidden?.accessories, load)
+  }
 }

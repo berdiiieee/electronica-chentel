@@ -23,6 +23,8 @@ import { ListAutocomplete } from '@/components/common/ListAutocomplete'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { normalizeText } from '@/lib/format'
+import { listEdit } from '@/lib/hidden-suggestions'
+import { useLiveRefresh } from '@/lib/system'
 import { useDeviceResolver, type DraftItem } from './draft-item'
 import type { DeviceSuggestions, DeviceTypeResponse } from '@/types'
 
@@ -46,6 +48,8 @@ interface DeviceCardProps {
   /** Letra (A, B…) si la nota tiene varios aparatos; null con uno solo */
   letter: string | null
   deviceTypes: DeviceTypeResponse[]
+  /** Se quitó (o regresó) un aparato de la lista: hay que volver a pedirla */
+  onDeviceTypesChange: () => void
   onChange: (patch: Partial<DraftItem>) => void
   onRemove?: () => void
   /** A dónde pasar el foco al terminar la falla (normalmente "Guardar") */
@@ -65,6 +69,7 @@ export function DeviceCard({
   item,
   letter,
   deviceTypes,
+  onDeviceTypesChange,
   onChange,
   onRemove,
   onDefectDone,
@@ -84,7 +89,10 @@ export function DeviceCard({
   const deviceKey = officialDevice ?? item.deviceType.trim()
   const tileValue = DEVICE_TILES.some((t) => t.value === officialDevice) ? officialDevice : null
 
-  const deviceNames = useMemo(() => deviceTypes.map((d) => d.name), [deviceTypes])
+  const deviceNames = useMemo(
+    () => deviceTypes.filter((d) => !d.hidden).map((d) => d.name),
+    [deviceTypes]
+  )
   /** También se encuentra por sus sinónimos: "tele" → "TV / Television" */
   const deviceSearchText = useCallback(
     (name: string): string => {
@@ -95,16 +103,42 @@ export function DeviceCard({
   )
 
   // Marcas y fallas más usadas para el aparato elegido
-  useEffect(() => {
+  const loadSuggestions = useCallback((): void => {
     if (!deviceKey) return
-    const timer = setTimeout(() => {
-      api<DeviceSuggestions>(`/device-types/${encodeURIComponent(deviceKey)}/suggestions`)
-        .then((data) => setSuggestionsFor({ key: deviceKey, data }))
-        .catch(() => undefined)
-    }, 200)
-    return () => clearTimeout(timer)
+    api<DeviceSuggestions>(`/device-types/${encodeURIComponent(deviceKey)}/suggestions`)
+      .then((data) => setSuggestionsFor({ key: deviceKey, data }))
+      .catch(() => undefined)
   }, [deviceKey])
+  useEffect(() => {
+    const timer = setTimeout(loadSuggestions, 200)
+    return () => clearTimeout(timer)
+  }, [loadSuggestions])
+  // Quitaron algo de estas listas en otro aparato de la nota, o en la otra PC
+  useLiveRefresh(['HiddenSuggestion'], loadSuggestions)
   const suggestions = deviceKey && suggestionsFor?.key === deviceKey ? suggestionsFor.data : null
+
+  // Clic derecho: quitar algo de cada lista
+  const removed = suggestions?.hidden
+  const editDevices = listEdit(
+    { list: 'device' },
+    deviceTypes.filter((d) => d.hidden).map((d) => d.name),
+    onDeviceTypesChange
+  )
+  const editBrands = listEdit(
+    { list: 'brand', device: deviceKey },
+    removed?.brands,
+    loadSuggestions
+  )
+  const editDefects = listEdit(
+    { list: 'defect', device: deviceKey },
+    removed?.defects,
+    loadSuggestions
+  )
+  const editAccessories = listEdit(
+    { list: 'accessory', device: deviceKey },
+    removed?.accessories,
+    loadSuggestions
+  )
 
   function changeDevice(text: string): void {
     const before = resolveDevice(item.deviceType) ?? item.deviceType.trim()
@@ -158,6 +192,7 @@ export function DeviceCard({
               value={item.deviceType}
               onChange={changeDevice}
               suggestions={deviceNames}
+              edit={editDevices}
               searchText={deviceSearchText}
               placeholder="…o escribe el aparato (ej. tele, cel, freidora)"
               onEnter={(value) => {
@@ -185,6 +220,7 @@ export function DeviceCard({
                   onChange({ brand: v })
                   setTimeout(() => defectInput?.focus(), 0)
                 }}
+                onRemove={editBrands.remove}
               />
             )}
             <Autocomplete
@@ -193,6 +229,7 @@ export function DeviceCard({
               value={item.brand}
               onChange={(v) => onChange({ brand: v })}
               suggestions={suggestions?.brands ?? []}
+              edit={editBrands}
               placeholder={brandChips.length > 0 ? '…o escribe la marca' : 'Escribe la marca'}
               onEnter={() => defectInput?.focus()}
               newHint={(v) => `“${v}” se agregará como marca nueva`}
@@ -218,6 +255,7 @@ export function DeviceCard({
                 onChange({ defect: v })
                 setTimeout(onDefectDone, 0)
               }}
+              onRemove={editDefects.remove}
             />
           )}
           <Autocomplete
@@ -226,6 +264,7 @@ export function DeviceCard({
             value={item.defect}
             onChange={(v) => onChange({ defect: v })}
             suggestions={suggestions?.defects ?? []}
+            edit={editDefects}
             placeholder={defectChips.length > 0 ? '…o describe la falla' : 'Describe la falla'}
             onEnter={onDefectDone}
             newHint={(v) => `“${v}” se agregará como falla nueva`}
@@ -247,6 +286,7 @@ export function DeviceCard({
           value={item.accessories}
           onChange={(v) => onChange({ accessories: v })}
           suggestions={accessories}
+          edit={editAccessories}
           heading="Lo más común con este aparato"
           placeholder={
             accessories.length > 0

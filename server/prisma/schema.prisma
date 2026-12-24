@@ -343,6 +343,23 @@ model DeviceDefect {
   @@map("device_defects")
 }
 
+/// Lo que se quitó de una lista de sugerencias con clic derecho (una marca mal escrita, por
+/// ejemplo). Las notas que ya lo dicen no cambian, y aunque se vuelva a escribir ya no se
+/// sugiere. Al borrar el renglón ("Deshacer") regresa a la lista.
+model HiddenSuggestion {
+  id        String   @id @default(cuid())
+  /// device | brand | defect | accessory | model | cpu | ram | storage | os
+  list      String
+  /// De qué aparato es la lista (como DeviceType.nameKey); '' si es la misma para todos
+  deviceKey String   @default("") @map("device_key")
+  name      String
+  nameKey   String   @map("name_key")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([list, deviceKey, nameKey])
+  @@map("hidden_suggestions")
+}
+
 model NoteSuggestion {
   id        String   @id @default(cuid())
   text      String

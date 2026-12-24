@@ -156,6 +156,18 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
     async (_e, noteId: string, itemIds?: string[] | null, copies?: number) => {
       try {
         const { labels, businessName } = await noteLabels(noteId, itemIds, copies)
+        // En las pruebas e2e no hay impresora: lo que se imprimiría se guarda en un PDF
+        const fake = e2eDialogAnswer('PRINT')
+        if (fake) {
+          const pdf = await saveLabelsPdf(
+            labels,
+            businessName,
+            '',
+            fake,
+            controller.labelSettings()
+          )
+          return { ok: pdf.ok }
+        }
         return await printLabels(
           labels,
           businessName,

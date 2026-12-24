@@ -15,7 +15,7 @@
   - Pregunta antes de cada commit.
   - Nunca subas `.env`, `server/.env`, `.dev-data/` (base y sesión de WhatsApp) ni `dist/`.
 - **Nunca mandes WhatsApp reales en pruebas.** Usa carpetas de datos sin `wa-auth/`; el driver ya lo hace por defecto. Si necesitas teléfonos, que sean imposibles (`0000001001`…).
-- **A quién va dirigido:** los técnicos son personas mayores y el mostrador es rápido. Texto y botones grandes, una acción principal por pantalla, mensajes que digan exactamente qué falta, nada escondido en clic derecho o doble clic.
+- **A quién va dirigido:** los técnicos son personas mayores y el mostrador es rápido. Texto y botones grandes, una acción principal por pantalla, mensajes que digan exactamente qué falta, nada escondido en clic derecho o doble clic (la excepción la pidió él: quitar algo de una lista de sugerencias, 2.12).
 - Al terminar cada sub-fase, avísale y espera su revisión ("Revisión 2", "Revisión 3").
 
 ## 2. Estado al cierre de A1
@@ -297,7 +297,7 @@ Pedido del usuario (23 dic, después de la 1.0.4): que la falla muy larga no sal
 
 Pedido del usuario (23 dic): no tener que abrir la app de DYMO para precios, laptops, hotspots e IDs. Sale junto con lo de 2.8 en la **1.0.5**.
 
-- **Pantalla** `pages/Labels.tsx` (`#/labels`, **F3**), con cinco tipos: Precio, Laptop / PC, Hotspot, ID y Texto libre. Vista previa mientras se escribe (`lib/use-label-preview.ts`), copias (1 a 20), PDF y **Ctrl+Enter** para imprimir.
+- **Pantalla** `pages/Labels.tsx` (`#/labels`, **F7** desde 2.12), con cinco tipos: Precio, Laptop / PC, Hotspot, ID y Texto libre. Vista previa mientras se escribe (`lib/use-label-preview.ts`), copias (1 a 20), PDF y **F9** para imprimir.
 - **Dibujo** (`src/main/custom-label.ts`, textos en `label-text.ts`): la letra crece hasta llenar la etiqueta. Usa los márgenes de esa PC; el diseño y el % de letra de Configuración son solo de la etiqueta del aparato. El ID a mano usa el mismo dibujo que la nota (`labelsHtml`).
 - **`src/main/label-output.ts`:** imprimir, vista previa y PDF, ahora compartidos por la etiqueta del aparato y las nuevas.
 - **Qué es obligatorio** (`server/src/lib/label-data.ts`, lo usan main y el servidor): el precio en Precio, el ID en ID, el texto en Texto libre y al menos un dato en Laptop y Hotspot. Nada más.
@@ -337,7 +337,7 @@ Pedido del usuario (23 dic): "deja el buscador de notas igual que el de clientes
 - **El cliente nuevo se registra junto con la nota**, todo o nada (`newClient` en `POST /service-notes`, `services/note-client.ts`). Si su teléfono era de alguien en la Papelera, se recupera esa ficha con el nombre nuevo. Si la ficha del programa anterior no tenía nombre o traía el teléfono incompleto, se completa con lo que se escriba.
 - **Teléfonos** (`lib/phone.ts`, `lib/use-phone-input.ts`): se acomodan solos al escribir ("867 123 4567"), al corregir uno de en medio el cursor no brinca, y si se pega con +52, 044 o +1 se le quita. También en Clientes y en la ficha.
 - **Buscar por palabras, en cualquier orden:** Notas (`services/note-search.ts`: aparato, falla, ID, nombre y teléfonos), Mis productos y Partes. "1012-B" o "ID 1012" sigue siendo un ID, no un pedazo de teléfono.
-- **"Nueva nota" o F2 después de guardar** empieza otra, y un segundo Ctrl+Enter ya no guarda la misma nota dos veces.
+- **"Nueva nota" o F2 después de guardar** empieza otra, y guardar dos veces seguidas ya no hace dos notas.
 - **Etiquetas de laptop y PC:** el modelo también sugiere (`MODEL_OPTIONS` en `labels/spec-options.ts`), igual que "Modelo corto" en Mis productos. Son **pocas y generales** ("Dell Latitude", "HP Pavilion"), sin números ni códigos. Se había hecho con miles de modelos y el usuario lo rechazó: no volver a llenarla.
 
 **Trampas:**
@@ -346,6 +346,52 @@ Pedido del usuario (23 dic): "deja el buscador de notas igual que el de clientes
 - En `SuggestInput`, lo marcado se recuerda por su clave y no por su renglón: si llega otra búsqueda, Enter no debe elegir a quien quedó en ese lugar.
 
 **Pruebas:** `npm test` 272 (nuevas: `note-client`, `client-fields` y `spec-options`) y e2e nuevos `c-cliente-nota` y `c-modelos`.
+
+## 2.12 Sesión 9: atajos de teclado, quitar de las listas y Estadísticas
+
+Pedido del usuario (23 dic): "atajos para las cosas importantes, reasígnalos y acomódalos, no tengas en cuenta los que ya están"; "con clic derecho poder borrar elementos de la lista […] cuando tenga sentido para el usuario hacerlo" (alguien escribió "JVC 60" como marca y debe quedar "JVC"); y que Estadísticas abra en esta semana o se quede en lo último. Sale en la **1.0.8**.
+
+**Atajos**, acomodados de cero para que nadie tenga que aprendérselos: cada tecla sale junto a lo que hace.
+
+| Tecla                    | Qué hace                                                                                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| **F1**                   | Enseña la lista (también está en el menú, arriba de Configuración)                                                                             |
+| **F2** a **F8**          | Nueva nota, Notas, Clientes, Mis productos, Partes, Etiquetas y Estadísticas: el orden del menú. Si ya está ahí, pone el cursor en el buscador |
+| **F9** (o Ctrl+Enter)    | Presiona el botón negro de lo que está al frente: guardar, imprimir, marcar como listo, entregar… El botón dice "F9"                           |
+| **Esc**                  | Cierra lo que está abierto o regresa. En un campo es del campo; con datos sin guardar, pregunta                                                |
+| **Ctrl+P**               | La etiqueta de la nota abierta. Sin nota abierta, va a Etiquetas                                                                               |
+| **Ctrl+F**               | El buscador de la pantalla o, si no tiene, el de Notas                                                                                         |
+| **↓ ↑ ← →**              | Del buscador a los renglones, de uno a otro y entre los botones de un renglón                                                                  |
+| **Enter** en un buscador | Abre el único resultado, aunque todavía venga en camino: se puede teclear "1012" y Enter de corrido                                            |
+
+- **Dónde está:** la lista y el "botón negro" en `lib/shortcuts.ts`, quien oye las teclas en `layout/use-shortcuts.ts` y la ventana de F1 en `layout/ShortcutsDialog.tsx`. El menú sale de la misma lista (`SECTIONS`).
+- **Para que F9 sirva en una pantalla nueva:** `data-main-key` en su botón negro, uno solo a la vez. En una ventana no hay que poner nada: es el botón negro de su `DialogFooter`. El letrero "F9" lo pone `main.css`. Los botones rojos (borrar, salir sin guardar) no responden a F9, a propósito.
+- **Con una ventana abierta** las teclas de sección no cambian de pantalla: solo la sacuden. Dos toques de F9 en menos de 0.4 s cuentan como uno, para no abrir una ventana y confirmarla sin leerla. Si falta un dato, F9 sacude "Para guardar falta: …" (`data-missing`).
+- **En Windows se quitó el menú de Electron** (`main/index.ts`): salía en inglés al tocar Alt, y su Ctrl+W cerraba el programa a media nota. En la Mac se queda, porque sin él no se puede copiar ni pegar.
+
+**Quitar algo de una lista:** clic derecho → "Quitar “JVC 60” de la lista", con "Deshacer".
+
+- **Solo deja de sugerirse.** Las notas que ya lo tienen no cambian. Si alguien lo vuelve a escribir se puede usar, pero no regresa solo a la lista: hay que darle "Volver a sugerirlo".
+- **En cuáles:** aparato, marca, falla y lo que dejó (estas tres, por aparato), y modelo, procesador, RAM, disco y sistema (Etiquetas y Mis productos). Clientes, productos y notas no son sugerencias: se borran en su pantalla y van a la Papelera. Los botones grandes de aparato tampoco se quitan.
+- **Dónde está:** tabla `hidden_suggestions` (migración `20261226000000`), `services/hidden-suggestions.ts`, `GET/PUT /suggestions/hidden`. En la pantalla, `listEdit()` de `lib/hidden-suggestions.ts` va en `edit` de `Autocomplete` y `ListAutocomplete` (o `onRemove` de `ChoiceChips`); el menú es `common/ListEditing.tsx`. Se ve al momento en las dos PCs y queda en el historial.
+
+**Estadísticas** abre en "Esta semana" y después en lo último que se eligió en esa PC (`chentel-stats-period`). Un mes elegido en la gráfica no se guarda.
+
+**"No tiene arreglo" pregunta la revisión** (pedido del usuario: "me traen una laptop, estaba en corto y no funcionó […] de ahí debo poder poner el precio de la revisión"). Es `UnrepairableDialog` en `notes/NoteDialogs.tsx`:
+
+- El precio es opcional y ya trae el "Costo de revisión" si se anotó al recibirlo. Se guarda en `estimatedCost`, y al devolverlo ya viene puesto y se puede cambiar.
+- Si el aparato tenía costo final (quedó listo, regresó al taller y al final no quedó), la ventana lo dice y lo quita: si no, al devolverlo saldría ese precio en lugar de la revisión.
+
+**De paso:** tocar un aviso ("Deshacer" o la ×) con una ventana abierta cerraba la ventana y se perdía lo escrito (`data-toaster` en `ui/dialog.tsx`); cada pantalla empieza arriba; y con la letra más grande en la ventana más chica ya no se salen "Guardar cambios" del cliente ni los conteos de las pestañas.
+
+**Trampas:**
+
+- Al apretar Esc, React puede quitar el campo antes de que `window` oiga la tecla: para saber de dónde vino usa `e.target`, no `document.activeElement`.
+- `data-algo={false}` se dibuja como `data-algo="false"` y el selector lo encuentra: usa `undefined`.
+- En las e2e, F9 (o Ctrl+Enter) dos veces seguidas necesita una pausa de 0.4 s.
+- Imprimir la etiqueta de una nota en e2e abría el diálogo del sistema y la prueba se atoraba. Ahora también usa `CHENTEL_E2E_PICK_PRINT`.
+
+**Pruebas:** `npm test` 281 (nueva: `hidden-suggestions.test.ts`) y e2e nuevos `c-atajos`, `c-atajos-nota`, `c-quitar-de-listas`, `c-estadisticas` y `c-sin-arreglo`. Pasan todas las demás menos `empacada` y `d-importar-anterior`, que no se corrieron. En la Mac no se puede probar que en Windows ya no salga el menú en inglés.
 
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
@@ -373,6 +419,9 @@ Pedido del usuario (23 dic): "deja el buscador de notas igual que el de clientes
 - **Listas y sugerencias (23 dic, sesión 7):** todos los desplegables tienen que aguantar muchas coincidencias. El ID de Etiquetas sugiere los datos de la nota **en el mismo campo, sin botón nuevo**. Los procesadores van **todos con su marca**.
 - **De quién es la nota (23 dic, sesión 8):** el teléfono se ve siempre y se puede cambiar a mano; si es otro número, se guardan **los dos**; si es de otro cliente, se avisa y **se deja seguir**; los clientes se sugieren **en los dos campos**.
 - **Sugerencias de datos (23 dic, sesión 8):** pocas y generales, "tampoco es tenerlos todos". Del modelo de una laptop, solo la línea.
+- **Atajos (23 dic, sesión 9):** pidió acomodarlos de cero, sin respetar los de antes. Quedaron como en 2.12; falta que diga si cambia alguna tecla.
+- **Quitar de las listas (23 dic, sesión 9):** con **clic derecho**, donde tenga sentido. Que las pulgadas vayan en otro campo no le importa: lo que quiere es poder limpiar la lista.
+- **Estadísticas (23 dic, sesión 9):** abre en **esta semana** o en lo último que se eligió.
 
 ## 4. Fase A2: dos PCs y seguridad
 
@@ -624,7 +673,7 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
 
 - En [NoteForm.tsx](../src/renderer/src/pages/NoteForm.tsx), la sección del aparato (tipo, marca, falla, "Más datos") pasa a ser una **tarjeta por aparato**. Abajo va el botón **"+ Agregar otro aparato"**: grande, visible, no escondido.
 - Con un solo aparato la pantalla se ve **igual que hoy** (no estorbar al caso común). Con 2 o más, cada tarjeta lleva su letra (A, B…) y un botón "Quitar".
-- `MissingFields` dice qué falta por aparato ("Aparato B: falta la falla"). Ctrl+Enter sigue guardando.
+- `MissingFields` dice qué falta por aparato ("Aparato B: falta la falla"). Se guarda con F9 (o Ctrl+Enter).
 - **Pantalla "Nota guardada":** ID grande, la lista de aparatos y **"Imprimir etiqueta"** como botón principal (rojo, lg). Con varios aparatos imprime **una etiqueta por aparato** de un jalón; deja elegir copias. Después vienen "Nueva nota", "Ver nota" e "Ir a la lista".
 - Revisa que las sugerencias (marcas y fallas más usadas por tipo) y los sinónimos funcionen igual en cada tarjeta.
 
@@ -719,6 +768,8 @@ De la sesión del 19 dic (auditoría y rediseño) y del 22 dic:
 - **Revisión 4 con el usuario:** recorrer las pantallas nuevas en la Mac, imprimir una etiqueta en la DYMO real e intentar una nota con 2 aparatos de punta a punta.
 
 ## 8. Lo que sigue (empieza aquí)
+
+Estado al 24 dic 2026 (sesión 9): lo de la sección 2.12 sale en la **1.0.8**, a pedido del usuario. Falta que diga si cambia alguna tecla. Sigue pendiente lo de la sesión 8 (abajo).
 
 Estado al 23 dic 2026 (sesión 8): lo de la sección 2.11 sale en la **1.0.7**. Falta confirmar con el usuario que la PC con Windows se actualiza sola, y cómo salen las etiquetas en la DYMO.
 

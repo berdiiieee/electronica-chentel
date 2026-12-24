@@ -1,13 +1,7 @@
 import { useState, type ReactElement } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { Autocomplete } from '@/components/common/Autocomplete'
-import {
-  CPU_OPTIONS,
-  MODEL_OPTIONS,
-  OS_OPTIONS,
-  RAM_OPTIONS,
-  STORAGE_OPTIONS
-} from '@/components/labels/spec-options'
+import { useSpecLists } from '@/components/labels/use-spec-lists'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import type { SpecsForm } from './specs'
@@ -26,11 +20,12 @@ export function SpecsSection({
   const [open, setOpen] = useState(
     () => !!(form.shortName || form.cpu || form.ram || form.storage || form.os)
   )
+  const lists = useSpecLists()
   const fields = [
-    ['cpu', 'Procesador', CPU_OPTIONS, 'Ej. Intel Core i5'],
-    ['ram', 'RAM', RAM_OPTIONS, 'Ej. 8 GB'],
-    ['storage', 'SSD o disco', STORAGE_OPTIONS, 'Ej. 256 GB'],
-    ['os', 'Sistema', OS_OPTIONS, 'Ej. Windows 11']
+    ['cpu', 'Procesador', 'Ej. Intel Core i5'],
+    ['ram', 'RAM', 'Ej. 8 GB'],
+    ['storage', 'SSD o disco', 'Ej. 256 GB'],
+    ['os', 'Sistema', 'Ej. Windows 11']
   ] as const
 
   return (
@@ -58,18 +53,18 @@ export function SpecsSection({
               id="sp-name"
               maxLength={60}
               value={form.shortName}
-              suggestions={MODEL_OPTIONS}
+              {...lists.model}
               onChange={(shortName) => onChange({ shortName })}
               placeholder="Ej. HP Pavilion 15"
             />
           </div>
-          {fields.map(([key, label, suggestions, placeholder]) => (
+          {fields.map(([key, label, placeholder]) => (
             <div key={key} className="flex flex-col gap-1.5">
               <Label htmlFor={`sp-${key}`}>{label}</Label>
               <Autocomplete
                 id={`sp-${key}`}
                 value={form[key]}
-                suggestions={suggestions}
+                {...lists[key]}
                 placeholder={placeholder}
                 onChange={(v) => onChange({ [key]: v })}
               />

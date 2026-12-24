@@ -515,7 +515,7 @@ function LockedSection({
           Es una opción del encargado: aplica en todas las PCs. Se abre con el PIN.
         </p>
       </div>
-      <Button size="lg" onClick={onUnlock}>
+      <Button size="lg" data-main-key onClick={onUnlock}>
         <KeyRound aria-hidden /> Abrir con PIN
       </Button>
     </section>

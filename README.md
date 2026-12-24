@@ -10,7 +10,8 @@ App de escritorio para **Electrónica Chentel**, un taller de reparación de ele
 - **Avisos por WhatsApp.** La app se vincula una vez con un código QR y después envía mensajes al cliente, por ejemplo cuando su equipo está listo. Los textos se editan en Configuración. Si no hay conexión, el mensaje queda pendiente y se reintenta solo. Cada mensaje queda registrado en la nota.
 - **Mis productos.** Equipos que el taller compra para reparar y revender: precio de compra, precio esperado y mínimo, precio de venta y costo de las piezas usadas.
 - **Partes.** Inventario de refacciones.
-- **Catálogo inteligente.** Tipos de equipo con sinónimos, marcas y fallas frecuentes para capturar más rápido.
+- **Catálogo inteligente.** Tipos de equipo con sinónimos, marcas y fallas frecuentes para capturar más rápido. Lo que no sirve se quita de la lista con clic derecho.
+- **Atajos de teclado.** Cada tecla sale junto a lo que hace, y F1 enseña la lista completa.
 - **Papelera.** Lo que se borra (notas, clientes, productos, partes) se puede recuperar desde Configuración, y queda anotado quién lo borró.
 
 ## Stack

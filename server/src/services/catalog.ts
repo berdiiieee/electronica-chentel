@@ -1,6 +1,7 @@
 import prisma, { type Tx } from '../lib/prisma'
 import { normalizeText } from '../lib/text'
 import { ACCESSORIES, GENERAL_ACCESSORIES } from '../db/catalog-data'
+import { listHidden, type SuggestionList } from './hidden-suggestions'
 
 /** Busca un tipo de aparato por nombre o sinónimo (sin importar acentos ni mayúsculas). */
 export async function findDeviceType(
@@ -64,10 +65,6 @@ export async function ensureCatalogEntries(
   return type.name
 }
 
-/**
- * Marcas y fallas de un tipo de aparato, ordenadas por cuántas notas las usan
- * (las más usadas primero) y después alfabéticamente.
- */
 /** "Cargador, Control" → ["Cargador", "Control"] (sin vacíos ni repetidos) */
 export function splitList(text: string | null | undefined): string[] {
   const out: string[] = []
@@ -83,7 +80,11 @@ export function splitList(text: string | null | undefined): string[] {
  * y luego lo del catálogo. Lo escrito una sola vez (por ejemplo "2 controles y la base")
  * no se sugiere hasta que se repite.
  */
-async function accessorySuggestions(deviceType: string | null, typed: string): Promise<string[]> {
+async function accessorySuggestions(
+  deviceType: string | null,
+  typed: string,
+  removed: Set<string>
+): Promise<string[]> {
   const defaults = (deviceType && ACCESSORIES[deviceType]) || GENERAL_ACCESSORIES
   const rows = await prisma.noteItem.findMany({
     where: {
@@ -105,6 +106,7 @@ async function accessorySuggestions(deviceType: string | null, typed: string): P
       else counts.set(key, { label, count: 1, order: Number.MAX_SAFE_INTEGER })
     }
   }
+  for (const key of removed) counts.delete(key)
   return [...counts.values()]
     .filter((x) => x.order !== Number.MAX_SAFE_INTEGER || x.count >= 2)
     .sort((a, b) => b.count - a.count || a.order - b.order)
@@ -112,20 +114,36 @@ async function accessorySuggestions(deviceType: string | null, typed: string): P
     .slice(0, 12)
 }
 
-export async function getSuggestions(deviceTypeInput: string): Promise<{
-  deviceType: string | null
+interface DeviceSuggestions {
   brands: string[]
   defects: string[]
   accessories: string[]
-}> {
+}
+
+/**
+ * Lo que se sugiere para un aparato: sus marcas y fallas (primero las que más notas usan y
+ * después alfabéticamente) y lo que suelen dejar con él. Lo que se quitó de alguna lista con
+ * clic derecho no sale; viene aparte (`hidden`) para poder regresarlo.
+ */
+export async function getSuggestions(
+  deviceTypeInput: string
+): Promise<DeviceSuggestions & { deviceType: string | null; hidden: DeviceSuggestions }> {
   const found = await findDeviceType(deviceTypeInput)
-  if (!found)
-    return {
-      deviceType: null,
-      brands: [],
-      defects: [],
-      accessories: await accessorySuggestions(null, deviceTypeInput)
-    }
+  const removed = await listHidden(found?.name ?? deviceTypeInput)
+  const namesIn = (list: SuggestionList): string[] =>
+    removed.filter((h) => h.list === list).map((h) => h.name)
+  const hidden: DeviceSuggestions = {
+    brands: namesIn('brand'),
+    defects: namesIn('defect'),
+    accessories: namesIn('accessory')
+  }
+  const keys = (names: string[]): Set<string> => new Set(names.map(normalizeText))
+  const accessories = await accessorySuggestions(
+    found?.name ?? null,
+    deviceTypeInput,
+    keys(hidden.accessories)
+  )
+  if (!found) return { deviceType: null, brands: [], defects: [], accessories, hidden }
 
   const type = await prisma.deviceType.findUnique({
     where: { id: found.id },
@@ -138,7 +156,11 @@ export async function getSuggestions(deviceTypeInput: string): Promise<{
     prisma.noteItem.groupBy({ by: ['defect'], where: itemFilter, _count: { _all: true } })
   ])
 
-  const rank = (catalog: string[], usage: { label: string; count: number }[]): string[] => {
+  const rank = (
+    catalog: string[],
+    usage: { label: string; count: number }[],
+    hiddenNames: string[]
+  ): string[] => {
     const counts = new Map<string, { label: string; count: number }>()
     for (const name of catalog) counts.set(normalizeText(name), { label: name, count: 0 })
     for (const u of usage) {
@@ -148,6 +170,7 @@ export async function getSuggestions(deviceTypeInput: string): Promise<{
       if (current) current.count += u.count
       else counts.set(key, { label: u.label.trim(), count: u.count })
     }
+    for (const key of keys(hiddenNames)) counts.delete(key)
     return [...counts.values()]
       .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'es'))
       .map((x) => x.label)
@@ -157,12 +180,15 @@ export async function getSuggestions(deviceTypeInput: string): Promise<{
     deviceType: found.name,
     brands: rank(
       type?.brands.map((b) => b.name) ?? [],
-      brandUsage.map((u) => ({ label: u.brand, count: u._count._all }))
+      brandUsage.map((u) => ({ label: u.brand, count: u._count._all })),
+      hidden.brands
     ),
     defects: rank(
       type?.defects.map((d) => d.name) ?? [],
-      defectUsage.map((u) => ({ label: u.defect, count: u._count._all }))
+      defectUsage.map((u) => ({ label: u.defect, count: u._count._all })),
+      hidden.defects
     ),
-    accessories: await accessorySuggestions(found.name, deviceTypeInput)
+    accessories,
+    hidden
   }
 }

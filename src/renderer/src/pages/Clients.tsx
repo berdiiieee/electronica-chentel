@@ -20,6 +20,7 @@ import { ClientsTable, type ClientRow } from '@/components/clients/ClientsTable'
 import { useLiveRefresh } from '@/lib/system'
 import { api, ApiError } from '@/lib/api'
 import { PHONE_LENGTH, phoneDigits } from '@/lib/phone'
+import { useOpenOnly } from '@/lib/use-open-only'
 import { usePhoneInput } from '@/lib/use-phone-input'
 import { toast } from '@/hooks/use-toast'
 import type { Client } from '@/types'
@@ -33,6 +34,8 @@ export default function Clients(): ReactElement {
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   const [clients, setClients] = useState<ClientRow[]>([])
+  /** De qué búsqueda son los que hay (mientras llegan los nuevos se quedan los de antes) */
+  const [loadedQuery, setLoadedQuery] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
@@ -56,6 +59,7 @@ export default function Clients(): ReactElement {
         .then((rows) => {
           if (id !== requestId.current) return
           setClients(rows)
+          setLoadedQuery(query)
           if (!silent) setShown(SHOW_STEP)
           setError('')
         })
@@ -76,6 +80,13 @@ export default function Clients(): ReactElement {
   }, [load])
   useLiveRefresh(['Client', 'ServiceNote'], () => load(true))
 
+  const upToDate = loadedQuery === query && query === search.trim()
+  const openOnly = useOpenOnly(
+    search,
+    upToDate,
+    clients.length === 1 ? () => navigate(`/clients/${clients[0].id}`) : undefined
+  )
+
   return (
     <div className={pageClass('list')}>
       <div className="flex items-center gap-3">
@@ -91,8 +102,7 @@ export default function Clients(): ReactElement {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && clients.length === 1 && query === search.trim())
-                navigate(`/clients/${clients[0].id}`)
+              if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) openOnly()
               if (e.key === 'Escape') setSearch('')
             }}
             placeholder="Buscar por nombre o teléfono"
@@ -112,7 +122,7 @@ export default function Clients(): ReactElement {
             </button>
           )}
         </div>
-        <Button size="lg" className="h-14" onClick={() => setCreating(true)}>
+        <Button size="lg" data-main-key className="h-14" onClick={() => setCreating(true)}>
           <UserPlus aria-hidden /> Nuevo cliente
         </Button>
       </div>
@@ -139,6 +149,7 @@ export default function Clients(): ReactElement {
           <TableScroll
             key={query}
             rows={Math.min(shown, clients.length)}
+            busy={!upToDate}
             hasMore={clients.length > shown}
             onEndReached={() => setShown((n) => n + SHOW_STEP)}
           >

@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { RemoveMenu } from './ListEditing'
 import { OptionList } from './OptionList'
 
 /** Cuántos renglones se ven sin mover la lista. Si hay más, se dice cuántos son */
@@ -37,6 +38,8 @@ export interface SuggestInputProps<T> extends Pick<
   optionKey: (option: T) => string
   renderOption: (option: T) => ReactNode
   onChoose: (option: T) => void
+  /** Clic derecho en un renglón → "Quitar de la lista". Sin esto, el clic derecho no hace nada */
+  onRemove?: (option: T) => void
   /** Enter sin nada marcado en la lista */
   onEnter?: () => void
   /** Esc con la lista abierta (además de cerrarla) */
@@ -65,7 +68,8 @@ export interface SuggestInputProps<T> extends Pick<
  * ninguno se sature:
  * - se ven 8 renglones; si hay más, tiene scroll y abajo dice cuántos son,
  * - si abajo del campo no cabe, la lista sale arriba,
- * - ↑↓ para moverse, Enter para elegir, Esc para cerrar.
+ * - ↑↓ para moverse, Enter para elegir, Esc para cerrar,
+ * - donde tiene sentido, clic derecho quita ese renglón de la lista.
  */
 export function SuggestInput<T>({
   value,
@@ -74,6 +78,7 @@ export function SuggestInput<T>({
   optionKey,
   renderOption,
   onChoose,
+  onRemove,
   onEnter,
   onEscape,
   onBlur,
@@ -92,6 +97,8 @@ export function SuggestInput<T>({
   // Se recuerda cuál opción es, no en qué renglón va: si la lista cambia (llegó otra búsqueda),
   // Enter no debe elegir a la que ahora quedó en ese lugar
   const [marked, setMarked] = useState<string | null>(null)
+  /** Menú de clic derecho abierto: en qué opción y dónde */
+  const [menu, setMenu] = useState<{ option: T; x: number; y: number } | null>(null)
 
   const rows = options.slice(0, MAX_ROWS)
   const first = autoHighlight && rows.length > 0 ? 0 : -1
@@ -164,6 +171,7 @@ export function SuggestInput<T>({
         onBlur={() => {
           setOpen(false)
           setMarked(null)
+          setMenu(null)
           onBlur?.()
         }}
         onKeyDown={handleKeyDown}
@@ -198,6 +206,7 @@ export function SuggestInput<T>({
                 highlight={highlight}
                 onHighlight={mark}
                 onChoose={choose}
+                onMenu={onRemove && ((option: T, at) => setMenu({ option, ...at }))}
                 className="max-h-[21rem] py-1"
                 rowClassName="gap-2.5 px-4 py-2"
               />
@@ -212,6 +221,13 @@ export function SuggestInput<T>({
             <div className={cn('shrink-0', rows.length > 0 && 'border-t border-border')}>
               {footer}
             </div>
+          )}
+          {menu && onRemove && (
+            <RemoveMenu
+              at={{ name: optionKey(menu.option), x: menu.x, y: menu.y }}
+              onRemove={() => onRemove(menu.option)}
+              onClose={() => setMenu(null)}
+            />
           )}
         </div>
       )}

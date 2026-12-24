@@ -40,7 +40,10 @@ export function useNavMode(): { mode: NavMode; toggle: () => void; close: () => 
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false)
+      // Con una ventana encima, Esc es de la ventana; y aquí solo cierra el menú, sin regresar
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      setOpen(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

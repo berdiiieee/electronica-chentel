@@ -1,17 +1,21 @@
 import { cn } from '@/lib/utils'
-import { CircleAlert, CircleCheck, X } from 'lucide-react'
-import type { ReactElement } from 'react'
+import { CircleAlert, CircleCheck, Info, X } from 'lucide-react'
+import type { MouseEvent, ReactElement } from 'react'
+import type { Toast } from '@/hooks/use-toast'
 
 interface ToastContentProps {
   title: string
   description?: string
-  variant?: 'default' | 'destructive'
+  variant?: Toast['variant']
   /** Veces que llegó el mismo aviso seguido */
   count?: number
   /** Botón del aviso ("Deshacer"); al usarlo el aviso se cierra */
   action?: { label: string; onClick: () => void }
   onDismiss: () => void
 }
+
+/** El cursor se queda en el campo donde se estaba escribiendo */
+const keepCursor = (e: MouseEvent): void => e.preventDefault()
 
 export function ToastContent({
   title,
@@ -22,7 +26,8 @@ export function ToastContent({
   onDismiss
 }: ToastContentProps): ReactElement {
   const isError = variant === 'destructive'
-  const Icon = isError ? CircleAlert : CircleCheck
+  const isInfo = variant === 'info'
+  const Icon = isError ? CircleAlert : isInfo ? Info : CircleCheck
   return (
     <div
       role={isError ? 'alert' : 'status'}
@@ -33,7 +38,10 @@ export function ToastContent({
       )}
     >
       <Icon
-        className={cn('mt-0.5 size-6 shrink-0', isError ? 'text-destructive' : 'text-success')}
+        className={cn(
+          'mt-0.5 size-6 shrink-0',
+          isError ? 'text-destructive' : isInfo ? 'text-muted-foreground' : 'text-success'
+        )}
       />
       <div className="flex-1">
         <p className="font-semibold text-foreground">
@@ -48,6 +56,7 @@ export function ToastContent({
         {action && (
           <button
             type="button"
+            onMouseDown={keepCursor}
             onClick={() => {
               action.onClick()
               onDismiss()
@@ -60,6 +69,7 @@ export function ToastContent({
       </div>
       <button
         type="button"
+        onMouseDown={keepCursor}
         onClick={onDismiss}
         aria-label="Cerrar aviso"
         className="-m-1 shrink-0 cursor-pointer rounded-md p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"

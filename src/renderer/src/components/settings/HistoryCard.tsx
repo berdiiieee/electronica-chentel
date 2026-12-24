@@ -25,6 +25,8 @@ const ACTION_LABELS: Record<string, string> = {
   notify: 'Avisó al cliente',
   status: 'Cambió el estado',
   settings: 'Cambió la configuración',
+  'list-hide': 'Quitó de una lista',
+  'list-show': 'Regresó a una lista',
   setup: 'Configuración inicial',
   'pin-change': 'Cambió el PIN',
   'pin-recover': 'Recuperó el PIN',

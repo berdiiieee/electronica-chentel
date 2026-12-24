@@ -1,8 +1,10 @@
-import { useEffect, type ReactElement } from 'react'
-import { createHashRouter, RouterProvider, Navigate, Outlet, useNavigate } from 'react-router-dom'
+import { useCallback, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
+import { createHashRouter, RouterProvider, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from './components/layout/Sidebar'
 import { Header } from './components/layout/Header'
 import { AppErrorBoundary, LayoutFailed, PageFailed } from './components/layout/Failures'
+import { ShortcutsDialog } from './components/layout/ShortcutsDialog'
+import { useShortcuts } from './components/layout/use-shortcuts'
 import { BackupBanner } from '@/components/backup/BackupBanner'
 import { UpdateBanner } from '@/components/update/UpdateBanner'
 import Clients from './pages/Clients'
@@ -21,48 +23,34 @@ import { SystemProvider } from './components/layout/SystemProvider'
 import { PinProvider } from './components/admin/PinProvider'
 
 function Layout(): ReactElement {
-  const navigate = useNavigate()
+  const [help, setHelp] = useState(false)
+  const toggleHelp = useCallback(() => setHelp((on) => !on), [])
+  useShortcuts(toggleHelp)
 
-  // F2 abre "Nueva nota" y F3 "Etiquetas" desde cualquier pantalla. Ctrl+F (como en todo Windows) pone el
-  // cursor en el buscador de la pantalla; si la pantalla no tiene, va al de Notas.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'F2') {
-        e.preventDefault()
-        navigate('/notes/new')
-      }
-      if (e.key === 'F3') {
-        e.preventDefault()
-        navigate('/labels')
-      }
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault()
-        const box = document.querySelector<HTMLInputElement>('main input[aria-label^="Buscar"]')
-        if (box) {
-          box.focus()
-          box.select()
-        } else navigate('/notes')
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [navigate])
+  // Cada pantalla empieza arriba, aunque la anterior se haya quedado a la mitad
+  const main = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+  useLayoutEffect(() => main.current?.scrollTo({ top: 0 }), [pathname])
 
   return (
     // relative: los textos solo para lector de pantalla no se salen y no hacen otra barra de scroll
     <div className="relative flex h-screen overflow-hidden bg-background">
-      <Sidebar />
+      <Sidebar onHelp={toggleHelp} />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header />
         <UpdateBanner />
         <BackupBanner />
         {/* scroll-pb: al pasar de un campo a otro, el que sigue no queda detrás de la barra fija
             de abajo ("Guardar nota"); su alto lo pone bottomBarRef */}
-        <main className="relative flex flex-1 scroll-pt-4 scroll-pb-[calc(var(--bottom-bar,0px)+1rem)] overflow-auto bg-background">
+        <main
+          ref={main}
+          className="relative flex flex-1 scroll-pt-4 scroll-pb-[calc(var(--bottom-bar,0px)+1rem)] overflow-auto bg-background"
+        >
           <Outlet />
           <Toaster />
         </main>
       </div>
+      {help && <ShortcutsDialog onClose={toggleHelp} />}
     </div>
   )
 }

@@ -84,7 +84,7 @@
       - Se descuenta una sola vez, en la primera entrega, y ya no se puede cambiar.
       - Los mensajes de recibido, listo y recordatorio dicen el ANTICIPO y lo que RESTA, solo si dejó.
     - **Costo de revisión = lo que se cobra por revisar**, y cambia según lo que se revisó.
-      - Lo que no tiene arreglo se cobra la revisión al devolverlo. En el diálogo de entregar su campo dice "Revisión", ya viene puesto y se puede cambiar (0 o vacío si no se cobra).
+      - Lo que no tiene arreglo se cobra la revisión al devolverlo. Se puede anotar desde que se le pica a "No tiene arreglo". En el diálogo de entregar su campo dice "Revisión", ya viene puesto y se puede cambiar (0 o vacío si no se cobra).
       - En la lista, si todavía no hay costo final, sale en gris "$150 rev." en vez de "aprox.".
     - **Recordatorios, siempre a mano**:
       - Una campana con el número en el menú (junto a "Notas") y un aviso en Notas: "2 clientes no han pasado por su equipo".
@@ -196,7 +196,7 @@ Antes contaba todo lo que seguía abierto, y las notas del programa anterior que
 ## 4. Lo que está bien y hay que cuidar
 
 - **Nueva nota en 4 pasos numerados**, con "Falta: …" abajo. Agrupar ayuda a recordar (Miller) y la lista de lo que falta enseña cuánto queda (ley del gradiente de la meta).
-- **Atajos:** F2 abre una nota nueva. Ctrl+Enter la guarda. F3 abre Etiquetas, y ahí Ctrl+Enter imprime. Enter en el buscador abre la nota si hay un solo resultado. Esc borra la búsqueda.
+- **Atajos:** cada tecla sale junto a lo que hace, así que nadie tiene que aprendérselas. F2 a F8 van a cada parte del programa, en el orden del menú. F9 presiona el botón negro (guardar, imprimir, entregar). Esc regresa y F1 enseña la lista. Enter en el buscador abre la nota si hay un solo resultado.
 - **El estado se ve de tres formas:** franja, fondo y palabra. No depende solo del color, y eso ayuda a quien no distingue bien los colores.
 - **Borrar no es definitivo:** todo pasa por la Papelera y pide confirmar.
 - **Cambios en vivo entre las dos PCs**, con avisos de respaldo, de WhatsApp y de versión.
@@ -291,7 +291,7 @@ Ya estaban en la auditoría anterior (puntos 12 y 13). Chico.
 
 **16. Errores técnicos en inglés.** El de cancelar ya se quitó. Otros, de la impresora o de WhatsApp, todavía pueden llegar tal cual. Propuesta: traducirlos y decir qué hacer ("Revisa que la DYMO esté prendida y con etiquetas"). _(errores claros)_ Chico.
 
-**17. No hay ayuda dentro del programa.** Propuesta: una sección "Ayuda" con instrucciones cortas: imprimir la prueba, vincular WhatsApp, activar respaldos, enlazar la otra PC y los atajos. _(ayuda y documentación)_ Mediano.
+**17. A medias (F1 ya enseña los atajos). No hay ayuda dentro del programa.** Propuesta: una sección "Ayuda" con instrucciones cortas: imprimir la prueba, vincular WhatsApp, activar respaldos, enlazar la otra PC y los atajos. _(ayuda y documentación)_ Mediano.
 
 **18. De la auditoría anterior, siguen pendientes:**
 

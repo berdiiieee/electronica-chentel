@@ -136,6 +136,26 @@ table {
   outline: none;
 }
 
+/* En una tabla el marco del renglón va por dentro: por fuera lo tapan los de junto */
+tbody tr:focus-visible {
+  outline-color: var(--color-ring);
+  outline-width: 2px;
+  outline-offset: -2px;
+}
+
+/* "F9" en el botón que presiona esa tecla. Son los mismos que busca lib/shortcuts.ts
+   (mainButton): si cambias uno, cambia el otro */
+[data-main-key]::after,
+[data-slot='dialog-footer'] [data-slot='button'][data-variant='default']::after {
+  content: 'F9' / '';
+  border: 1px solid rgb(255 255 255 / 0.4);
+  border-radius: var(--radius);
+  padding-inline: 0.375rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 600;
+}
+
 /* Scrollbar sutil pero fácil de agarrar */
 ::-webkit-scrollbar {
   width: 10px;

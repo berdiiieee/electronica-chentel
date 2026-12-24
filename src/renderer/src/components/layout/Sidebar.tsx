@@ -4,6 +4,7 @@ import {
   BellRing,
   ChartColumn,
   ClipboardList,
+  Keyboard,
   Menu,
   Monitor,
   Package,
@@ -16,19 +17,24 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { HELP_KEY, SECTIONS } from '@/lib/shortcuts'
 import { useSystem } from '@/lib/system'
 import { useReminderCount } from '@/lib/use-reminder-count'
+import { Kbd } from '@/components/common/Kbd'
 import { RemindersDialog } from '@/components/notes/RemindersDialog'
 import { useNavMode } from './use-nav-mode'
 
-const navItems: { to: string; label: string; icon: LucideIcon; shortcut?: string }[] = [
-  { to: '/notes', label: 'Notas', icon: ClipboardList },
-  { to: '/clients', label: 'Clientes', icon: Users },
-  { to: '/products', label: 'Mis productos', icon: PackagePlus },
-  { to: '/partes', label: 'Partes', icon: Package },
-  { to: '/labels', label: 'Etiquetas', icon: Tag, shortcut: 'F3' },
-  { to: '/stats', label: 'Estadísticas', icon: ChartColumn }
-]
+const ICONS: Record<(typeof SECTIONS)[number]['to'], LucideIcon> = {
+  '/notes/new': Plus,
+  '/notes': ClipboardList,
+  '/clients': Users,
+  '/products': PackagePlus,
+  '/partes': Package,
+  '/labels': Tag,
+  '/stats': ChartColumn
+}
+/** "Nueva nota" es el botón rojo; lo demás va en el menú, en el orden de sus teclas */
+const [NEW_NOTE, ...NAV] = SECTIONS
 
 /**
  * Renglón del menú como en Windows 11: fondo suave y la rayita negra a la izquierda en
@@ -50,7 +56,7 @@ function navClass(labels: boolean) {
  * ventana es angosta (o con letra muy grande) se reduce a íconos, y el botón ☰ lo abre
  * encima mientras se elige. Con espacio, el ☰ lo reduce o lo agranda (se recuerda).
  */
-export function Sidebar(): ReactElement {
+export function Sidebar({ onHelp }: Readonly<{ onHelp: () => void }>): ReactElement {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const reminders = useReminderCount()
@@ -116,20 +122,16 @@ export function Sidebar(): ReactElement {
       <div className={cn('pt-2 pb-3', labels ? 'px-3' : 'px-2.5')}>
         <button
           type="button"
-          onClick={() => navigate('/notes/new')}
-          title="Nueva nota (F2)"
+          onClick={() => navigate(NEW_NOTE.to)}
+          title={`${NEW_NOTE.label} (${NEW_NOTE.key})`}
           className={cn(
             'flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand font-bold text-brand-foreground transition-colors outline-none hover:bg-brand-hover focus-visible:ring-[3px] focus-visible:ring-ring/40',
             labels ? 'text-lg' : 'text-base'
           )}
         >
           <Plus className="size-6 shrink-0" strokeWidth={2.5} aria-hidden />
-          <span className={labels ? undefined : 'sr-only'}>Nueva nota</span>
-          {labels && (
-            <kbd className="ml-1 rounded border border-white/40 px-1.5 text-xs font-semibold">
-              F2
-            </kbd>
-          )}
+          <span className={labels ? undefined : 'sr-only'}>{NEW_NOTE.label}</span>
+          {labels && <Kbd className="ml-1 border-white/40 text-current">{NEW_NOTE.key}</Kbd>}
         </button>
       </div>
 
@@ -137,37 +139,36 @@ export function Sidebar(): ReactElement {
         className={cn('flex flex-1 flex-col gap-1 overflow-y-auto', labels ? 'px-3' : 'px-2.5')}
         aria-label="Secciones"
       >
-        {navItems.map((item) => (
-          <div key={item.to} className="relative">
-            <NavLink
-              to={item.to}
-              end={item.to !== '/notes'}
-              className={navClass(labels)}
-              title={labels ? undefined : item.label + (item.shortcut ? ` (${item.shortcut})` : '')}
-            >
-              <item.icon className="size-5 shrink-0" aria-hidden />
-              <span className={labels ? undefined : 'sr-only'}>{item.label}</span>
-              {labels && item.shortcut && (
-                <kbd className="ml-auto rounded border border-black/15 px-1.5 text-xs font-semibold text-muted-foreground">
-                  {item.shortcut}
-                </kbd>
-              )}
-            </NavLink>
-            {/* Recordatorios: solo avisa; se mandan a mano desde la lista */}
-            {item.to === '/notes' && reminders.remind > 0 && labels && (
-              <button
-                type="button"
-                onClick={() => setShowReminders(true)}
-                title={remindTitle}
-                aria-label={`Recordatorios: ${reminders.remind}`}
-                className="absolute top-1/2 right-2 flex h-8 -translate-y-1/2 cursor-pointer items-center gap-1 rounded-full border border-blue-300 bg-blue-50 px-2.5 text-sm font-bold text-blue-800 transition-colors outline-none hover:bg-blue-100 focus-visible:ring-[3px] focus-visible:ring-ring/40"
+        {NAV.map((item) => {
+          const Icon = ICONS[item.to]
+          return (
+            <div key={item.to} className="relative">
+              <NavLink
+                to={item.to}
+                end={item.to !== '/notes'}
+                className={navClass(labels)}
+                title={labels ? undefined : `${item.label} (${item.key})`}
               >
-                <BellRing className="size-4" aria-hidden />
-                {reminders.remind}
-              </button>
-            )}
-          </div>
-        ))}
+                <Icon className="size-5 shrink-0" aria-hidden />
+                <span className={labels ? undefined : 'sr-only'}>{item.label}</span>
+                {labels && <Kbd className="ml-auto">{item.key}</Kbd>}
+              </NavLink>
+              {/* Recordatorios: solo avisa; se mandan a mano desde la lista */}
+              {item.to === '/notes' && reminders.remind > 0 && labels && (
+                <button
+                  type="button"
+                  onClick={() => setShowReminders(true)}
+                  title={remindTitle}
+                  aria-label={`Recordatorios: ${reminders.remind}`}
+                  className="absolute top-1/2 right-12 flex h-8 -translate-y-1/2 cursor-pointer items-center gap-1 rounded-full border border-blue-300 bg-blue-50 px-2.5 text-sm font-bold text-blue-800 transition-colors outline-none hover:bg-blue-100 focus-visible:ring-[3px] focus-visible:ring-ring/40"
+                >
+                  <BellRing className="size-4" aria-hidden />
+                  {reminders.remind}
+                </button>
+              )}
+            </div>
+          )
+        })}
         {/* Reducido a íconos, la campana va en su propio renglón para que se pueda tocar */}
         {reminders.remind > 0 && !labels && (
           <button
@@ -194,7 +195,17 @@ export function Sidebar(): ReactElement {
         />
       )}
 
-      <div className={cn('pt-1 pb-3', labels ? 'px-3' : 'px-2.5')}>
+      <div className={cn('flex flex-col gap-1 pt-1 pb-3', labels ? 'px-3' : 'px-2.5')}>
+        <button
+          type="button"
+          onClick={onHelp}
+          title={labels ? undefined : `Atajos de teclado (${HELP_KEY})`}
+          className={cn(navClass(labels)({ isActive: false }), 'cursor-pointer')}
+        >
+          <Keyboard className="size-5 shrink-0" aria-hidden />
+          <span className={labels ? undefined : 'sr-only'}>Atajos de teclado</span>
+          {labels && <Kbd className="ml-auto">{HELP_KEY}</Kbd>}
+        </button>
         <NavLink
           to="/settings"
           className={navClass(labels)}
@@ -214,6 +225,7 @@ export function Sidebar(): ReactElement {
         <button
           type="button"
           aria-label="Cerrar el menú"
+          data-nav-overlay
           tabIndex={-1}
           onClick={close}
           className="fixed inset-0 z-30 cursor-default bg-black/10"

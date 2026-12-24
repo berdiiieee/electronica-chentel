@@ -189,6 +189,7 @@ export default function ClientDetail(): ReactElement {
         </div>
         <Button
           size="lg"
+          data-main-key={dirty ? undefined : true}
           className="h-14 px-6 text-lg"
           onClick={() => navigate('/notes/new', { state: { clientId: client.id } })}
         >
@@ -272,7 +273,7 @@ export default function ClientDetail(): ReactElement {
           />
         </div>
         {saveError && <InfoBar tone="error">{saveError}</InfoBar>}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button
             variant="destructive"
             size="lg"
@@ -302,6 +303,7 @@ export default function ClientDetail(): ReactElement {
             )}
             <Button
               size="lg"
+              data-main-key={dirty || undefined}
               disabled={!dirty || saving || missing.length > 0}
               onClick={() => void save()}
             >

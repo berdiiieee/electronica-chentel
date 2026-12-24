@@ -13,6 +13,7 @@ export function Toaster(): ReactElement | null {
 
   return (
     <div
+      data-toaster
       className="fixed right-5 z-[60] flex flex-col gap-3"
       style={{ bottom: 'calc(1.25rem + var(--bottom-bar, 0px))' }}
       onMouseEnter={() => holdToasts(true)}

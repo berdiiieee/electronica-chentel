@@ -9,6 +9,7 @@ import { NotesTable } from '@/components/notes/NotesTable'
 import { RemindersDialog } from '@/components/notes/RemindersDialog'
 import { TableScroll } from '@/components/common/TableScroll'
 import { useNotePages } from '@/lib/use-note-pages'
+import { useOpenOnly } from '@/lib/use-open-only'
 import { StatusTabs, type TabOption } from '@/components/common/StatusTabs'
 import { useLiveRefresh } from '@/lib/system'
 import { api } from '@/lib/api'
@@ -77,8 +78,14 @@ export default function Notes(): ReactElement {
     }
     return p.toString()
   }, [tab, query])
-  const { notes, loading, loadingMore, hasMore, error, loadMore, refresh, retry } =
+  const { notes, ready, loading, loadingMore, hasMore, error, loadMore, refresh, retry } =
     useNotePages(filter)
+  const upToDate = ready && query === search.trim()
+  const openOnly = useOpenOnly(
+    search,
+    upToDate,
+    notes.length === 1 ? () => navigate(`/notes/${notes[0].id}`) : undefined
+  )
 
   const loadCounts = useCallback((): void => {
     api<Counts>('/service-notes/counts')
@@ -115,8 +122,7 @@ export default function Notes(): ReactElement {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && notes.length === 1 && query === search.trim())
-              navigate(`/notes/${notes[0].id}`)
+            if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) openOnly()
             if (e.key === 'Escape') setSearch('')
           }}
           placeholder="Buscar por nombre, teléfono, ID (1012 o 1012-B) o aparato"
@@ -207,6 +213,7 @@ export default function Notes(): ReactElement {
         <TableScroll
           key={filter}
           rows={notes.length}
+          busy={!upToDate}
           hasMore={hasMore}
           loadingMore={loadingMore}
           onEndReached={loadMore}

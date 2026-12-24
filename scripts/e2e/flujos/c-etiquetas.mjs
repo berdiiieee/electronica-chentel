@@ -1,4 +1,4 @@
-// Sección "Etiquetas" (F3): precio, laptop desde Mis productos, hotspot, ID a mano y texto libre;
+// Sección "Etiquetas" (F7): precio, laptop desde Mis productos, hotspot, ID a mano y texto libre;
 // vista previa, imprimir (a un PDF: no hay impresora), últimas 5 y "Guardar en el producto".
 //   d=$(mktemp -d) && CHENTEL_E2E_PICK_PRINT=$d/impresa.pdf npm run e2e -- scripts/e2e/flujos/c-etiquetas.mjs
 import fs from 'node:fs'
@@ -57,9 +57,9 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
   await sleep(1500)
   await js(`localStorage.removeItem('chentel-label-kind')`)
 
-  // 1. F3 abre Etiquetas; sin precio no se puede imprimir
-  await key('F3')
-  await waitFor(`!!document.querySelector('#l-price')`, 'F3 abre Etiquetas en Precio')
+  // 1. F7 abre Etiquetas; sin precio no se puede imprimir
+  await key('F7')
+  await waitFor(`!!document.querySelector('#l-price')`, 'F7 abre Etiquetas en Precio')
   check((await text('h1')) === 'Etiquetas', 'el encabezado dice "Etiquetas"')
   check(
     (await text('[aria-label="Imprimir"]')).includes('Escribe el precio para ver la etiqueta'),
@@ -181,7 +181,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
     edited.cpu === 'Intel Core i5 11va gen vPro' && edited.ram === '8 GB',
     'Editar cambia solo ese dato'
   )
-  await key('F3')
+  await key('F7')
   await waitFor(
     `!!document.querySelector('[aria-label="Tipo de etiqueta"]')`,
     'de regreso en Etiquetas'

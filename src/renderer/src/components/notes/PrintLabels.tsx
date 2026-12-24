@@ -96,6 +96,7 @@ export function PrintLabels({
       <LabelPreviews previews={previews} count={count} />
       <Button
         size="lg"
+        data-main-key={primary ? 'print' : undefined}
         variant={primary ? 'default' : 'outline'}
         className={cn(primary && 'h-16 text-xl')}
         disabled={busy}

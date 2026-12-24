@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement, type React
 import { Link, useBlocker, useLocation, useNavigate } from 'react-router-dom'
 import { CircleCheck, MessageCircle, Plus } from 'lucide-react'
 import { InfoBar } from '@/components/common/InfoBar'
+import { Kbd } from '@/components/common/Kbd'
 import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -36,6 +37,8 @@ import {
 } from '@/lib/note-client'
 import { codeOf, deviceLabel } from '@/lib/notes'
 import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
+import { usePrintKey } from '@/lib/shortcuts'
+import { useLiveRefresh } from '@/lib/system'
 import { toast } from '@/hooks/use-toast'
 import { bottomBarRef } from '@/lib/bottom-bar'
 import type { DeviceTypeResponse, ServiceNote, Technician } from '@/types'
@@ -85,6 +88,20 @@ export default function NoteForm(): ReactElement {
 
   /* ---------------- carga inicial ---------------- */
 
+  const loadDeviceTypes = useCallback((): void => {
+    api<DeviceTypeResponse[]>('/device-types')
+      .then((data) => setDeviceTypes(data.filter((d) => d.name !== 'Otro...')))
+      .catch(() =>
+        toast({
+          title: 'No se pudo cargar la lista de aparatos',
+          description: 'Puedes escribir el aparato a mano.',
+          variant: 'destructive'
+        })
+      )
+  }, [])
+  // Quitaron un aparato de la lista en la otra PC
+  useLiveRefresh(['HiddenSuggestion'], loadDeviceTypes)
+
   const loadTechnicians = useCallback((): void => {
     api<Technician[]>('/technicians')
       .then((list) => {
@@ -97,15 +114,7 @@ export default function NoteForm(): ReactElement {
   }, [])
 
   useEffect(() => {
-    api<DeviceTypeResponse[]>('/device-types')
-      .then((data) => setDeviceTypes(data.filter((d) => d.name !== 'Otro...')))
-      .catch(() =>
-        toast({
-          title: 'No se pudo cargar la lista de aparatos',
-          description: 'Puedes escribir el aparato a mano.',
-          variant: 'destructive'
-        })
-      )
+    loadDeviceTypes()
     loadTechnicians()
     if (presetClientId) {
       api<ClientRecord>(`/clients/${presetClientId}`)
@@ -129,7 +138,7 @@ export default function NoteForm(): ReactElement {
           clientNameRef.current?.focus()
         })
     }
-  }, [presetClientId, loadTechnicians, setClient])
+  }, [presetClientId, loadDeviceTypes, loadTechnicians, setClient])
 
   /* ---------------- aparatos ---------------- */
 
@@ -221,7 +230,7 @@ export default function NoteForm(): ReactElement {
       })
       if (receivedById) setLastTechnicianId(receivedById)
       setCreated({ note, sendWhatsApp, visit: location.key })
-      // Vacía desde ya: otro Ctrl+Enter no debe guardar la misma nota dos veces
+      // Vacía desde ya: otro F9 no debe guardar la misma nota dos veces
       clearForm()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la nota. Intenta de nuevo.')
@@ -250,21 +259,14 @@ export default function NoteForm(): ReactElement {
     }, 50)
   }
 
-  // Ctrl+Enter (o Cmd+Enter en Mac) guarda desde cualquier campo
-  const submitRef = useRef(handleSubmit)
-  useEffect(() => {
-    submitRef.current = handleSubmit
-  })
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault()
-        void submitRef.current()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  // Todavía no hay etiqueta: se dice cuándo sale, en vez de no hacer nada
+  usePrintKey(() =>
+    toast({
+      title: 'Primero guarda la nota',
+      description: 'Al guardarla sale su etiqueta, lista para imprimir.',
+      variant: 'info'
+    })
+  )
 
   /* ---------------- salir sin guardar ---------------- */
 
@@ -324,6 +326,7 @@ export default function NoteForm(): ReactElement {
             item={it}
             letter={multi ? LETTERS[i] : null}
             deviceTypes={deviceTypes}
+            onDeviceTypesChange={loadDeviceTypes}
             firstNumber={firstNumber}
             onChange={(patch) => updateItem(it.key, patch)}
             onRemove={multi ? () => removeItem(it.key) : undefined}
@@ -425,6 +428,7 @@ export default function NoteForm(): ReactElement {
               </Button>
               <Button
                 ref={saveButtonRef}
+                data-main-key
                 size="lg"
                 disabled={!canSubmit}
                 onClick={() => void handleSubmit()}
@@ -436,8 +440,7 @@ export default function NoteForm(): ReactElement {
           <div className="flex min-h-7 items-center gap-4">
             <MissingFields missing={missing} />
             <p className="ml-auto text-sm text-muted-foreground">
-              Atajos: <kbd className="font-semibold">Enter</kbd> pasa al siguiente campo ·{' '}
-              <kbd className="font-semibold">Ctrl + Enter</kbd> guarda la nota
+              <Kbd>Enter</Kbd> pasa al siguiente campo
             </p>
           </div>
         </div>

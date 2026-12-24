@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Eraser, FileDown, Printer } from 'lucide-react'
 import { ChoiceChips } from '@/components/common/ChoiceChips'
@@ -198,23 +198,6 @@ export default function Labels(): ReactElement {
     }
   }
 
-  // Ctrl+Enter imprime desde cualquier campo (igual que guarda en Nueva nota)
-  const printRef = useRef<() => void>(() => undefined)
-  useEffect(() => {
-    printRef.current = () => {
-      if (label) void print(label, copies)
-    }
-  })
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.repeat) return
-      e.preventDefault()
-      printRef.current()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-
   /* ------------------------ producto y lista ------------------------ */
 
   async function saveToProduct(): Promise<void> {
@@ -343,8 +326,8 @@ export default function Labels(): ReactElement {
             <Button
               size="lg"
               className="h-16 text-xl"
+              data-main-key="print"
               disabled={busy || !label}
-              title="Imprimir (Ctrl+Enter)"
               onClick={() => label && void print(label, copies)}
             >
               <Printer className="size-6" aria-hidden />

@@ -1,7 +1,8 @@
-import type { ReactElement } from 'react'
+import { useState, type ReactElement } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { RemoveMenu, type RemoveAt } from './ListEditing'
 
 export interface ChoiceOption {
   value: string
@@ -14,6 +15,8 @@ interface ChoiceChipsProps {
   /** Valor elegido (se compara sin importar mayúsculas) */
   value: string | null
   onChange: (value: string) => void
+  /** Clic derecho en una opción → "Quitar de la lista" (solo en las que salen de lo escrito) */
+  onRemove?: (value: string) => void
   /** "tile" = botones grandes con ícono; "chip" = botones compactos */
   variant?: 'tile' | 'chip'
   label: string
@@ -28,11 +31,13 @@ export function ChoiceChips({
   options,
   value,
   onChange,
+  onRemove,
   variant = 'chip',
   label,
   className
 }: Readonly<ChoiceChipsProps>): ReactElement {
   const selected = value?.trim().toLowerCase() ?? null
+  const [menu, setMenu] = useState<RemoveAt | null>(null)
   return (
     <div
       role="radiogroup"
@@ -52,6 +57,13 @@ export function ChoiceChips({
             role="radio"
             aria-checked={isSelected}
             onClick={() => onChange(opt.value)}
+            onContextMenu={
+              onRemove &&
+              ((e) => {
+                e.preventDefault()
+                setMenu({ name: opt.value, x: e.clientX, y: e.clientY })
+              })
+            }
             className={cn(
               'relative cursor-pointer border-2 font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40',
               variant === 'tile'
@@ -73,6 +85,9 @@ export function ChoiceChips({
           </button>
         )
       })}
+      {menu && onRemove && (
+        <RemoveMenu at={menu} onRemove={() => onRemove(menu.name)} onClose={() => setMenu(null)} />
+      )}
     </div>
   )
 }

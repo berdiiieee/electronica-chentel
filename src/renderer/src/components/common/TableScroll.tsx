@@ -14,6 +14,7 @@ export function TableScroll({
   rows,
   hasMore = false,
   loadingMore = false,
+  busy = false,
   onEndReached,
   className
 }: Readonly<{
@@ -22,6 +23,8 @@ export function TableScroll({
   rows: number
   hasMore?: boolean
   loadingMore?: boolean
+  /** Lo que se ve todavía es de la búsqueda anterior: ↓ no baja a esos renglones */
+  busy?: boolean
   onEndReached?: () => void
   className?: string
 }>): ReactElement {
@@ -47,7 +50,12 @@ export function TableScroll({
   }, [hasMore, rows])
 
   return (
-    <div ref={box} className={cn(TABLE_WRAP, 'relative min-h-0 overflow-auto', className)}>
+    // scroll-pt: al subir con ↑, el renglón no queda detrás del encabezado
+    <div
+      ref={box}
+      aria-busy={busy}
+      className={cn(TABLE_WRAP, 'relative min-h-0 scroll-pt-11 overflow-auto', className)}
+    >
       {children}
       <div ref={end} aria-hidden className="h-px" />
       {hasMore && (
