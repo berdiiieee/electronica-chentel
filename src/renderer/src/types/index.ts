@@ -164,6 +164,8 @@ export interface ServiceNote {
   originalNote?: ServiceNoteSummary | null
   warrantyNotes?: ServiceNoteSummary[]
   whatsappMessages?: WhatsAppMessage[]
+  /** Recién marcada (listo, sin arreglo o no quiso): para el botón "Deshacer" */
+  undoId?: string
 }
 
 export interface NotePage {

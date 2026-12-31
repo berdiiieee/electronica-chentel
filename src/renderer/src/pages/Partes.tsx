@@ -37,6 +37,7 @@ import { searchWords } from '@/lib/match'
 import { groupParts, originLine, partsToUse, type PartGroup } from '@/lib/parts'
 import { useLiveRefresh } from '@/lib/system'
 import { cn } from '@/lib/utils'
+import { undoTrash } from '@/lib/undo'
 import type { ConsumeResult, Part, PartUse } from '@/types'
 import { pageClass } from '@/components/layout/page-layout'
 
@@ -161,7 +162,10 @@ export default function Partes(): ReactElement {
     try {
       await api(`/parts/${part.id}`, { method: 'DELETE' })
       setParts((prev) => prev.filter((p) => p.id !== part.id))
-      toast({ title: 'Parte mandada a la Papelera' })
+      toast({
+        title: 'Parte mandada a la Papelera',
+        action: undoTrash('part', part.id, part.name)
+      })
     } catch (err) {
       toast({ title: 'No se pudo', description: errorText(err, ''), variant: 'destructive' })
     } finally {

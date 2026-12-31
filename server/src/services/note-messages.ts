@@ -238,7 +238,7 @@ export function byNotice(items: Item[]): [ReturnType<typeof noticeKindOf>, Item[
  * El aparato cambió y su aviso todavía no sale (WhatsApp desconectado, o se deshizo enseguida): ya
  * no se manda. Si el mensaje era de varios, a los demás les vuelve a faltar aviso.
  */
-export async function cancelNotices(tx: Tx, items: Item[]): Promise<void> {
+export async function cancelNotices(tx: Tx, items: Pick<Item, 'noticeMessageId'>[]): Promise<void> {
   const ids = [...new Set(items.map((i) => i.noticeMessageId))].filter((id) => id !== null)
   for (const id of ids) {
     const message = await tx.whatsAppMessage.findUnique({ where: { id }, select: { kind: true } })

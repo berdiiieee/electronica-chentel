@@ -124,6 +124,12 @@ const OPTIONS: Option[] = [
   { label: 'Tamaño de letra', words: 'grande zoom pantalla', section: 'pc', anchor: 'opt-letra' },
   { label: 'Impresora de etiquetas', words: 'dymo', section: 'pc', anchor: 'opt-impresora' },
   {
+    label: 'Imprimir la etiqueta al guardar la nota',
+    words: 'automatico sola copias dymo',
+    section: 'pc',
+    anchor: 'opt-sola'
+  },
+  {
     label: 'Forma de imprimir',
     words: 'etiqueta dymo blanco girada',
     section: 'pc',

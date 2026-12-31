@@ -131,7 +131,7 @@ export async function refreshNote(tx: Tx, noteId: string): Promise<void> {
   })
 }
 
-export async function loadDetail(id: string): Promise<unknown> {
+export async function loadDetail(id: string): Promise<object> {
   const note = await prisma.serviceNote.findFirst({
     where: { id, ...LIVE },
     include: detailInclude

@@ -26,19 +26,18 @@ import { ManualMessageDialog } from '@/components/notes/ManualMessage'
 import { ItemCard, type ItemAction, type ItemEdit } from '@/components/notes/ItemCard'
 import {
   CancelItemDialog,
-  DeliverDialog,
   DepositDialog,
   KeepDialog,
   LabelsDialog,
   ReadyDialog,
   UnrepairableDialog,
   WarrantyDialog,
-  type DeliverInput,
   type KeepInput,
   type ReadyInput,
   type WarrantyInput
 } from '@/components/notes/NoteDialogs'
 import { MessagesHistory } from '@/components/notes/MessagesHistory'
+import { useDeliver } from '@/components/notes/use-deliver'
 import { useConfirm } from '@/hooks/use-confirm'
 import { useLeaveGuard } from '@/hooks/use-leave-guard'
 import { toast } from '@/hooks/use-toast'
@@ -46,7 +45,7 @@ import { api } from '@/lib/api'
 import { useBreadcrumb } from '@/lib/breadcrumb'
 import { GO_BACK } from '@/lib/list-place'
 import { useLiveRefresh } from '@/lib/system'
-import { formatDate, formatDateTime, formatMoney, joinEs } from '@/lib/format'
+import { formatDate, formatDateTime, formatMoney } from '@/lib/format'
 import { codeOf, daysSince, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
 import { contactPhone, noticeOf } from '@/lib/messages'
 import {
@@ -56,6 +55,7 @@ import {
   setLastTechnicianId
 } from '@/lib/preferences'
 import { usePrintKey } from '@/lib/shortcuts'
+import { undoMark, undoTrash } from '@/lib/undo'
 import type { AppSettings, NoteItem, ServiceNote, Technician } from '@/types'
 import { MENU_ITEM } from '@/components/common/menu'
 import { pageClass } from '@/components/layout/page-layout'
@@ -65,7 +65,6 @@ type Dialog =
   | { kind: 'ready'; item: NoteItem }
   | { kind: 'unrepairable'; item: NoteItem; declined: boolean }
   | { kind: 'cancel'; item: NoteItem }
-  | { kind: 'deliver'; preselect: string[] }
   | { kind: 'warranty'; item: NoteItem }
   | { kind: 'labels'; itemIds: string[] | null }
   | { kind: 'keep'; item: NoteItem }
@@ -96,7 +95,6 @@ export default function NoteDetail(): ReactElement {
   useBreadcrumb(note && [{ label: 'Notas', to: '/notes' }, { label: note.ticketNumber }])
   const [error, setError] = useState('')
   const [technicians, setTechnicians] = useState<Technician[]>([])
-  const [warrantyDays, setWarrantyDays] = useState(30)
   const [reminderDays, setReminderDays] = useState(7)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [busy, setBusy] = useState(false)
@@ -131,10 +129,7 @@ export default function NoteDetail(): ReactElement {
       .then(setTechnicians)
       .catch(() => undefined)
     api<AppSettings>('/settings')
-      .then((s) => {
-        setWarrantyDays(s.warrantyDays)
-        setReminderDays(s.reminderDays ?? 7)
-      })
+      .then((s) => setReminderDays(s.reminderDays ?? 7))
       .catch(() => undefined)
   }, [])
 
@@ -145,6 +140,10 @@ export default function NoteDetail(): ReactElement {
     }
   )
   usePrintKey(() => setDialog({ kind: 'labels', itemIds: null }))
+  const { deliverDialog, openDeliver, undoDeliver } = useDeliver((fixed) => {
+    if (fixed) setNote((n) => (n?.id === fixed.id ? fixed : n))
+    else load()
+  })
 
   /** Llama al servidor, muestra el error si falla y actualiza la nota. */
   async function run<T>(fn: () => Promise<T>, failTitle: string): Promise<T | null> {
@@ -214,11 +213,8 @@ export default function NoteDetail(): ReactElement {
         setDialog({ kind: 'ready', item })
         return
       case 'deliver':
-        setDialog({
-          kind: 'deliver',
-          // Desde un aparato: ese; si hay más listos, también se ofrecen marcados
-          preselect: [item.id, ...waiting.filter((w) => w.id !== item.id).map((w) => w.id)]
-        })
+        // Desde un aparato: ese; si hay más listos, también se ofrecen marcados
+        openDeliver(current, [item.id, ...waiting.filter((w) => w.id !== item.id).map((w) => w.id)])
         return
       case 'labels':
         setDialog({ kind: 'labels', itemIds: [item.id] })
@@ -328,7 +324,8 @@ export default function NoteDetail(): ReactElement {
       title: `${codeOf(updated, item)} listo para entregar`,
       description: input.sendWhatsApp
         ? 'Aviso en camino por WhatsApp; el resultado aparece abajo, en Mensajes.'
-        : undefined
+        : undefined,
+      action: undoMark(updated.undoId, `${codeOf(updated, item)} volvió a como estaba`)
     })
   }
 
@@ -392,27 +389,7 @@ export default function NoteDetail(): ReactElement {
         .join(' '),
       confirmLabel: 'Sí, fue un error'
     })
-    if (ok) await undoDeliver([item.id])
-  }
-
-  async function undoDeliver(itemIds: string[]): Promise<void> {
-    const res = await run(
-      () =>
-        api<{ note: ServiceNote; alreadyNotified: boolean }>(
-          `/service-notes/${current.id}/undo-deliver`,
-          { method: 'POST', body: JSON.stringify({ itemIds }) }
-        ),
-      'No se pudo corregir la entrega'
-    )
-    if (!res) return
-    setNote((n) => (n?.id === res.note.id ? res.note : n))
-    const codes = res.note.items.filter((i) => itemIds.includes(i.id))
-    toast({
-      title: `${joinEs(codes.map((i) => codeOf(res.note, i)))}: ya no ${codes.length === 1 ? 'aparece como entregado' : 'aparecen como entregados'}`,
-      description: res.alreadyNotified
-        ? 'Al cliente ya le llegó el WhatsApp de entregado.'
-        : undefined
-    })
+    if (ok) await undoDeliver(current.id, [item.id])
   }
 
   async function markUnrepairable(
@@ -447,44 +424,8 @@ export default function NoteDetail(): ReactElement {
       description:
         [price && `Revisión: ${formatMoney(price)}.`, sendWhatsApp && 'Aviso en camino.']
           .filter(Boolean)
-          .join(' ') || undefined
-    })
-  }
-
-  async function deliver(input: DeliverInput): Promise<void> {
-    const res = await run(
-      () =>
-        api<{ delivered: { itemId: string; code: string }[]; depositApplied?: number }>(
-          `/service-notes/${current.id}/deliver`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              itemIds: input.itemIds,
-              warrantyDays:
-                input.warrantyDays.trim() === '' ? undefined : Number(input.warrantyDays),
-              finalCosts: Object.fromEntries(
-                Object.entries(input.finalCosts).map(([id, v]) => [id, money(v)])
-              ),
-              sendWhatsApp: input.sendWhatsApp
-            })
-          }
-        ),
-      'No se pudo entregar'
-    )
-    if (!res) return
-    setDialog(null)
-    load()
-    const notes = [
-      res.depositApplied ? `Se descontó el anticipo de ${formatMoney(res.depositApplied)}.` : '',
-      input.sendWhatsApp ? 'Aviso en camino por WhatsApp; el resultado aparece abajo.' : ''
-    ].filter(Boolean)
-    toast({
-      title: `Entregado: ${res.delivered.map((d) => d.code).join(', ')}`,
-      description: notes.join(' ') || undefined,
-      action: {
-        label: 'Deshacer',
-        onClick: () => void undoDeliver(res.delivered.map((d) => d.itemId))
-      }
+          .join(' ') || undefined,
+      action: undoMark(updated.undoId, `${codeOf(updated, item)} volvió a como estaba`)
     })
   }
 
@@ -625,7 +566,10 @@ export default function NoteDetail(): ReactElement {
       'No se pudo borrar la nota'
     )
     if (res === null) return
-    toast({ title: `${current.ticketNumber} se mandó a la Papelera` })
+    toast({
+      title: `${current.ticketNumber} se mandó a la Papelera`,
+      action: undoTrash('note', current.id, current.ticketNumber)
+    })
     unsaved.current.clear()
     navigate('/notes', { state: GO_BACK })
   }
@@ -719,7 +663,12 @@ export default function NoteDetail(): ReactElement {
                 data-main-key={deliverAll || undefined}
                 className="h-14 px-6 text-lg"
                 disabled={busy}
-                onClick={() => setDialog({ kind: 'deliver', preselect: waiting.map((w) => w.id) })}
+                onClick={() =>
+                  openDeliver(
+                    current,
+                    waiting.map((w) => w.id)
+                  )
+                }
               >
                 <PackageCheck className="size-6" aria-hidden />
                 {allWaiting
@@ -857,15 +806,7 @@ export default function NoteDetail(): ReactElement {
           onConfirm={(returned) => cancelItem(dialog.item, returned)}
         />
       )}
-      {dialog?.kind === 'deliver' && (
-        <DeliverDialog
-          note={current}
-          preselect={dialog.preselect}
-          warrantyDays={warrantyDays}
-          onCancel={() => setDialog(null)}
-          onConfirm={deliver}
-        />
-      )}
+      {deliverDialog}
       {dialog?.kind === 'warranty' && (
         <WarrantyDialog
           note={current}

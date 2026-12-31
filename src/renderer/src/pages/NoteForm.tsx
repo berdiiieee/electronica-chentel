@@ -40,7 +40,8 @@ import {
   type ClientRecord
 } from '@/lib/note-client'
 import { codeOf, deviceLabel } from '@/lib/notes'
-import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
+import { getAutoLabel, getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
+import { printNoteLabels } from '@/lib/print-labels'
 import { usePrintKey } from '@/lib/shortcuts'
 import { useLiveRefresh } from '@/lib/system'
 import { toast } from '@/hooks/use-toast'
@@ -57,6 +58,8 @@ const NO_RECEIVER = 'quién recibió'
 interface CreatedNote {
   note: ServiceNote
   sendWhatsApp: boolean
+  /** Su etiqueta se mandó sola a la impresora */
+  printed: boolean
   /** Visita a esta pantalla en la que se guardó: con "Nueva nota" (menú o F2) empieza otra */
   visit: string
 }
@@ -270,7 +273,18 @@ export default function NoteForm(): ReactElement {
         })
       })
       if (receivedById) setLastTechnicianId(receivedById)
-      setCreated({ note, sendWhatsApp: sendWhatsApp && !client.noPhone, visit: location.key })
+      const copies = getAutoLabel()
+      setCreated({
+        note,
+        sendWhatsApp: sendWhatsApp && !client.noPhone,
+        printed: copies > 0,
+        visit: location.key
+      })
+      // Sin esperar a la impresora. Si no sale, el botón vuelve a ser "Imprimir etiqueta"
+      if (copies > 0)
+        void printNoteLabels(note.id, null, note.items.length, copies).then((ok) => {
+          if (!ok) setCreated((c) => (c?.note.id === note.id ? { ...c, printed: false } : c))
+        })
       // Vacía desde ya: otro F9 no debe guardar la misma nota dos veces
       clearForm()
     } catch (err) {
@@ -555,7 +569,7 @@ function NoteCreated({
   onNew,
   onView
 }: Readonly<{ created: CreatedNote; onNew: () => void; onView: () => void }>): ReactElement {
-  const { note, sendWhatsApp } = created
+  const { note, sendWhatsApp, printed } = created
   const phone = note.contactPhone ?? note.client?.phone
   const count = note.items.length
   return (
@@ -599,8 +613,9 @@ function NoteCreated({
           noteId={note.id}
           itemIds={null}
           count={count}
-          primary
-          autoFocus
+          primary={!printed}
+          autoFocus={!printed}
+          again={printed}
           className="w-full"
         />
         <p className="flex items-center gap-2 text-base text-muted-foreground">
@@ -610,7 +625,14 @@ function NoteCreated({
             : 'No se mandó aviso por WhatsApp.'}
         </p>
         <div className="grid w-full grid-cols-3 gap-3">
-          <Button variant="outline" size="lg" onClick={onNew}>
+          <Button
+            variant={printed ? 'default' : 'outline'}
+            data-main-key={printed || undefined}
+            size="lg"
+            // Ya salió: otro Enter no debe sacar otra etiqueta
+            autoFocus={printed}
+            onClick={onNew}
+          >
             Nueva nota
           </Button>
           <Button variant="outline" size="lg" onClick={onView}>

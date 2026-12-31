@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Stepper } from '@/components/common/Stepper'
 import { toast } from '@/hooks/use-toast'
 import { withActivity } from '@/lib/activity'
+import { printNoteLabels } from '@/lib/print-labels'
 import { cn } from '@/lib/utils'
 
 interface PrintLabelsProps {
@@ -15,6 +16,8 @@ interface PrintLabelsProps {
   /** Botón principal rojo y grande (pantalla de "Nota guardada") */
   primary?: boolean
   autoFocus?: boolean
+  /** Ya se mandó sola al guardar: el botón es para sacar otra */
+  again?: boolean
   className?: string
   /** Se llama después de mandar a imprimir bien */
   onPrinted?: () => void
@@ -22,7 +25,8 @@ interface PrintLabelsProps {
 
 /**
  * "Imprimir etiqueta" para la DYMO, con la vista previa (exactamente lo que sale),
- * número de copias y "Guardar como PDF". Nunca imprime sola: siempre es este botón.
+ * número de copias y "Guardar como PDF". Aquí siempre es con el botón; lo de imprimir sola al
+ * guardar la nota es de NoteForm (si esta PC lo tiene prendido).
  */
 export function PrintLabels({
   noteId,
@@ -30,13 +34,13 @@ export function PrintLabels({
   count,
   primary,
   autoFocus,
+  again,
   className,
   onPrinted
 }: Readonly<PrintLabelsProps>): ReactElement {
   const [copies, setCopies] = useState(1)
   const [busy, setBusy] = useState(false)
   const [previews, setPreviews] = useState<string[] | null>(null)
-  const total = count * copies
   const idsKey = itemIds?.join(',') ?? ''
 
   useEffect(() => {
@@ -52,24 +56,7 @@ export function PrintLabels({
   async function print(): Promise<void> {
     setBusy(true)
     try {
-      const res = await withActivity('Imprimiendo…', () =>
-        window.chentel.printDeviceLabels(noteId, itemIds, copies)
-      )
-      if (res.ok) {
-        toast({
-          title:
-            total === 1
-              ? 'Etiqueta enviada a la impresora'
-              : `${total} etiquetas enviadas a la impresora`
-        })
-        onPrinted?.()
-      } else if (!res.cancelled) {
-        toast({
-          title: 'No se imprimió la etiqueta',
-          description: res.error ?? 'Revisa que la impresora esté prendida y conectada.',
-          variant: 'destructive'
-        })
-      }
+      if (await printNoteLabels(noteId, itemIds, count, copies)) onPrinted?.()
     } finally {
       setBusy(false)
     }
@@ -89,7 +76,11 @@ export function PrintLabels({
     }
   }
 
-  const label = count === 1 ? 'Imprimir etiqueta' : `Imprimir ${count} etiquetas (una por aparato)`
+  const label = again
+    ? 'Imprimir otra vez'
+    : count === 1
+      ? 'Imprimir etiqueta'
+      : `Imprimir ${count} etiquetas (una por aparato)`
 
   return (
     <div className={cn('flex flex-col gap-3', className)}>

@@ -2,6 +2,7 @@ import { Router } from 'express'
 import * as notes from '../controllers/service-notes'
 import * as messages from '../controllers/note-messages'
 import * as corrections from '../controllers/note-corrections'
+import * as bulk from '../controllers/note-bulk'
 
 const router = Router()
 
@@ -10,6 +11,8 @@ router.get('/counts', notes.countNotes)
 router.get('/pending', notes.pendingNotes)
 router.get('/reminders', messages.listReminders)
 router.get('/failed-notices', messages.listFailedNotices)
+router.post('/close', bulk.closeNotes)
+router.post('/undo/:undoId', bulk.undoLast)
 router.get('/:id', notes.getNote)
 router.post('/', notes.createNote)
 router.put('/:id', notes.updateNote)

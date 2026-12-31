@@ -25,6 +25,10 @@ const ACTION_LABELS: Record<string, string> = {
   'trash-empty': 'Vació la Papelera',
   deliver: 'Entregó',
   'undo-deliver': 'Corrigió una entrega',
+  undo: 'Deshizo',
+  'bulk-delivered': 'Puso al corriente',
+  'bulk-kept': 'Puso al corriente',
+  'bulk-trash': 'Mandó a la Papelera',
   ready: 'Marcó como listo',
   update: 'Cambió datos',
   keep: 'Se quedó en el taller',
@@ -66,7 +70,8 @@ type Filter = (typeof FILTERS)[number]['value']
 function matches(entry: AuditEntry, filter: Filter): boolean {
   if (filter === 'all') return true
   if (filter === 'notes') return entry.entity === 'note'
-  if (filter === 'trash') return ['delete', 'restore', 'trash-empty'].includes(entry.action)
+  if (filter === 'trash')
+    return ['delete', 'restore', 'trash-empty', 'bulk-trash'].includes(entry.action)
   return ['system', 'device', 'whatsapp', 'settings', 'backup'].includes(entry.entity)
 }
 

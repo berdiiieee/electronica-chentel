@@ -422,6 +422,18 @@ La auditoría de la 1.0.8 está en [auditoria-ux-1.0.8.md](auditoria-ux-1.0.8.md
   Aprobados por el usuario. Contraste más bajo medido en la lista: 5.26:1.
 - **Pruebas:** `period.test.ts`, `pending.test.ts` y el recorrido `c-pendientes-calendario`.
 
+## 2.15 Etapa E de la 1.1.0 (31 dic 2026)
+
+- **Entregar desde la lista:** `use-deliver.tsx` es la misma ventana y el mismo "Deshacer" en la nota
+  y en Notas. El botón sale en "Listos" y al buscar (llega el cliente y se busca su nombre).
+- **Deshacer:** `services/undo.ts` recuerda 10 minutos, en memoria, cómo estaba cada aparato antes de
+  marcarlo listo, sin arreglo o no quiso. Si el aparato ya cambió, no deja; el aviso que no ha salido
+  se cancela. Lo de la Papelera se recupera desde el mismo aviso.
+- **"+90 días":** casillas y `POST /service-notes/close` (`delivered`, `kept`, `trash`). "Ya se
+  entregaron" usa la fecha en que quedó listo o se recibió, sin garantía ni WhatsApp.
+- **Etiqueta al guardar:** preferencia de cada PC (`chentel-auto-label`), apagada de fábrica.
+- **Pruebas:** `undo.test.ts` y el recorrido `c-mostrador` (necesita varias notas de más de 90 días).
+
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
 - **SQLite local**, sin servidor externo. ~~Empezar de cero~~ **Cambió (sesión 2):** el usuario pidió traer los clientes y las notas del programa anterior (base de Access), las viejas tal cual, y que el folio siga después del último (sección 2.4).

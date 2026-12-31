@@ -4,7 +4,6 @@ import { Prisma } from '@prisma/client'
 import prisma, { type Tx } from '../lib/prisma'
 import { badRequest, notFound } from '../lib/errors'
 import { nameOf } from '../lib/client-names'
-import { buildSearchText } from '../lib/text'
 import {
   parse,
   optionalText,
@@ -30,6 +29,7 @@ import { ensureCatalogEntries, splitList } from '../services/catalog'
 import { getSettings } from '../services/settings'
 import { audit } from '../services/audit'
 import { hasDeposit, nothingLeft, returnDeposit } from '../services/deposit'
+import { keepItem } from '../services/keep'
 import { chainCode, inShopNow, lastDelivery, warrantyChain } from '../services/warranty-chain'
 import { nameOnNote, noteContact, registerClient } from '../services/note-client'
 import { noteWhere } from '../services/note-search'
@@ -47,6 +47,7 @@ import {
   technicianSelect,
   type Item
 } from '../services/notes'
+import { readItems, rememberItemUndo } from '../services/undo'
 import { countFailedNotices, reminderWhere } from './note-messages'
 
 const MAX_ITEMS = 10
@@ -481,8 +482,9 @@ export async function updateItem(req: Request, res: Response): Promise<void> {
     throw badRequest('Todavía hay otros aparatos: el anticipo se descuenta al entregarlos')
   const notify = statusChange === 'unrepairable' && sendWhatsApp && !!contactOf(note).phone
 
-  await prisma.$transaction(async (tx) => {
+  const before = await prisma.$transaction(async (tx) => {
     if (statusChange) await cancelNotices(tx, [item])
+    const was = await readItems(tx, [item.id])
     let deviceType = data.deviceType
     if (data.deviceType !== undefined || data.brand || data.defect) {
       deviceType =
@@ -528,13 +530,22 @@ export async function updateItem(req: Request, res: Response): Promise<void> {
       )
     }
     if (giveBack) await returnDeposit(tx, note, deviceOf(req))
+    return was
   })
   if (notify) {
     const fresh = await findLiveNote(noteId)
     const changed = findItem(fresh, item.id)
     await sendNotice(fresh, noticeKindOf(changed), [changed])
   }
-  res.json(await loadDetail(noteId))
+  const undoId =
+    statusChange === 'unrepairable'
+      ? await rememberItemUndo(
+          before,
+          codeOf(note, item),
+          declined ? 'no quiso' : 'no tiene arreglo'
+        )
+      : undefined
+  res.json({ ...(await loadDetail(noteId)), undoId })
 }
 
 /** Quitar un aparato (solo si no se ha entregado y no es el único). */
@@ -591,8 +602,9 @@ export async function markItemReady(req: Request, res: Response): Promise<void> 
   if (item.deliveredAt) throw badRequest('Ese aparato ya se le regresó al cliente')
   await checkTechnician(data.repairedById)
 
-  await prisma.$transaction(async (tx) => {
+  const before = await prisma.$transaction(async (tx) => {
     await cancelNotices(tx, [item])
+    const was = await readItems(tx, [item.id])
     await tx.noteItem.update({
       where: { id: item.id },
       data: {
@@ -618,13 +630,15 @@ export async function markItemReady(req: Request, res: Response): Promise<void> 
       },
       tx
     )
+    return was
   })
 
   if (data.sendWhatsApp) {
     const fresh = await findLiveNote(noteId)
     await sendNotice(fresh, 'ready', [findItem(fresh, item.id)])
   }
-  res.json(await loadDetail(noteId))
+  const undoId = await rememberItemUndo(before, codeOf(note, item), 'listo')
+  res.json({ ...(await loadDetail(noteId)), undoId })
 }
 
 /* ------------------------------------------------------------------ */
@@ -947,54 +961,18 @@ export async function keepInShop(req: Request, res: Response): Promise<void> {
         ? 'Ese aparato ya se quedó en el taller'
         : 'Ese aparato ya no está pendiente'
     )
-  const code = codeOf(note, item)
-  const label = deviceLabel(item) || 'Aparato'
   const why = data.reason ? ` (${data.reason})` : ''
 
   const productId = await prisma.$transaction(async (tx) => {
     await cancelNotices(tx, [item])
-    await tx.noteItem.update({
-      where: { id: item.id },
-      data: { status: 'abandoned', abandonedAt: new Date() }
-    })
-    let created: string | null = null
-    if (data.toProducts) {
-      const details = `Se quedó en el taller: ${code}${why}. Falla: ${item.defect}`
-      const notes = `A partes: no lo recogieron${why}`
-      const product = await tx.product.create({
-        data: {
-          description: label,
-          detailsOnPurchase: details,
-          // No costó nada: lo que se saque es ganancia
-          purchasePrice: 0,
-          quantity: 0,
-          originalQuantity: 1,
-          partsQuantity: 1,
-          status: 'scrapped',
-          notes,
-          searchText: buildSearchText(label, details, notes)
-        }
-      })
-      await tx.part.create({
-        data: {
-          name: label,
-          quantity: 1,
-          origin: 'from_product',
-          sourceProductId: product.id,
-          purchasePrice: 0,
-          reason: `No lo recogieron (${code})`,
-          status: 'available'
-        }
-      })
-      created = product.id
-    }
+    const created = await keepItem(tx, note, item, data)
     await refreshNote(tx, noteId)
     await audit(
       {
         action: 'keep',
         entity: 'note',
         entityId: noteId,
-        summary: `${code}: se quedó en el taller${why}${created ? ', pasó a Mis productos (En partes)' : ''}`,
+        summary: `${codeOf(note, item)}: se quedó en el taller${why}${created ? ', pasó a Mis productos (En partes)' : ''}`,
         device: deviceOf(req)
       },
       tx

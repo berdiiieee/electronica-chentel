@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { History, Loader2, Plus, Search, X } from 'lucide-react'
+import { Loader2, Plus, Search, X } from 'lucide-react'
 import { DateButton, PeriodFilterLine } from '@/components/common/PeriodPicker'
-import { InfoBar } from '@/components/common/InfoBar'
 import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { BulkClose } from '@/components/notes/BulkClose'
 import { NotesTable } from '@/components/notes/NotesTable'
+import { useDeliver } from '@/components/notes/use-deliver'
 import { PendingBar } from '@/components/pending/PendingBar'
 import { TableScroll } from '@/components/common/TableScroll'
 import { useNotePages } from '@/lib/use-note-pages'
@@ -51,6 +52,7 @@ function savedTab(wanted?: string): Tab {
 type Counts = Record<'pending' | 'completed' | 'delivered' | 'cancelled' | 'old' | 'total', number>
 
 const LIST = '/notes'
+const NONE: ReadonlySet<string> = new Set()
 
 /** "Notas" en el menú empieza limpio, también si ya se está aquí */
 export default function Notes(): ReactElement {
@@ -71,6 +73,8 @@ function NotesList(): ReactElement {
   const [search, setSearch] = useState(place.search)
   const [query, setQuery] = useState(place.search.trim())
   const [counts, setCounts] = useState<Counts | null>(null)
+  /** Pestaña "+90 días": las marcadas para ponerlas al corriente juntas */
+  const [marks, setMarks] = useState<ReadonlySet<string>>(NONE)
   const searchRef = useRef<HTMLInputElement>(null)
 
   // El buscador espera a que se deje de escribir
@@ -135,6 +139,11 @@ function NotesList(): ReactElement {
     loadCounts()
   })
 
+  const { deliverDialog, openDeliverById } = useDeliver(() => {
+    refresh()
+    loadCounts()
+  })
+
   const clearFilter = (): void => {
     setPeriod(null)
     setKind(null)
@@ -148,6 +157,7 @@ function NotesList(): ReactElement {
 
   return (
     <div className={pageClass('list', 'gap-4')}>
+      {deliverDialog}
       {/* Buscador y fecha */}
       <div className="flex items-center gap-3">
         <div className="relative min-w-0 flex-1">
@@ -216,7 +226,10 @@ function NotesList(): ReactElement {
         <StatusTabs
           tabs={TABS}
           value={tab}
-          onChange={setTab}
+          onChange={(t) => {
+            setTab(t)
+            setMarks(NONE)
+          }}
           label="Estado de las notas"
           counts={counts && { ...counts, all: counts.total }}
         />
@@ -231,12 +244,11 @@ function NotesList(): ReactElement {
         />
       )}
 
-      {tab === 'old' && !query && (
-        <InfoBar live={false} icon={<History />}>
-          Equipos sin entregar que llegaron hace más de {OLD_IN_SHOP_DAYS} días. Muchos ya se
-          entregaron sin marcarlos, no tienen arreglo o los dejaron: ábrelos y márcalos como
-          corresponda.
-        </InfoBar>
+      {tab === 'old' && !query && notes.length > 0 && (
+        <BulkClose
+          marked={ready ? notes.filter((n) => marks.has(n.id)) : []}
+          onDone={() => setMarks(NONE)}
+        />
       )}
 
       {error && <LoadError error={error} onRetry={retry} />}
@@ -261,7 +273,13 @@ function NotesList(): ReactElement {
           loadingMore={loadingMore}
           onEndReached={loadMore}
         >
-          <NotesTable notes={notes} label="Notas" />
+          <NotesTable
+            notes={notes}
+            label="Notas"
+            // En "Listos", y al buscar: el cliente llega, se busca su nombre y se le entrega
+            onDeliver={tab === 'completed' || query ? (n) => void openDeliverById(n.id) : undefined}
+            marks={tab === 'old' && !query ? { ids: marks, onChange: setMarks } : undefined}
+          />
         </TableScroll>
       )}
     </div>

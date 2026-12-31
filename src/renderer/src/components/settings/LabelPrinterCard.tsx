@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { LayoutTemplate, Printer, RotateCw, Scan, Tag } from 'lucide-react'
+import { LayoutTemplate, Printer, RotateCw, Scan, Tag, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { InfoBar } from '@/components/common/InfoBar'
 import { toast } from '@/hooks/use-toast'
 import { withActivity } from '@/lib/activity'
+import { getAutoLabel, setAutoLabel, type AutoLabel } from '@/lib/preferences'
 import { OptionSelect } from './OptionSelect'
 import { SettingsExpander, SettingsGroup, SettingsRow } from './rows'
 import { LabelLayoutEditor } from './LabelLayoutEditor'
@@ -25,6 +26,12 @@ const MODES: { value: PrintMode; label: string; hint: string }[] = [
   { value: 'horizontal', label: 'Forma 3', hint: 'La primera forma (en la DYMO salió en blanco).' }
 ]
 
+const AUTO: { value: '0' | '1' | '2'; label: string }[] = [
+  { value: '0', label: 'No, con el botón' },
+  { value: '1', label: 'Sí, 1 copia' },
+  { value: '2', label: 'Sí, 2 copias' }
+]
+
 /**
  * Etiquetas de ESTA PC (la DYMO): impresora, forma de mandarla y cómo se acomoda.
  * Con una impresora elegida, "Imprimir etiqueta" va directo sin el diálogo del
@@ -36,6 +43,7 @@ export function LabelPrinterCard(): ReactElement {
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState<PrintMode | null>(null)
   const [searching, setSearching] = useState(false)
+  const [auto, setAuto] = useState<AutoLabel>(getAutoLabel)
 
   async function refresh(): Promise<number> {
     const [list, current, currentMode] = await Promise.all([
@@ -149,6 +157,27 @@ export function LabelPrinterCard(): ReactElement {
         >
           <RotateCw className={searching ? 'animate-spin' : undefined} aria-hidden />
         </Button>
+      </SettingsRow>
+      <SettingsRow
+        id="opt-sola"
+        icon={Zap}
+        title="Imprimir la etiqueta al guardar la nota"
+        description={
+          auto > 0 && !selected && printers !== null
+            ? 'Elige arriba la impresora: si no, cada vez va a preguntar en cuál.'
+            : 'Al dar “Guardar nota” sale sola, una por aparato'
+        }
+      >
+        <OptionSelect
+          label="Imprimir la etiqueta al guardar la nota"
+          value={String(auto) as '0' | '1' | '2'}
+          options={AUTO}
+          onChange={(v) => {
+            const copies = Number(v) as AutoLabel
+            setAutoLabel(copies)
+            setAuto(copies)
+          }}
+        />
       </SettingsRow>
       <SettingsRow
         id="opt-forma"

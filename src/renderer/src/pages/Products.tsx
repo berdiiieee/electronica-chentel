@@ -21,6 +21,7 @@ import { api } from '@/lib/api'
 import { formatMoney } from '@/lib/format'
 import { inPeriod, periodName, periodRange, SHORT_PRESETS, type Period } from '@/lib/period'
 import { plural } from '@/lib/stats'
+import { undoTrash } from '@/lib/undo'
 import type { ProductStatus } from '@/lib/products'
 import { useLiveRefresh } from '@/lib/system'
 import type { Product } from '@/types'
@@ -175,7 +176,10 @@ export default function Products(): ReactElement {
     try {
       await api(`/products/${product.id}`, { method: 'DELETE' })
       setProducts((prev) => prev.filter((p) => p.id !== product.id))
-      toast({ title: 'Producto mandado a la Papelera' })
+      toast({
+        title: 'Producto mandado a la Papelera',
+        action: undoTrash('product', product.id, product.description)
+      })
     } catch (err) {
       toast({
         title: 'No se pudo mandar a la Papelera',

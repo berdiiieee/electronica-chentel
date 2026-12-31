@@ -20,6 +20,7 @@ import { GO_BACK } from '@/lib/list-place'
 import { useLiveRefresh } from '@/lib/system'
 import { formatPhone, onlyDigits } from '@/lib/format'
 import { PHONE_LENGTH } from '@/lib/phone'
+import { undoTrash } from '@/lib/undo'
 import { usePhoneInput } from '@/lib/use-phone-input'
 import type { Client } from '@/types'
 import { pageClass } from '@/components/layout/page-layout'
@@ -136,7 +137,10 @@ export default function ClientDetail(): ReactElement {
     if (!ok) return
     try {
       await api(`/clients/${client.id}`, { method: 'DELETE' })
-      toast({ title: `${client.name} se mandó a la Papelera` })
+      toast({
+        title: `${client.name} se mandó a la Papelera`,
+        action: undoTrash('client', client.id, client.name)
+      })
       removed.current = true
       navigate('/clients', { state: GO_BACK })
     } catch (err) {
