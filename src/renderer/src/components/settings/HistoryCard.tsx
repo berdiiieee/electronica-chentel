@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 import { useLiveRefresh } from '@/lib/system'
@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils'
 import { TableScroll } from '@/components/common/TableScroll'
 import { ROW, TABLE, TD, TH, THEAD } from '@/components/common/table-styles'
 import { ChoiceChips } from '@/components/common/ChoiceChips'
+import { DateButton, PeriodFilterLine } from '@/components/common/PeriodPicker'
+import { periodName, periodRange, rangeParams, SHORT_PRESETS, type Period } from '@/lib/period'
 import { SettingsGroup, SettingsLoading } from './rows'
 
 interface AuditEntry {
@@ -68,23 +70,36 @@ function matches(entry: AuditEntry, filter: Filter): boolean {
   return ['system', 'device', 'whatsapp', 'settings', 'backup'].includes(entry.entity)
 }
 
-/** Últimas 200 acciones importantes: qué pasó, en qué PC y cuándo. */
+/** Últimas 200 acciones importantes (o hasta 500 de una fecha): qué pasó, en qué PC y cuándo. */
 export function HistoryCard(): ReactElement {
   const [entries, setEntries] = useState<AuditEntry[] | null>(null)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  const [period, setPeriod] = useState<Period | null>(null)
+  const requestId = useRef(0)
 
-  const load = useCallback((asked = false) => {
-    // Solo se ve con el permiso del encargado: si se acabó, no abrir el teclado solo
-    api<AuditEntry[]>('/settings/audit?limit=200', { noPinPrompt: !asked })
-      .then((list) => {
-        setEntries(list)
-        setError('')
+  const load = useCallback(
+    (asked = false) => {
+      const id = ++requestId.current
+      const q = new URLSearchParams({
+        limit: period ? '500' : '200',
+        ...(period && rangeParams(periodRange(period)))
       })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : 'No se pudo cargar el historial')
-      )
-  }, [])
+      // Solo se ve con el permiso del encargado: si se acabó, no abrir el teclado solo
+      api<AuditEntry[]>(`/settings/audit?${q}`, { noPinPrompt: !asked })
+        .then((list) => {
+          if (id !== requestId.current) return
+          setEntries(list)
+          setError('')
+        })
+        .catch((err) => {
+          if (id !== requestId.current) return
+          setEntries(null)
+          setError(err instanceof Error ? err.message : 'No se pudo cargar el historial')
+        })
+    },
+    [period]
+  )
   useEffect(() => load(), [load])
   useLiveRefresh(['AuditLog'], () => load())
 
@@ -92,13 +107,26 @@ export function HistoryCard(): ReactElement {
 
   return (
     <SettingsGroup description="Las últimas acciones importantes, de las dos PCs.">
-      <ChoiceChips
-        label="Qué mostrar"
-        className="mb-4"
-        options={[...FILTERS]}
-        value={filter}
-        onChange={(v) => setFilter(v as typeof filter)}
-      />
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <ChoiceChips
+          label="Qué mostrar"
+          options={[...FILTERS]}
+          value={filter}
+          onChange={(v) => setFilter(v as typeof filter)}
+        />
+        <DateButton
+          value={period}
+          onChange={setPeriod}
+          presets={SHORT_PRESETS}
+          active={!!period}
+          label={period ? `Fecha del historial: ${periodName(period)}` : 'Fecha del historial'}
+        >
+          Fecha
+        </DateButton>
+        {period && (
+          <PeriodFilterLine value={period} onChange={setPeriod} onClear={() => setPeriod(null)} />
+        )}
+      </div>
       {entries === null ? (
         <SettingsLoading
           error={error}
@@ -109,7 +137,7 @@ export function HistoryCard(): ReactElement {
         />
       ) : shown.length === 0 ? (
         <p className="rounded-lg border border-border bg-card px-4 py-5 text-base text-muted-foreground">
-          No hay acciones registradas.
+          {period ? 'No pasó nada en esa fecha.' : 'No hay acciones registradas.'}
         </p>
       ) : (
         <TableScroll className="max-h-[60vh]" rows={shown.length}>

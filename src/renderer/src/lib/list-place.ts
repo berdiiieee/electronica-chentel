@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import { useLocation, useNavigationType } from 'react-router-dom'
+import type { PendingKind } from '@/lib/pending'
+import type { Period } from '@/lib/period'
 
 /**
  * El lugar en el que se iba en una lista (Notas, Clientes): al regresar de una nota o de una ficha
- * siguen la búsqueda, lo que ya se había bajado y el renglón. Por el menú, con F3 o con F4 se
+ * siguen la búsqueda, el filtro de fecha, lo que ya se había bajado y el renglón. Por el menú, con F3 o con F4 se
  * empieza limpio. Solo mientras el programa está abierto.
  */
 interface ListPlace {
   search: string
+  /** El filtro de fecha y el de la barra de pendientes (solo Notas) */
+  period: Period | null
+  pending: PendingKind | null
   /** De qué pestaña o búsqueda son `top`, `through` y `shown` */
   view: string
   /** Hasta dónde se había bajado (px) */
@@ -18,7 +23,15 @@ interface ListPlace {
   shown: number
 }
 
-const START: ListPlace = { search: '', view: '', top: 0, through: null, shown: 0 }
+const START: ListPlace = {
+  search: '',
+  period: null,
+  pending: null,
+  view: '',
+  top: 0,
+  through: null,
+  shown: 0
+}
 const places = new Map<string, ListPlace>()
 
 /** Con esto en el `state` de la liga, la lista sabe que se está regresando a ella */

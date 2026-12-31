@@ -65,6 +65,40 @@ export default async ({ js, sleep, shot, key, waitFor }) => {
   await reopen()
   check((await chosen()) === 'Este mes', 'un mes elegido en la gráfica no se queda guardado')
 
+  // El calendario: día, semana, mes y año, con flechas
+  const button = async (text, scope = 'main') => {
+    const ok = await js(`(() => {
+      const b = [...document.querySelectorAll('${scope} button')]
+        .find(b => !b.disabled && (b.innerText + ' ' + (b.ariaLabel ?? '')).includes('${text}'))
+      b?.click(); return !!b
+    })()`)
+    if (!ok) throw new Error(`No se pudo dar clic en "${text}"`)
+    await sleep(300)
+  }
+  const CAL = '[role="dialog"]'
+  for (const [unit, back, title] of [
+    ['Día', 'Mes anterior', 'Pendientes del '],
+    ['Semana', 'Mes anterior', 'Pendientes de la semana del '],
+    ['Mes', 'Año anterior', 'Pendientes de '],
+    ['Año', null, 'Pendientes del año ']
+  ]) {
+    await button('Elegir fecha')
+    await button(unit, CAL)
+    if (back) await button(back, CAL)
+    await shot(`calendario-${unit}`)
+    // El penúltimo que se puede elegir: siempre es uno de antes
+    await js(
+      `[...document.querySelectorAll('${CAL} button[aria-pressed]')].filter(b => !b.disabled).at(-2).click()`
+    )
+    await waitFor(`document.querySelector('main').innerText.includes('${title}')`, title)
+    check((await chosen()) === 'ninguno', `se puede ver por ${unit.toLowerCase()}`)
+  }
+  await button('Año anterior')
+  await button('Año siguiente')
+  await button('Año siguiente')
+  await waitFor(`!!document.querySelector('${PERIODS} [aria-checked="true"]')`, 'este año')
+  check((await chosen()) === 'Este año', 'las flechas llegan hasta este año')
+
   await js(`localStorage.setItem('chentel-stats-period', 'algo que ya no existe')`)
   await reopen()
   check((await chosen()) === 'Esta semana', 'si lo guardado ya no existe, "Esta semana"')

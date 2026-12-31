@@ -59,7 +59,9 @@ export function daysLeftText(endDate: string, now = new Date()): string {
   return left === 1 ? 'queda 1 día' : `quedan ${left} días`
 }
 
-/** A partir de cuántos días en el taller se marca la nota (negritas y reloj, sin color). */
+/** Más de estos días sin entregar: se marca en ámbar en la tabla */
+export const LATE_DAYS = 7
+/** A partir de cuántos días en el taller se marca la nota (fondo naranja y reloj). */
 export const LONG_STAY_DAYS = 15
 /** Sin entregar y de hace más de estos días: pestaña aparte "+90 días" (igual que el servidor) */
 export const OLD_IN_SHOP_DAYS = 90

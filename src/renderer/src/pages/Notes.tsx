@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { BellRing, History, Loader2, MessageCircleWarning, Plus, Search, X } from 'lucide-react'
+import { History, Loader2, Plus, Search, X } from 'lucide-react'
+import { DateButton, PeriodFilterLine } from '@/components/common/PeriodPicker'
 import { InfoBar } from '@/components/common/InfoBar'
 import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { FailedNoticesDialog } from '@/components/notes/FailedNoticesDialog'
 import { NotesTable } from '@/components/notes/NotesTable'
-import { RemindersDialog } from '@/components/notes/RemindersDialog'
+import { PendingBar } from '@/components/pending/PendingBar'
 import { TableScroll } from '@/components/common/TableScroll'
 import { useNotePages } from '@/lib/use-note-pages'
 import { rememberPlace, useCameBack, useListPlace } from '@/lib/list-place'
+import { usePending, type PendingKind } from '@/lib/pending'
+import { periodName, periodRange, rangeParams, SHORT_PRESETS, type Period } from '@/lib/period'
+import { useToday } from '@/lib/use-today'
 import { useOpenOnly } from '@/lib/use-open-only'
 import { StatusTabs, type TabOption } from '@/components/common/StatusTabs'
 import { useLiveRefresh } from '@/lib/system'
 import { api } from '@/lib/api'
-import { daysLabel, OLD_IN_SHOP_DAYS } from '@/lib/notes'
+import { OLD_IN_SHOP_DAYS } from '@/lib/notes'
 import { pageClass } from '@/components/layout/page-layout'
 
 type Tab = 'pending' | 'completed' | 'delivered' | 'old' | 'all'
@@ -45,16 +48,7 @@ function savedTab(wanted?: string): Tab {
 }
 
 /** pending y completed sin lo de más de 90 días (eso va en old) */
-type Counts = Record<
-  'pending' | 'completed' | 'delivered' | 'cancelled' | 'old' | 'total',
-  number
-> & {
-  /** A cuántas les toca recordatorio, y desde cuántos días */
-  remind?: number
-  remindDays?: number
-  /** Avisos de WhatsApp que no le llegaron al cliente */
-  failedNotices?: number
-}
+type Counts = Record<'pending' | 'completed' | 'delivered' | 'cancelled' | 'old' | 'total', number>
 
 const LIST = '/notes'
 
@@ -69,11 +63,14 @@ function NotesList(): ReactElement {
   const wantedTab = (useLocation().state as { tab?: string } | null)?.tab
   const [tab, setTab] = useState<Tab>(() => savedTab(back ? undefined : wantedTab))
   const place = useListPlace(LIST)
+  const pendingPeriod = usePending().period
+  const today = useToday()
+  // Una fecha elegida aquí, o un dato de la barra de pendientes (con el periodo de la barra)
+  const [period, setPeriod] = useState<Period | null>(place.period)
+  const [kind, setKind] = useState<PendingKind | null>(place.pending)
   const [search, setSearch] = useState(place.search)
   const [query, setQuery] = useState(place.search.trim())
   const [counts, setCounts] = useState<Counts | null>(null)
-  const [showReminders, setShowReminders] = useState(false)
-  const [showFailed, setShowFailed] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
 
   // El buscador espera a que se deje de escribir
@@ -81,14 +78,23 @@ function NotesList(): ReactElement {
     const t = setTimeout(() => setQuery(search.trim()), 300)
     return () => clearTimeout(t)
   }, [search])
-  useEffect(() => rememberPlace(LIST, { search }), [search])
+  useEffect(() => rememberPlace(LIST, { search, period, pending: kind }), [search, period, kind])
   useEffect(() => sessionStorage.setItem(TAB_KEY, tab), [tab])
   // Al regresar, lo buscado queda marcado: al teclear otra cosa se reemplaza
   useEffect(() => searchRef.current?.select(), [])
 
+  /** La fecha y los pendientes: también cuentan en el número de cada pestaña */
+  const narrow = useMemo(() => {
+    const range = kind ? pendingPeriod : period
+    const p = new URLSearchParams(range ? rangeParams(periodRange(range)) : {})
+    if (kind) p.set('pending', kind)
+    return p.toString()
+    // `today`: a medianoche "Hoy" ya es otro día
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period, kind, pendingPeriod, today])
   const filter = useMemo(() => {
-    const p = new URLSearchParams()
-    // Al buscar se busca en todas, para no "perder" una nota por estar en otra pestaña
+    const p = new URLSearchParams(query ? '' : narrow)
+    // Al buscar se busca en todas (también en todas las fechas), para no "perder" una nota
     if (query) p.set('q', query)
     else {
       if (tab === 'old') p.set('age', 'old')
@@ -97,7 +103,7 @@ function NotesList(): ReactElement {
       if (tab === 'pending' || tab === 'completed') p.set('age', 'recent')
     }
     return p.toString()
-  }, [tab, query])
+  }, [tab, query, narrow])
   const { notes, ready, loading, loadingMore, hasMore, error, through, loadMore, refresh, retry } =
     useNotePages(filter, place)
   useEffect(() => {
@@ -110,11 +116,15 @@ function NotesList(): ReactElement {
     notes.length === 1 ? () => navigate(`/notes/${notes[0].id}`) : undefined
   )
 
+  const countsId = useRef(0)
   const loadCounts = useCallback((): void => {
-    api<Counts>('/service-notes/counts')
-      .then(setCounts)
+    const id = ++countsId.current
+    api<Counts>(`/service-notes/counts?${narrow}`)
+      .then((c) => {
+        if (id === countsId.current) setCounts(c)
+      })
       .catch(() => undefined)
-  }, [])
+  }, [narrow])
   useEffect(() => {
     const t = setTimeout(loadCounts, 0)
     return () => clearTimeout(t)
@@ -125,41 +135,70 @@ function NotesList(): ReactElement {
     loadCounts()
   })
 
+  const clearFilter = (): void => {
+    setPeriod(null)
+    setKind(null)
+  }
+  /** Un dato de la barra de pendientes: justo esas notas, estén en la pestaña que estén */
+  const showPending = (next: PendingKind | null): void => {
+    setTab('all')
+    setPeriod(null)
+    setKind(next)
+  }
+
   return (
-    <div className={pageClass('list')}>
-      {/* Buscador */}
-      <div className="relative">
-        <Search
-          className="pointer-events-none absolute top-1/2 left-4 size-6 -translate-y-1/2 text-muted-foreground"
-          aria-hidden
-        />
-        <Input
-          ref={searchRef}
-          autoFocus
-          aria-label="Buscar notas"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) openOnly()
-            if (e.key === 'Escape') setSearch('')
-          }}
-          placeholder="Buscar por nombre, teléfono, ID (1012 o 1012-B) o aparato"
-          className="h-14 pr-12 pl-13 text-lg"
-        />
-        {search && (
-          <button
-            type="button"
-            aria-label="Borrar búsqueda"
-            onClick={() => {
-              setSearch('')
-              searchRef.current?.focus()
+    <div className={pageClass('list', 'gap-4')}>
+      {/* Buscador y fecha */}
+      <div className="flex items-center gap-3">
+        <div className="relative min-w-0 flex-1">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-4 size-6 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            ref={searchRef}
+            autoFocus
+            aria-label="Buscar notas"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) openOnly()
+              if (e.key === 'Escape') setSearch('')
             }}
-            className="absolute top-1/2 right-3 flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-accent"
-          >
-            <X className="size-5" aria-hidden />
-          </button>
-        )}
+            placeholder="Buscar por nombre, teléfono, ID (1012 o 1012-B) o aparato"
+            className="h-14 pr-12 pl-13 text-lg"
+          />
+          {search && (
+            <button
+              type="button"
+              aria-label="Borrar búsqueda"
+              onClick={() => {
+                setSearch('')
+                searchRef.current?.focus()
+              }}
+              className="absolute top-1/2 right-3 flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-accent"
+            >
+              <X className="size-5" aria-hidden />
+            </button>
+          )}
+        </div>
+        <DateButton
+          value={period}
+          onChange={(p) => {
+            setSearch('')
+            setKind(null)
+            setPeriod(p)
+          }}
+          presets={SHORT_PRESETS}
+          active={!!period && !query}
+          label={period ? `Fecha de las notas: ${periodName(period)}` : 'Fecha de las notas'}
+          className="h-14"
+        >
+          Fecha
+        </DateButton>
       </div>
+
+      {!query && <PendingBar shown={kind} onShow={showPending} />}
 
       {/* Pestañas */}
       {query ? (
@@ -183,60 +222,12 @@ function NotesList(): ReactElement {
         />
       )}
 
-      {!query && !!counts?.failedNotices && (
-        <InfoBar
-          tone="error"
-          live={false}
-          icon={<MessageCircleWarning />}
-          title={
-            counts.failedNotices === 1
-              ? '1 aviso no salió'
-              : `${counts.failedNotices} avisos no salieron`
-          }
-          action={
-            <Button variant="outline" onClick={() => setShowFailed(true)}>
-              {counts.failedNotices === 1 ? 'Ver cuál' : 'Ver cuáles'}
-            </Button>
-          }
-        >
-          {counts.failedNotices === 1
-            ? 'A ese cliente no le llegó el WhatsApp.'
-            : 'A esos clientes no les llegó el WhatsApp.'}
-        </InfoBar>
-      )}
-      {showFailed && (
-        <FailedNoticesDialog
-          onClose={() => {
-            setShowFailed(false)
-            loadCounts()
-          }}
-        />
-      )}
-
-      {!query && !!counts?.remind && (
-        <InfoBar
-          live={false}
-          icon={<BellRing />}
-          title={
-            counts.remind === 1
-              ? '1 cliente no ha pasado por su equipo'
-              : `${counts.remind} clientes no han pasado por su equipo`
-          }
-          action={
-            <Button variant="outline" onClick={() => setShowReminders(true)}>
-              Ver y mandar recordatorio
-            </Button>
-          }
-        >
-          Listo desde hace {daysLabel(counts.remindDays ?? 7).toLowerCase()} o más.
-        </InfoBar>
-      )}
-      {showReminders && (
-        <RemindersDialog
-          onClose={() => {
-            setShowReminders(false)
-            loadCounts()
-          }}
+      {!query && period && (
+        <PeriodFilterLine
+          value={period}
+          onChange={setPeriod}
+          onClear={() => setPeriod(null)}
+          what={tab === 'delivered' ? 'Entregadas:' : 'Recibidas:'}
         />
       )}
 
@@ -256,7 +247,9 @@ function NotesList(): ReactElement {
           <Loader2 className="size-5 animate-spin" aria-hidden /> Cargando notas…
         </p>
       ) : notes.length === 0 ? (
-        !error && <EmptyState tab={tab} query={query} />
+        !error && (
+          <EmptyState tab={tab} query={query} onClear={period || kind ? clearFilter : undefined} />
+        )
       ) : (
         <TableScroll
           key={filter}
@@ -275,7 +268,16 @@ function NotesList(): ReactElement {
   )
 }
 
-function EmptyState({ tab, query }: Readonly<{ tab: Tab; query: string }>): ReactElement {
+function EmptyState({
+  tab,
+  query,
+  onClear
+}: Readonly<{
+  tab: Tab
+  query: string
+  /** Hay una fecha (o un pendiente) puesta: se ofrece quitarla en lugar de "Nueva nota" */
+  onClear?: () => void
+}>): ReactElement {
   const EMPTY: Record<Tab, string> = {
     pending: 'No hay aparatos en el taller.',
     completed: 'No hay aparatos esperando a que los recojan.',
@@ -283,11 +285,22 @@ function EmptyState({ tab, query }: Readonly<{ tab: Tab; query: string }>): Reac
     old: `No hay equipos de más de ${OLD_IN_SHOP_DAYS} días sin entregar.`,
     all: 'Todavía no hay notas.'
   }
-  const text = query ? `No hay notas que coincidan con “${query}”.` : EMPTY[tab]
+  const text = query
+    ? `No hay notas que coincidan con “${query}”.`
+    : onClear
+      ? tab === 'delivered'
+        ? 'No se entregó nada en esa fecha.'
+        : 'No hay notas así en este periodo.'
+      : EMPTY[tab]
   return (
     <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-border px-6 py-14 text-center">
       <p className="text-lg text-muted-foreground">{text}</p>
-      {!query && (
+      {!query && onClear && (
+        <Button variant="outline" onClick={onClear}>
+          Ver todas las notas
+        </Button>
+      )}
+      {!query && !onClear && (
         <Button size="lg" asChild>
           <Link to="/notes/new">
             <Plus aria-hidden /> Nueva nota

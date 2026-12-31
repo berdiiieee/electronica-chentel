@@ -11,7 +11,10 @@ import {
   requiredText,
   optionalMoney,
   phone10,
-  phoneCountry
+  phoneCountry,
+  RANGE_ERROR,
+  rangeFields,
+  validRange
 } from '../lib/validate'
 import {
   isItemClosed,
@@ -21,6 +24,7 @@ import {
   oldInShopCutoff
 } from '../lib/note-status'
 import { deviceOf } from '../middleware/auth'
+import { loadPending, PENDING_KINDS, pendingWhere, rangeWhere } from '../services/pending'
 import { nextTicket } from '../services/ticket'
 import { ensureCatalogEntries, splitList } from '../services/catalog'
 import { getSettings } from '../services/settings'
@@ -87,7 +91,11 @@ const SUMMARY_STATUSES = ['pending', 'completed', 'delivered', 'cancelled'] as c
 /** Las que siguen en el taller (en reparación o esperando al cliente) */
 const IN_SHOP = ['pending', 'completed']
 
-const listQuery = z.object({
+/** El filtro de fecha y el de los botones de la barra de pendientes: van en la lista y en su conteo */
+const filterFields = { ...rangeFields, pending: z.enum(PENDING_KINDS).optional() }
+
+const listFields = z.object({
+  ...filterFields,
   status: z.enum(SUMMARY_STATUSES).optional(),
   /**
    * old: sin entregar y recibidas hace más de 90 días (pestaña "+90 días");
@@ -97,8 +105,6 @@ const listQuery = z.object({
   deviceType: z.string().trim().optional(),
   clientId: z.string().trim().optional(),
   q: z.string().trim().optional(),
-  from: z.string().optional(),
-  to: z.string().optional(),
   sortOrder: z.enum(['asc', 'desc']).catch('desc'),
   /** Para "Cargar más": el `nextCursor` de la página anterior */
   cursor: z.string().optional(),
@@ -109,6 +115,8 @@ const listQuery = z.object({
   through: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).catch(50)
 })
+const listQuery = listFields.refine(validRange, RANGE_ERROR)
+const countQuery = z.object(filterFields).refine(validRange, RANGE_ERROR)
 
 function decodeCursor(cursor: string): { date: Date; id: string } {
   const [ms, id] = cursor.split('_')
@@ -131,12 +139,9 @@ export async function listNotes(req: Request, res: Response): Promise<void> {
   if (query.clientId) and.push({ clientId: query.clientId })
   if (query.deviceType) and.push({ items: { some: { deviceType: query.deviceType } } })
   if (query.q) and.push(noteWhere(query.q))
-  if (query.from || query.to) {
-    const date: Prisma.DateTimeFilter = {}
-    if (query.from) date.gte = new Date(query.from)
-    if (query.to) date.lte = new Date(query.to)
-    and.push({ date })
-  }
+  if (query.pending) and.push(pendingWhere(query.pending))
+  // En "Entregados" el periodo es por el día que se entregó; en lo demás, por el que se recibió
+  and.push(rangeWhere(query, query.status === 'delivered' ? 'deliveredAt' : 'date'))
   if (query.cursor) {
     const c = decodeCursor(query.cursor)
     const op = query.sortOrder === 'desc' ? 'lt' : 'gt'
@@ -185,20 +190,23 @@ export async function listNotes(req: Request, res: Response): Promise<void> {
 
 /**
  * Cuántas notas hay en cada pestaña de la lista. `pending` y `completed` no cuentan
- * las de más de 90 días: esas van en `old` (pestaña "+90 días").
+ * las de más de 90 días: esas van en `old` (pestaña "+90 días"). Con el mismo filtro que la
+ * lista, para que cada número sea lo que se ve al abrir su pestaña.
  */
-export async function countNotes(_req: Request, res: Response): Promise<void> {
-  const reminders = await reminderWhere()
-  const [groups, oldGroups, remind, failedNotices] = await Promise.all([
-    prisma.serviceNote.groupBy({ by: ['status'], where: LIVE, _count: { _all: true } }),
+export async function countNotes(req: Request, res: Response): Promise<void> {
+  const query = parse(countQuery, req.query)
+  const kind = query.pending ? pendingWhere(query.pending) : {}
+  const where = { AND: [LIVE, kind, rangeWhere(query)] }
+  const [groups, oldGroups, delivered] = await Promise.all([
+    prisma.serviceNote.groupBy({ by: ['status'], where, _count: { _all: true } }),
     prisma.serviceNote.groupBy({
       by: ['status'],
-      where: { ...LIVE, status: { in: IN_SHOP }, date: { lt: oldInShopCutoff() } },
+      where: { AND: [where, { status: { in: IN_SHOP }, date: { lt: oldInShopCutoff() } }] },
       _count: { _all: true }
     }),
-    // A cuántas les toca recordatorio (para el aviso en Notas y en el menú)
-    prisma.serviceNote.count({ where: reminders.where }),
-    countFailedNotices()
+    prisma.serviceNote.count({
+      where: { AND: [LIVE, kind, { status: 'delivered' }, rangeWhere(query, 'deliveredAt')] }
+    })
   ])
   const counts: Record<string, number> = Object.fromEntries(SUMMARY_STATUSES.map((s) => [s, 0]))
   let total = 0
@@ -211,7 +219,22 @@ export async function countNotes(_req: Request, res: Response): Promise<void> {
     counts[g.status] -= g._count._all
     old += g._count._all
   }
-  res.json({ ...counts, old, total, remind, remindDays: reminders.days, failedNotices })
+  res.json({ ...counts, delivered, old, total })
+}
+
+/**
+ * La barra de pendientes de Notas y la campana del menú: lo que falta de lo que entró en el
+ * periodo, y los avisos de hoy (a quién recordarle y qué WhatsApp no salió). Sin dinero.
+ */
+export async function pendingNotes(req: Request, res: Response): Promise<void> {
+  const query = parse(countQuery, req.query)
+  const reminders = await reminderWhere()
+  const [pending, remind, failedNotices] = await Promise.all([
+    loadPending({ from: query.from ?? null, to: query.to ?? null }),
+    prisma.serviceNote.count({ where: reminders.where }),
+    countFailedNotices()
+  ])
+  res.json({ ...pending, remind, remindDays: reminders.days, failedNotices })
 }
 
 export async function getNote(req: Request, res: Response): Promise<void> {

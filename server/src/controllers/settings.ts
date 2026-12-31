@@ -1,6 +1,7 @@
 import { Request, Response } from 'express'
+import { z } from 'zod'
 import prisma from '../lib/prisma'
-import { parse } from '../lib/validate'
+import { parse, RANGE_ERROR, rangeFields, validRange } from '../lib/validate'
 import { getSettings, settingsSchema, updateSettings, type AppSettings } from '../services/settings'
 import { audit } from '../services/audit'
 import { deviceOf } from '../middleware/auth'
@@ -42,8 +43,18 @@ export async function updateSettingsHandler(req: Request, res: Response): Promis
   res.json(settings)
 }
 
-/** Últimas acciones importantes (historial). */
+const auditQuery = z
+  .object({ ...rangeFields, limit: z.coerce.number().int().min(1).max(500).catch(100) })
+  .refine(validRange, RANGE_ERROR)
+
+/** Últimas acciones importantes (historial); con fechas, las de ese periodo. */
 export async function listAuditHandler(req: Request, res: Response): Promise<void> {
-  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500)
-  res.json(await prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: limit }))
+  const { from, to, limit } = parse(auditQuery, req.query)
+  res.json(
+    await prisma.auditLog.findMany({
+      where: { createdAt: { gte: from, lt: to } },
+      orderBy: { createdAt: 'desc' },
+      take: limit
+    })
+  )
 }

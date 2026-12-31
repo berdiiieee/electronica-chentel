@@ -19,7 +19,7 @@ import {
 import { cn } from '@/lib/utils'
 import { HELP_KEY, SECTIONS } from '@/lib/shortcuts'
 import { useSystem } from '@/lib/system'
-import { useReminderCount } from '@/lib/use-reminder-count'
+import { usePending } from '@/lib/pending'
 import { Kbd } from '@/components/common/Kbd'
 import { RemindersDialog } from '@/components/notes/RemindersDialog'
 import { useNavMode } from './use-nav-mode'
@@ -59,7 +59,8 @@ function navClass(labels: boolean) {
 export function Sidebar({ onHelp }: Readonly<{ onHelp: () => void }>): ReactElement {
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const reminders = useReminderCount()
+  const pending = usePending()
+  const remind = pending.data?.remind ?? 0
   const [showReminders, setShowReminders] = useState(false)
   const nav = useNavMode()
   const labels = nav.mode !== 'compact'
@@ -71,7 +72,7 @@ export function Sidebar({ onHelp }: Readonly<{ onHelp: () => void }>): ReactElem
     return () => clearTimeout(t)
   }, [pathname, close])
 
-  const remindTitle = `${reminders.remind} ${reminders.remind === 1 ? 'cliente no ha' : 'clientes no han'} pasado por su equipo listo`
+  const remindTitle = `${remind} ${remind === 1 ? 'cliente no ha' : 'clientes no han'} pasado por su equipo listo`
 
   const panel = (
     <div
@@ -154,33 +155,33 @@ export function Sidebar({ onHelp }: Readonly<{ onHelp: () => void }>): ReactElem
                 {labels && <Kbd className="ml-auto">{item.key}</Kbd>}
               </NavLink>
               {/* Recordatorios: solo avisa; se mandan a mano desde la lista */}
-              {item.to === '/notes' && reminders.remind > 0 && labels && (
+              {item.to === '/notes' && remind > 0 && labels && (
                 <button
                   type="button"
                   onClick={() => setShowReminders(true)}
                   title={remindTitle}
-                  aria-label={`Recordatorios: ${reminders.remind}`}
+                  aria-label={`Recordatorios: ${remind}`}
                   className="absolute top-1/2 right-12 flex h-8 -translate-y-1/2 cursor-pointer items-center gap-1 rounded-full border border-blue-300 bg-blue-50 px-2.5 text-sm font-bold text-blue-800 transition-colors outline-none hover:bg-blue-100 focus-visible:ring-[3px] focus-visible:ring-ring/40"
                 >
                   <BellRing className="size-4" aria-hidden />
-                  {reminders.remind}
+                  {remind}
                 </button>
               )}
             </div>
           )
         })}
         {/* Reducido a íconos, la campana va en su propio renglón para que se pueda tocar */}
-        {reminders.remind > 0 && !labels && (
+        {remind > 0 && !labels && (
           <button
             type="button"
             onClick={() => setShowReminders(true)}
             title={remindTitle}
-            aria-label={`Recordatorios: ${reminders.remind}`}
+            aria-label={`Recordatorios: ${remind}`}
             className="relative flex h-11 cursor-pointer items-center justify-center rounded-lg text-blue-800 transition-colors outline-none hover:bg-blue-50 focus-visible:ring-[3px] focus-visible:ring-ring/40"
           >
             <BellRing className="size-5" aria-hidden />
             <span className="absolute top-1 right-2 min-w-5 rounded-full bg-blue-600 px-1 text-center text-xs leading-5 font-bold text-white">
-              {reminders.remind}
+              {remind}
             </span>
           </button>
         )}
@@ -190,7 +191,7 @@ export function Sidebar({ onHelp }: Readonly<{ onHelp: () => void }>): ReactElem
         <RemindersDialog
           onClose={() => {
             setShowReminders(false)
-            reminders.reload()
+            pending.reload()
           }}
         />
       )}

@@ -11,20 +11,24 @@ import {
   daysSince,
   deviceLabel,
   isItemClosed,
+  LATE_DAYS,
   LONG_STAY_DAYS,
   OLD_IN_SHOP_DAYS,
   shownStatus
 } from '@/lib/notes'
 import type { ServiceNote } from '@/types'
 
-/** Franja de color a la izquierda de cada renglón según su estado (además de la etiqueta). */
+/**
+ * Franja y fondo de cada renglón según su estado (además de la etiqueta con ícono y palabra). El
+ * fondo es claro a propósito: el texto se lee en negro (contraste de 4.5:1 o más).
+ */
 const ROW_TONE: Record<string, string> = {
-  pending: 'border-l-amber-400 bg-amber-50/40',
-  completed: 'border-l-blue-500 bg-blue-50/60',
-  delivered: 'border-l-emerald-500',
+  pending: 'border-l-amber-500 bg-amber-100/55',
+  completed: 'border-l-blue-600 bg-blue-100/60',
+  delivered: 'border-l-emerald-600 bg-emerald-50/70',
   unrepairable: 'border-l-gray-400 text-muted-foreground',
   declined: 'border-l-gray-400 text-muted-foreground',
-  cancelled: 'border-l-red-400 text-muted-foreground',
+  cancelled: 'border-l-red-500 text-muted-foreground',
   abandoned: 'border-l-stone-400 text-muted-foreground'
 }
 
@@ -193,6 +197,7 @@ function NoteTableRow({
   const open = items.filter((i) => !isItemClosed(i))
   const inShop = note.status === 'pending' || note.status === 'completed'
   const days = daysSince(note.date)
+  const late = inShop && days > LATE_DAYS
   const long = inShop && days > LONG_STAY_DAYS
   // Igual que el servidor: ya cuenta como "+90 días"
   const old = inShop && days >= OLD_IN_SHOP_DAYS
@@ -224,7 +229,7 @@ function NoteTableRow({
       onClick={onOpen}
       onKeyDown={onKeyDown}
       className={cn(
-        'cursor-pointer border-b border-l-4 border-border transition-colors last:border-b-0 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none',
+        'cursor-pointer border-b border-l-[6px] border-border transition-[filter] last:border-b-0 hover:brightness-95 focus-visible:brightness-95 focus-visible:outline-none',
         ROW_TONE[status] ?? ROW_TONE[note.status]
       )}
     >
@@ -236,19 +241,23 @@ function NoteTableRow({
         {inShop ? (
           <span
             className={cn(
-              'flex items-center gap-1',
+              'flex w-fit items-center gap-1',
               old
                 ? 'font-bold text-rose-700'
                 : long
-                  ? 'font-bold text-foreground'
-                  : 'text-muted-foreground'
+                  ? '-ml-1.5 rounded-md bg-orange-200 px-1.5 py-0.5 font-bold text-orange-950'
+                  : late
+                    ? 'font-bold text-amber-800'
+                    : 'text-muted-foreground'
             )}
             title={
               old
                 ? `Lleva más de ${OLD_IN_SHOP_DAYS} días sin entregarse`
                 : long
                   ? `Lleva más de ${LONG_STAY_DAYS} días`
-                  : undefined
+                  : late
+                    ? `Lleva más de ${LATE_DAYS} días`
+                    : undefined
             }
           >
             {long && <Clock className="size-4 shrink-0" aria-hidden />}

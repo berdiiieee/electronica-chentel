@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { createHashRouter, RouterProvider, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from './components/layout/Sidebar'
+import { PendingProvider } from './components/pending/PendingProvider'
 import { Header } from './components/layout/Header'
 import { AppErrorBoundary, LayoutFailed, PageFailed } from './components/layout/Failures'
 import { ShortcutsDialog } from './components/layout/ShortcutsDialog'
@@ -58,7 +59,11 @@ function Layout(): ReactElement {
 // Hash router: funciona igual en desarrollo y en la app instalada (file://)
 const router = createHashRouter([
   {
-    element: <Layout />,
+    element: (
+      <PendingProvider>
+        <Layout />
+      </PendingProvider>
+    ),
     errorElement: <LayoutFailed />,
     children: [
       {

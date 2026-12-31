@@ -255,7 +255,7 @@ describe('Recordatorios (a mano)', () => {
     await t.exec(`UPDATE note_items SET ready_at = ? WHERE id = ?`, Date.now() - 10 * DAY, a.id)
     list = await t.req<List>('GET', '/api/service-notes/reminders')
     expect(list.data.notes.map((x) => x.id)).toContain(n.id)
-    const counts = await t.req<{ remind: number }>('GET', '/api/service-notes/counts')
+    const counts = await t.req<{ remind: number }>('GET', '/api/service-notes/pending')
     expect(counts.data.remind).toBeGreaterThanOrEqual(1)
 
     const r = await t.req<{ queued: boolean; note: Note }>(
@@ -278,7 +278,7 @@ describe('Recordatorios (a mano)', () => {
     type List = { notes: { id: string }[] }
     const list = await t.req<List>('GET', '/api/service-notes/reminders')
     expect(list.data.notes.map((x) => x.id)).not.toContain(n.id)
-    const counts = await t.req<{ remindDays: number }>('GET', '/api/service-notes/counts')
+    const counts = await t.req<{ remindDays: number }>('GET', '/api/service-notes/pending')
     expect(counts.data.remindDays).toBe(7)
   })
 

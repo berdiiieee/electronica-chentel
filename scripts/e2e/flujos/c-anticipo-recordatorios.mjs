@@ -1,6 +1,6 @@
 // 1.0.3: al recibir, "¿Dejó algo más?" (un campo con lo común del aparato) y anticipo → salen
 // en la nota y en el WhatsApp → al entregar, el precio de cada uno y se descuenta el anticipo →
-// recordatorio a mano (aviso en Notas y en el menú) → "Se quedó en el taller" pasa a Mis
+// recordatorio a mano (barra de pendientes de Notas) → "Se quedó en el taller" pasa a Mis
 // productos (A partes) → Configuración por secciones: lo del encargado solo con PIN.
 // Usa los datos de `npm run db:seed` (cliente Fernanda, técnico Roberto, PIN 1234).
 //   E2E_DB=/ruta/sembrada/chentel.db npm run e2e -- scripts/e2e/flujos/c-anticipo-recordatorios.mjs
@@ -184,17 +184,17 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, dataDir }) => 
   await api('PUT', `/service-notes/${n2.id}/deposit`, { deposit: null })
   await js(`location.hash = '#/notes'`)
   await waitFor(
-    `document.body.innerText.includes('no ha pasado por su equipo') || document.body.innerText.includes('no han pasado por su equipo')`,
+    `/Recordarles? a \\d+ cliente/.test(document.body.innerText)`,
     'aviso de recordatorios en Notas'
   )
   check(true, 'Notas avisa que hay a quién recordarle')
   await waitFor(
     `!!document.querySelector('button[aria-label^="Recordatorios:"]')`,
-    'aviso en el menú'
+    'la campana en el menú'
   )
   check(true, 'el menú (Notas) muestra la campana con el número')
   await shot('r4-aviso')
-  await click('Ver y mandar recordatorio')
+  await click('Recordarle')
   await waitFor(
     `document.querySelector('[role="dialog"]')?.innerText.includes(${JSON.stringify(n2.ticketNumber)})`,
     'la nota en la lista de recordatorios'

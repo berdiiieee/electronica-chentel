@@ -78,7 +78,7 @@ export default async ({ js, sleep, shot, key, api, waitFor, cdp }) => {
   }
   const screens = [
     ['lista', async () => open('#/notes', '1 aviso no salió')],
-    ['avisos', async () => click('Ver cuál')],
+    ['avisos', async () => click('1 aviso no salió')],
     ['nota-lista', async () => open(`#/notes/${ready.id}`, 'Falta confirmar el aviso')],
     ['a-mano', async () => (await more(0, 'Mandar WhatsApp a mano'), sleep(500))],
     ['nota-taller', async () => open(`#/notes/${inShop.id}`, 'Marcar como listo')],

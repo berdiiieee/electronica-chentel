@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Loader2, PackagePlus } from 'lucide-react'
 import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
+import { DateButton, PeriodFilterLine } from '@/components/common/PeriodPicker'
 import { SearchBox } from '@/components/common/SearchBox'
 import { StatusTabs, type TabOption } from '@/components/common/StatusTabs'
 import { ProductsTable, type ProductAction } from '@/components/products/ProductsTable'
@@ -17,6 +18,9 @@ import {
 import { useConfirm } from '@/hooks/use-confirm'
 import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
+import { formatMoney } from '@/lib/format'
+import { inPeriod, periodName, periodRange, SHORT_PRESETS, type Period } from '@/lib/period'
+import { plural } from '@/lib/stats'
 import type { ProductStatus } from '@/lib/products'
 import { useLiveRefresh } from '@/lib/system'
 import type { Product } from '@/types'
@@ -55,6 +59,8 @@ export default function Products(): ReactElement {
   const navigate = useNavigate()
   const wantedTab = (useLocation().state as { tab?: string } | null)?.tab
   const [tab, setTab] = useState<ProductStatus>(() => savedTab(wantedTab))
+  /** Solo para "Vendidos": lo que se vendió en esa fecha */
+  const [period, setPeriod] = useState<Period | null>(null)
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   const [products, setProducts] = useState<Product[]>([])
@@ -192,7 +198,19 @@ export default function Products(): ReactElement {
   const counts = Object.fromEntries(
     TABS.map((t) => [t.value, products.filter((p) => p.status === t.value).length])
   ) as Record<ProductStatus, number>
-  const shown = query ? products : products.filter((p) => p.status === tab)
+  // Con fecha también salen los lotes de los que se vendió una parte y todavía queda
+  const range = tab === 'sold' && period ? periodRange(period) : null
+  const soldThen = products.map((p) => ({
+    product: p,
+    sales: range ? (p.sales ?? []).filter((s) => inPeriod(s.soldAt, range)) : []
+  }))
+  const sales = soldThen.flatMap((x) => x.sales)
+  const units = sales.reduce((n, s) => n + s.quantity, 0)
+  const shown = query
+    ? products
+    : range
+      ? soldThen.filter((x) => x.sales.length > 0).map((x) => x.product)
+      : products.filter((p) => p.status === tab)
 
   const close = (): void => setDialog(null)
   const done = (product: Product, message: string, saleId?: string): void => {
@@ -238,6 +256,32 @@ export default function Products(): ReactElement {
         />
       )}
 
+      {!query && tab === 'sold' && (
+        <div className="flex flex-wrap items-center gap-3">
+          <DateButton
+            value={period}
+            onChange={setPeriod}
+            presets={SHORT_PRESETS}
+            active={!!period}
+            label={period ? `Fecha de las ventas: ${periodName(period)}` : 'Fecha de las ventas'}
+          >
+            Fecha
+          </DateButton>
+          {period && (
+            <PeriodFilterLine
+              value={period}
+              onChange={setPeriod}
+              onClear={() => setPeriod(null)}
+              what={
+                sales.length === 0
+                  ? undefined
+                  : `${plural(units, 'vendido', 'vendidos')} por ${formatMoney(sales.reduce((n, s) => n + s.quantity * Number(s.unitPrice), 0))}`
+              }
+            />
+          )}
+        </div>
+      )}
+
       {error && !loading && <LoadError error={error} onRetry={() => void load()} />}
 
       {loading && products.length === 0 ? (
@@ -248,15 +292,22 @@ export default function Products(): ReactElement {
         !(error && products.length === 0) && (
           <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-border px-6 py-14 text-center">
             <p className="text-lg text-muted-foreground">
-              {query ? `No hay productos que coincidan con “${query}”.` : EMPTY[tab]}
+              {query
+                ? `No hay productos que coincidan con “${query}”.`
+                : range
+                  ? 'No se vendió nada en esa fecha.'
+                  : EMPTY[tab]}
             </p>
           </div>
         )
       ) : (
-        <TableScroll key={query ? `q:${query}` : tab} rows={shown.length}>
+        <TableScroll
+          key={query ? `q:${query}` : `${tab}:${range?.label ?? ''}`}
+          rows={shown.length}
+        >
           <ProductsTable
             products={shown}
-            showStatus={!!query}
+            showStatus={!!query || shown.some((p) => p.status !== tab)}
             busyId={busyId}
             onAction={onAction}
           />

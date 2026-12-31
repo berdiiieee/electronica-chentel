@@ -1,5 +1,5 @@
 /**
- * Las cuentas del negocio (pantalla Estadísticas), sin base de datos para poder probarlas.
+ * Las cuentas del taller (pantalla Estadísticas), sin base de datos para poder probarlas.
  *
  * Solo usa lo que el programa sí guarda:
  * - Reparaciones: lo cobrado es el costo final de cada aparato el día que se entregó,
@@ -7,9 +7,10 @@
  * - Productos: lo que se vendió (cada venta con su precio) y lo que costó cada unidad
  *   (compra + refacciones repartidas entre las unidades del lote).
  * - Partes: lo que se compró (fecha en que se dio de alta) y lo que se usó ("Usé…").
- * No hay renta, sueldos ni luz: "Entró menos salió" no es la ganancia del negocio.
+ * No hay renta, sueldos ni luz: nada de esto es la ganancia del negocio.
  */
 import { isItemClosed, isItemWaitingPickup, oldInShopCutoff } from './note-status'
+import { countShop, inRange, type Range, type ShopCount } from './shop'
 
 export interface StatsItem {
   status: string
@@ -23,6 +24,8 @@ export interface StatsItem {
   receivedAt: Date
   readyAt: Date | null
   deliveredAt: Date | null
+  notifiedAt?: Date | null
+  remindedAt?: Date | null
   /** Se quedó en el taller porque no lo recogieron */
   abandonedAt: Date | null
   /** Reingreso por garantía */
@@ -83,13 +86,6 @@ export interface StatsInput {
   uses: StatsUse[]
 }
 
-export interface Range {
-  /** Incluida; null = desde siempre */
-  from: Date | null
-  /** No incluida; null = hasta hoy */
-  to: Date | null
-}
-
 export interface Group {
   name: string
   count: number
@@ -100,9 +96,6 @@ export interface MonthRow {
   /** "2026-12" */
   month: string
   repairs: number
-  products: number
-  /** Compras de productos y partes */
-  spent: number
 }
 
 export interface Stats {
@@ -138,22 +131,11 @@ export interface Stats {
     byTechnician: Group[]
     byDeviceType: Group[]
   }
-  /**
-   * Lo que sigue en el taller de lo que ENTRÓ en el periodo (por la fecha de la nota).
-   * Va por periodo porque las notas viejas del programa anterior nunca se cerraron:
-   * contadas todas juntas, no dejaban ver lo que de verdad falta.
-   */
-  shop: {
-    /** Entraron en el periodo (sin los cancelados) */
-    received: number
-    /** De esos, siguen sin entregar (en reparación o esperando al cliente) */
-    open: number
-    inRepair: number
-    waiting: number
+  /** Lo que sigue en el taller de lo que entró en el periodo (ver lib/shop.ts) */
+  shop: ShopCount & {
     /** Lo que se cobraría al entregar lo que está listo (costo final o el de revisión) */
     waitingValue: number
     waitingWithoutPrice: number
-    old: number
     oldValue: number
   }
   products: {
@@ -185,11 +167,6 @@ export interface Stats {
     stockPieces: number
     stockCost: number
   }
-  totals: {
-    in: number
-    out: number
-    net: number
-  }
   /** Los últimos 12 meses (no dependen del periodo elegido) */
   months: MonthRow[]
 }
@@ -199,13 +176,6 @@ const MONTHS = 12
 const GROUPS = 8
 
 const round = (n: number): number => Math.round(n * 100) / 100
-
-function inRange(d: Date | null, r: Range): boolean {
-  if (!d) return false
-  if (r.from && d < r.from) return false
-  if (r.to && d >= r.to) return false
-  return true
-}
 
 function median(values: number[]): number | null {
   if (values.length === 0) return null
@@ -283,13 +253,8 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
   const byTech = new Map<string, Group>()
   const byType = new Map<string, Group>()
 
-  let shopReceived = 0
-  let open = 0
-  let inRepair = 0
-  let waiting = 0
   let waitingValue = 0
   let waitingWithoutPrice = 0
-  let old = 0
   let oldValue = 0
 
   for (const item of input.items) {
@@ -328,21 +293,14 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
       if (item.readyAt) toPickup.push(days(item.readyAt, item.deliveredAt))
     }
 
-    // Lo que sigue en el taller de lo que entró en el periodo
-    if (inRange(item.receivedAt, r) && item.status !== 'cancelled') shopReceived += 1
+    // El dinero de lo que sigue en el taller (cuántos son lo dice countShop)
     if (inRange(item.receivedAt, r) && !isItemClosed(item)) {
-      open += 1
       const value = item.finalCost ?? item.estimatedCost
-      if (item.status === 'pending') inRepair += 1
       if (isItemWaitingPickup(item)) {
-        waiting += 1
         if (value === null) waitingWithoutPrice += 1
         else waitingValue += value
       }
-      if (item.receivedAt < cutoff) {
-        old += 1
-        oldValue += value ?? 0
-      }
+      if (item.receivedAt < cutoff) oldValue += value ?? 0
     }
   }
   const deliveredCollected = [...byTech.values()].reduce((s, g) => s + g.amount, 0)
@@ -438,9 +396,7 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
 
   /* ---------------- Por mes (los últimos 12, siempre hasta el mes de hoy) ---------------- */
   const keys = monthKeys(now)
-  const rows = new Map<string, MonthRow>(
-    keys.map((k) => [k, { month: k, repairs: 0, products: 0, spent: 0 }])
-  )
+  const rows = new Map<string, MonthRow>(keys.map((k) => [k, { month: k, repairs: 0 }]))
   const at = (d: Date | null): MonthRow | undefined => (d ? rows.get(monthKey(d)) : undefined)
   for (const item of input.items) {
     if (item.status === 'cancelled' || !item.deliveredAt) continue
@@ -453,22 +409,6 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
     const used = at(d.usedAt)
     if (used) used.repairs -= d.amount
   }
-  for (const p of input.products) {
-    const bought = at(p.createdAt)
-    if (bought) bought.spent += p.purchasePrice * p.originalQuantity + p.partsCost
-    for (const s of p.sales) {
-      const row = at(s.soldAt)
-      if (row) row.products += s.quantity * s.unitPrice
-    }
-  }
-  for (const part of input.parts) {
-    if (part.origin !== 'purchased') continue
-    const row = at(part.createdAt)
-    if (row) row.spent += (part.quantity + part.used) * (part.purchasePrice ?? 0)
-  }
-
-  const moneyIn = collected + revenue
-  const moneyOut = invested + boughtCost
 
   return {
     range: { from: r.from?.toISOString() ?? null, to: r.to?.toISOString() ?? null },
@@ -493,13 +433,9 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
       byDeviceType: topGroups(byType)
     },
     shop: {
-      received: shopReceived,
-      open,
-      inRepair,
-      waiting,
+      ...countShop(input.items, r, now),
       waitingValue: round(waitingValue),
       waitingWithoutPrice,
-      old,
       oldValue: round(oldValue)
     },
     products: {
@@ -527,12 +463,6 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
       stockPieces,
       stockCost: round(partsStockCost)
     },
-    totals: { in: round(moneyIn), out: round(moneyOut), net: round(moneyIn - moneyOut) },
-    months: [...rows.values()].map((m) => ({
-      month: m.month,
-      repairs: round(m.repairs),
-      products: round(m.products),
-      spent: round(m.spent)
-    }))
+    months: [...rows.values()].map((m) => ({ ...m, repairs: round(m.repairs) }))
   }
 }

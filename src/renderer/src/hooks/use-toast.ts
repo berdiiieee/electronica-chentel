@@ -64,7 +64,8 @@ function remove(id: string): void {
   dispatch()
 }
 
-export function toast(opts: Omit<Toast, 'id' | 'count'>): void {
+/** Devuelve su id, por si hay que quitarlo antes (dismissToast) */
+export function toast(opts: Omit<Toast, 'id' | 'count'>): string {
   // El mismo aviso otra vez (mismo título, por ejemplo "Usaste 1: Capacitor" tres veces):
   // no se repite; se cuenta, se queda con el dato más nuevo ("Quedan 6") y vuelve a
   // empezar su tiempo
@@ -82,7 +83,7 @@ export function toast(opts: Omit<Toast, 'id' | 'count'>): void {
     toasts = [...toasts.filter((t) => t.id !== same.id), updated]
     schedule(same.id, toastDuration(updated))
     dispatch()
-    return
+    return same.id
   }
 
   const id = String(++toastId)
@@ -95,6 +96,7 @@ export function toast(opts: Omit<Toast, 'id' | 'count'>): void {
   }
   schedule(id, toastDuration(next))
   dispatch()
+  return id
 }
 
 /** Con el ratón encima, los avisos no se van; al quitarlo les quedan unos segundos más. */

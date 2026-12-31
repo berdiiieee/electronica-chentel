@@ -1,21 +1,14 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { cn } from '@/lib/utils'
-import { money0, monthName, signedMoney0, type StatsMonth } from '@/lib/stats'
+import { monthName } from '@/lib/period'
+import { money0, type StatsMonth } from '@/lib/stats'
 
-/**
- * Colores de la gráfica (revisados con el validador de paletas: se distinguen también
- * con daltonismo). El naranja tiene poco contraste con el blanco, por eso hay leyenda y
- * "Ver como tabla". El texto nunca va en estos colores.
- */
-export const SERIES = {
-  repairs: { label: 'Reparaciones', color: '#257de0' },
-  products: { label: 'Ventas de productos', color: '#f47230' }
-} as const
+/** Azul revisado con el validador de paletas: se distingue bien del blanco. */
+export const BAR = '#257de0'
 
 const HEIGHT = 260
 const M = { top: 12, right: 8, bottom: 30, left: 72 }
 const BAR_MAX = 24
-const GAP = 2
 const RADIUS = 4
 
 /** Escala "bonita": 0, 5,000, 10,000… con unas 4 líneas. */
@@ -73,8 +66,7 @@ export function MonthlyChart({
     return () => ro.disconnect()
   }, [asTable])
 
-  const totals = months.map((m) => m.repairs + m.products)
-  const max = Math.max(0, ...totals)
+  const max = Math.max(0, ...months.map((m) => m.repairs))
   const ticks = ticksFor(max)
   const top = ticks[ticks.length - 1] || 1
   const compact = top >= 10_000
@@ -89,16 +81,7 @@ export function MonthlyChart({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        {(['repairs', 'products'] as const).map((k) => (
-          <span key={k} className="flex items-center gap-2 text-base text-foreground">
-            <span
-              className="inline-block size-3.5 rounded-[3px]"
-              style={{ background: SERIES[k].color }}
-              aria-hidden
-            />
-            {SERIES[k].label}
-          </span>
-        ))}
+        <p className="text-base text-muted-foreground">Haz clic en un mes para ver sus cuentas.</p>
         <button
           type="button"
           onClick={() => setAsTable((v) => !v)}
@@ -114,7 +97,7 @@ export function MonthlyChart({
         <div ref={box} className="relative" style={{ height: HEIGHT }}>
           {empty && (
             <p className="absolute inset-0 flex items-center justify-center text-base text-muted-foreground">
-              Todavía no hay cobros ni ventas en estos 12 meses.
+              Todavía no hay cobros en estos 12 meses.
             </p>
           )}
           {width > 0 && (
@@ -122,7 +105,7 @@ export function MonthlyChart({
               width={width}
               height={HEIGHT}
               role="group"
-              aria-label="Lo que entró cada mes, de los últimos 12 meses"
+              aria-label="Lo cobrado en reparaciones cada mes, de los últimos 12 meses"
               className="block overflow-visible"
             >
               {ticks.map((t) => (
@@ -150,13 +133,10 @@ export function MonthlyChart({
                 const cx = M.left + band * i + band / 2
                 const x = cx - barW / 2
                 const repH = (m.repairs / top) * plotH
-                const prodH = (m.products / top) * plotH
                 const base = M.top + plotH
                 const dim = highlight.size > 0 && !highlight.has(m.month)
                 const showYear = i === 0 || m.month.endsWith('-01')
-                const label = `${monthName(m.month)}: reparaciones ${money0(m.repairs)}, ventas ${money0(m.products)}. Ver ese mes`
-                // El extremo redondeado va en el segmento de arriba; entre los dos, 2 px de aire
-                const prodTop = base - repH - (repH > 0 && prodH > 0 ? GAP : 0) - prodH
+                const label = `${monthName(m.month)}: ${money0(m.repairs)}. Ver ese mes`
                 return (
                   <g
                     key={m.month}
@@ -188,20 +168,7 @@ export function MonthlyChart({
                     />
                     <g opacity={dim ? 0.35 : 1}>
                       {repH > 0 && (
-                        <path
-                          d={
-                            prodH > 0
-                              ? `M${x},${base} V${base - repH} H${x + barW} V${base} Z`
-                              : topRounded(x, base - repH, barW, repH, RADIUS)
-                          }
-                          fill={SERIES.repairs.color}
-                        />
-                      )}
-                      {prodH > 0 && (
-                        <path
-                          d={topRounded(x, prodTop, barW, prodH, RADIUS)}
-                          fill={SERIES.products.color}
-                        />
+                        <path d={topRounded(x, base - repH, barW, repH, RADIUS)} fill={BAR} />
                       )}
                     </g>
                     <text
@@ -228,7 +195,6 @@ export function MonthlyChart({
           )}
         </div>
       )}
-      <p className="text-sm text-muted-foreground">Haz clic en un mes para ver sus cuentas.</p>
     </div>
   )
 }
@@ -238,7 +204,6 @@ function Tooltip({
   left,
   width
 }: Readonly<{ month: StatsMonth; left: number; width: number }>): ReactElement {
-  const total = month.repairs + month.products
   // A media gráfica (arriba la puede tapar la barra del periodo) y sin salirse por las orillas
   const flip = left > width - 260
   return (
@@ -247,26 +212,13 @@ function Tooltip({
       className="pointer-events-none absolute top-20 z-[5] min-w-52 rounded-lg border border-border bg-card px-3 py-2.5 text-base whitespace-nowrap shadow-lg"
       style={flip ? { right: width - left + 16 } : { left: left + 16 }}
     >
-      <p className="mb-1 font-semibold text-foreground">{monthName(month.month)}</p>
-      {(['repairs', 'products'] as const).map((k) => (
-        <p key={k} className="flex items-center gap-2">
-          <span
-            className="inline-block h-0.5 w-3 rounded"
-            style={{ background: SERIES[k].color }}
-            aria-hidden
-          />
-          <span className="font-semibold text-foreground tabular-nums">{money0(month[k])}</span>
-          <span className="text-sm text-muted-foreground">{SERIES[k].label}</span>
-        </p>
-      ))}
-      <p className="mt-1 border-t border-border pt-1 text-sm text-muted-foreground">
-        Entró <span className="font-semibold text-foreground">{money0(total)}</span>
-      </p>
+      <p className="text-foreground">{monthName(month.month)}</p>
+      <p className="text-lg font-semibold text-foreground tabular-nums">{money0(month.repairs)}</p>
     </div>
   )
 }
 
-/** La misma información en tabla (para leer cifras exactas, o si no se distinguen los colores). */
+/** La misma información en tabla, para leer cifras exactas. */
 function MonthsTable({ months }: Readonly<{ months: StatsMonth[] }>): ReactElement {
   const th = 'px-3 py-2 text-right text-sm font-semibold text-muted-foreground'
   const td = 'px-3 py-2 text-right tabular-nums'
@@ -276,28 +228,16 @@ function MonthsTable({ months }: Readonly<{ months: StatsMonth[] }>): ReactEleme
         <thead className="bg-secondary/60">
           <tr>
             <th className={cn(th, 'text-left')}>Mes</th>
-            <th className={th}>Reparaciones</th>
-            <th className={th}>Ventas</th>
-            <th className={th}>Entró</th>
-            <th className={th}>Compras</th>
-            <th className={th}>Entró menos compras</th>
+            <th className={th}>Cobrado en reparaciones</th>
           </tr>
         </thead>
         <tbody>
-          {[...months].reverse().map((m) => {
-            const total = m.repairs + m.products
-            const net = total - m.spent
-            return (
-              <tr key={m.month} className="border-t border-border">
-                <td className="px-3 py-2 font-medium">{monthName(m.month)}</td>
-                <td className={td}>{money0(m.repairs)}</td>
-                <td className={td}>{money0(m.products)}</td>
-                <td className={cn(td, 'font-semibold')}>{money0(total)}</td>
-                <td className={td}>{money0(m.spent)}</td>
-                <td className={cn(td, net < 0 && 'text-destructive')}>{signedMoney0(net)}</td>
-              </tr>
-            )
-          })}
+          {[...months].reverse().map((m) => (
+            <tr key={m.month} className="border-t border-border">
+              <td className="px-3 py-2 font-medium">{monthName(m.month)}</td>
+              <td className={cn(td, 'font-semibold')}>{money0(m.repairs)}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>

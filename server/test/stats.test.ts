@@ -112,6 +112,8 @@ describe('cuentas (sin base)', () => {
       open: 3,
       inRepair: 1,
       waiting: 2,
+      toNotify: 2,
+      notPicked: 0,
       waitingValue: 450,
       waitingWithoutPrice: 0,
       old: 0,
@@ -123,6 +125,8 @@ describe('cuentas (sin base)', () => {
       open: 4,
       inRepair: 1,
       waiting: 3,
+      toNotify: 3,
+      notPicked: 0,
       waitingValue: 450,
       waitingWithoutPrice: 1,
       old: 1,
@@ -211,7 +215,6 @@ describe('cuentas (sin base)', () => {
     expect(s.parts.usedPieces).toBe(2)
     expect(s.parts.usedLinkedPieces).toBe(2)
     expect(s.parts.stockPieces).toBe(5)
-    expect(s.totals).toEqual({ in: 2400, out: 2250, net: 150 })
   })
 
   it('"Todo" no tiene fechas y los grupos chicos se juntan en "Otros"', () => {

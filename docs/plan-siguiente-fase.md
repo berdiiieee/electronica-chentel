@@ -407,6 +407,21 @@ La auditoría de la 1.0.8 está en [auditoria-ux-1.0.8.md](auditoria-ux-1.0.8.md
 
 **Pruebas:** `npm test` 332 y e2e nuevos `c-corregir`, `c-pantallas`, `c-nueva-nota-listas` y `c-liga-90-dias`. No se corrieron `empacada` ni `d-importar-anterior`. Falta confirmar en Windows, con los números que fallaron, que ya no diga "no tiene WhatsApp".
 
+## 2.14 Etapa D de la 1.1.0 (31 dic 2026)
+
+- **Fechas:** `lib/period.ts` (día, semana desde lunes, mes, año) y `components/common/PeriodPicker.tsx`.
+  Se usan en Notas, Estadísticas, Vendidos, Historial y la barra de pendientes. En "Entregados" la
+  fecha es la de entrega; en lo demás, la de recibido. Al buscar se busca en todas las fechas.
+- **Pendientes:** `countShop` (`server/src/lib/shop.ts`) cuenta igual para Estadísticas y para
+  `GET /service-notes/pending`, que no trae dinero ni pide PIN. La barra junta los avisos que no
+  salieron y los recordatorios. En el menú se queda la campana de recordatorios, sin número de
+  pendientes (así lo pidió el usuario).
+- **Estadísticas:** primero el taller. Se quitaron "Se gastó en compras" y "Entró menos lo que se
+  compró"; la gráfica es solo de reparaciones y "Mis productos y Partes" va cerrada hasta abajo.
+- **Colores:** franja de 6 px, fondos más marcados y días en ámbar (más de 7) o naranja (más de 15).
+  Aprobados por el usuario. Contraste más bajo medido en la lista: 5.26:1.
+- **Pruebas:** `period.test.ts`, `pending.test.ts` y el recorrido `c-pendientes-calendario`.
+
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
 - **SQLite local**, sin servidor externo. ~~Empezar de cero~~ **Cambió (sesión 2):** el usuario pidió traer los clientes y las notas del programa anterior (base de Access), las viejas tal cual, y que el folio siga después del último (sección 2.4).

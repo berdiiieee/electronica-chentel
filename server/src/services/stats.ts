@@ -1,5 +1,6 @@
 import prisma from '../lib/prisma'
-import { computeStats, type Range, type Stats } from '../lib/stats'
+import { computeStats, type Stats } from '../lib/stats'
+import type { Range } from '../lib/shop'
 
 const LIVE = { deletedAt: null }
 const num = (d: unknown): number => Number(d)
@@ -18,6 +19,8 @@ export async function loadStats(range: Range, now: Date = new Date()): Promise<S
         estimatedCost: true,
         readyAt: true,
         deliveredAt: true,
+        notifiedAt: true,
+        remindedAt: true,
         abandonedAt: true,
         originalItemId: true,
         repairedBy: { select: { name: true } },
@@ -86,6 +89,8 @@ export async function loadStats(range: Range, now: Date = new Date()): Promise<S
         receivedAt: i.note.date,
         readyAt: i.readyAt,
         deliveredAt: i.deliveredAt,
+        notifiedAt: i.notifiedAt,
+        remindedAt: i.remindedAt,
         abandonedAt: i.abandonedAt,
         warranty: !!i.originalItemId,
         uses: i.partUses.map((u) => ({ quantity: u.quantity, unitCost: numOrNull(u.unitCost) }))

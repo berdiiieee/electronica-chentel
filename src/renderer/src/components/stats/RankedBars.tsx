@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react'
 import { money0, type StatsGroup } from '@/lib/stats'
-import { SERIES } from './MonthlyChart'
+import { BAR } from './MonthlyChart'
 
 /**
  * Barras horizontales, de la más grande a la más chica, de un solo color (todo es de
@@ -45,7 +45,7 @@ export function RankedBars({
                         // Deja lugar para la cifra en la punta
                         width: `calc((100% - 6.5rem) * ${pct / 100})`,
                         minWidth: 4,
-                        background: SERIES.repairs.color
+                        background: BAR
                       }}
                       aria-hidden
                     />

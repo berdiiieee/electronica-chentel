@@ -7,6 +7,7 @@ const router = Router()
 
 router.get('/', notes.listNotes)
 router.get('/counts', notes.countNotes)
+router.get('/pending', notes.pendingNotes)
 router.get('/reminders', messages.listReminders)
 router.get('/failed-notices', messages.listFailedNotices)
 router.get('/:id', notes.getNote)

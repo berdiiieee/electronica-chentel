@@ -33,39 +33,39 @@ interface StatusInfo {
 export const NOTE_STATUS_INFO: Record<NoteStatus, StatusInfo> = {
   pending: {
     label: 'En taller',
-    className: 'bg-amber-50 text-amber-800 border-amber-300',
+    className: 'bg-amber-200 text-amber-950 border-amber-500',
     icon: Wrench
   },
   completed: {
     label: 'Listo para entregar',
-    className: 'bg-blue-50 text-blue-800 border-blue-300',
+    className: 'bg-blue-200 text-blue-950 border-blue-500',
     icon: CircleCheckBig
   },
   delivered: {
     label: 'Entregado',
-    className: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+    className: 'bg-emerald-200 text-emerald-950 border-emerald-500',
     icon: PackageCheck
   },
   unrepairable: {
     label: 'No tiene arreglo',
-    className: 'bg-gray-100 text-gray-800 border-gray-300',
+    className: 'bg-gray-200 text-gray-900 border-gray-400',
     icon: Ban
   },
   /** Por dentro es "sin arreglo" (se le regresa sin reparar), pero no porque no se pudiera */
   declined: {
     label: 'No quiso reparar',
-    className: 'bg-gray-100 text-gray-800 border-gray-300',
+    className: 'bg-gray-200 text-gray-900 border-gray-400',
     icon: HandCoins
   },
   cancelled: {
     label: 'Cancelado',
-    className: 'bg-red-50 text-red-800 border-red-300',
+    className: 'bg-red-100 text-red-900 border-red-400',
     icon: CircleX
   },
   /** No lo recogieron: se quedó en el taller (para partes o venta) */
   abandoned: {
     label: 'Se quedó en el taller',
-    className: 'bg-stone-100 text-stone-800 border-stone-300',
+    className: 'bg-stone-200 text-stone-900 border-stone-400',
     icon: Archive
   }
 }
@@ -74,7 +74,7 @@ export function getNoteStatusInfo(status: string): StatusInfo {
   return (
     NOTE_STATUS_INFO[status as NoteStatus] ?? {
       label: status,
-      className: 'bg-gray-100 text-gray-800 border-gray-300',
+      className: 'bg-gray-200 text-gray-900 border-gray-400',
       icon: Clock
     }
   )

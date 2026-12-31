@@ -144,7 +144,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
   await js(`location.hash = '#/notes'`)
   await waitFor(`document.body.innerText.includes('1 aviso no salió')`, 'el aviso en Notas')
   await shot('av6-notas')
-  await click('Ver cuál')
+  await click('1 aviso no salió')
   await waitFor(`!!${front}?.innerText.includes('${a.ticketNumber}')`, 'la lista de avisos')
   await shot('av7-lista')
   await click('Ya le avisé', front)

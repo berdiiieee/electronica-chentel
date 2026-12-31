@@ -189,7 +189,7 @@ describe('avisos que no salieron', () => {
     expect(await failedNotices(note.id)).toEqual([])
     await failMessage(id)
     expect(await failedNotices(note.id)).toMatchObject([{ id, kind: 'ready' }])
-    const counts = await s.req<{ failedNotices: number }>('GET', '/api/service-notes/counts')
+    const counts = await s.req<{ failedNotices: number }>('GET', '/api/service-notes/pending')
     expect(counts.data.failedNotices).toBeGreaterThan(0)
 
     await s.req('POST', `${url}/messages/${id}/dismiss`)

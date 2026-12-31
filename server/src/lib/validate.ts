@@ -48,6 +48,17 @@ export const phone10 = z
   .transform((v) => v.replace(/\D/g, ''))
   .refine((v) => v.length === 10, 'El teléfono debe tener 10 dígitos')
 
+/** Un periodo en la liga: ?from=…&to=… (`to` no se incluye). Sin fechas: desde siempre. */
+const isoDate = z
+  .string()
+  .datetime({ offset: true, message: 'Fecha inválida' })
+  .transform((s) => new Date(s))
+  .optional()
+export const rangeFields = { from: isoDate, to: isoDate }
+export const validRange = (q: { from?: Date; to?: Date }): boolean =>
+  !q.from || !q.to || q.from < q.to
+export const RANGE_ERROR = { message: 'La fecha de inicio debe ser antes de la final' }
+
 export const phoneCountry = z.enum(['mx', 'us']).default('mx')
 
 export const NOTE_STATUSES = [
