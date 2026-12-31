@@ -44,6 +44,7 @@ import { useLeaveGuard } from '@/hooks/use-leave-guard'
 import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
 import { useBreadcrumb } from '@/lib/breadcrumb'
+import { GO_BACK } from '@/lib/list-place'
 import { useLiveRefresh } from '@/lib/system'
 import { formatDate, formatDateTime, formatMoney, joinEs } from '@/lib/format'
 import { codeOf, daysSince, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
@@ -626,7 +627,7 @@ export default function NoteDetail(): ReactElement {
     if (res === null) return
     toast({ title: `${current.ticketNumber} se mandó a la Papelera` })
     unsaved.current.clear()
-    navigate('/notes')
+    navigate('/notes', { state: GO_BACK })
   }
 
   /* ---------------- pantalla ---------------- */

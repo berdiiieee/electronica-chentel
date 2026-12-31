@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Loader2, Search, UserPlus, X } from 'lucide-react'
 import { InfoBar } from '@/components/common/InfoBar'
 import { LoadError } from '@/components/common/LoadError'
@@ -20,6 +20,7 @@ import { ClientsTable, type ClientRow } from '@/components/clients/ClientsTable'
 import { useLiveRefresh } from '@/lib/system'
 import { api, ApiError } from '@/lib/api'
 import { PHONE_LENGTH, phoneDigits } from '@/lib/phone'
+import { rememberPlace, useListPlace } from '@/lib/list-place'
 import { useOpenOnly } from '@/lib/use-open-only'
 import { usePhoneInput } from '@/lib/use-phone-input'
 import { toast } from '@/hooks/use-toast'
@@ -29,10 +30,18 @@ import { TableScroll } from '@/components/common/TableScroll'
 
 const SHOW_STEP = 100
 
+const LIST = '/clients'
+
+/** "Clientes" en el menú empieza limpio, también si ya se está aquí */
 export default function Clients(): ReactElement {
+  return <ClientsList key={useLocation().key} />
+}
+
+function ClientsList(): ReactElement {
   const navigate = useNavigate()
-  const [search, setSearch] = useState('')
-  const [query, setQuery] = useState('')
+  const place = useListPlace(LIST)
+  const [search, setSearch] = useState(place.search)
+  const [query, setQuery] = useState(place.search.trim())
   const [clients, setClients] = useState<ClientRow[]>([])
   /** De qué búsqueda son los que hay (mientras llegan los nuevos se quedan los de antes) */
   const [loadedQuery, setLoadedQuery] = useState<string | null>(null)
@@ -40,7 +49,8 @@ export default function Clients(): ReactElement {
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
   // Se dibujan de 100 en 100 (al bajar se agregan más) para que no se trabe con miles
-  const [shown, setShown] = useState(SHOW_STEP)
+  const [drawn, setDrawn] = useState({ query, rows: Math.max(place.shown, SHOW_STEP) })
+  const shown = drawn.query === query ? drawn.rows : SHOW_STEP
   const searchRef = useRef<HTMLInputElement>(null)
   const requestId = useRef(0)
 
@@ -48,6 +58,10 @@ export default function Clients(): ReactElement {
     const t = setTimeout(() => setQuery(search.trim()), 300)
     return () => clearTimeout(t)
   }, [search])
+  useEffect(() => rememberPlace(LIST, { search }), [search])
+  useEffect(() => rememberPlace(LIST, { shown }), [shown])
+  // Al regresar, lo buscado queda marcado: al teclear otra cosa se reemplaza
+  useEffect(() => searchRef.current?.select(), [])
 
   const load = useCallback(
     (silent: boolean): void => {
@@ -60,7 +74,6 @@ export default function Clients(): ReactElement {
           if (id !== requestId.current) return
           setClients(rows)
           setLoadedQuery(query)
-          if (!silent) setShown(SHOW_STEP)
           setError('')
         })
         .catch((err) => {
@@ -148,10 +161,12 @@ export default function Clients(): ReactElement {
           </p>
           <TableScroll
             key={query}
+            list={LIST}
+            view={query}
             rows={Math.min(shown, clients.length)}
             busy={!upToDate}
             hasMore={clients.length > shown}
-            onEndReached={() => setShown((n) => n + SHOW_STEP)}
+            onEndReached={() => setDrawn({ query, rows: shown + SHOW_STEP })}
           >
             <ClientsTable clients={clients.slice(0, shown)} />
           </TableScroll>

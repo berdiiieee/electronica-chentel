@@ -46,6 +46,19 @@ export function itemMissing(item: DraftItem): string[] {
   return out
 }
 
+/** Id del campo en la pantalla (DeviceCard) */
+export const itemFieldId = (
+  item: Pick<DraftItem, 'key'>,
+  field: 'device' | 'brand' | 'defect' | 'accessories'
+): string => `item-${item.key}-${field}`
+
+/** El primer campo que le falta, o null si ya está completo */
+export function firstMissingField(item: DraftItem): 'device' | 'brand' | 'defect' | null {
+  if (!item.deviceType.trim()) return 'device'
+  if (!item.brand.trim()) return 'brand'
+  return item.defect.trim() ? null : 'defect'
+}
+
 export function itemHasData(item: DraftItem): boolean {
   return [
     item.deviceType,

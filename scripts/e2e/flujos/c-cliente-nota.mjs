@@ -45,7 +45,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
   }
   /** Llena el aparato (el cursor ya está ahí) y guarda */
   const saveNote = async () => {
-    check((await focused()) === 'Tipo de aparato', 'el cursor pasa solo al aparato')
+    check((await focused()).endsWith('-device'), 'el cursor pasa solo al aparato')
     await cdp('Input.insertText', { text: 'laptop' })
     await sleep(200)
     await key('Enter')
@@ -235,7 +235,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
   )
   await sleep(300)
   check((await value(PHONE)) === '000 003 0001', 'y su último teléfono')
-  check((await focused()) === 'Tipo de aparato', 'con el cursor en el aparato')
+  check((await focused()).endsWith('-device'), 'con el cursor en el aparato')
   await js(`location.hash = '#/notes'`)
   await sleep(300)
   await js(

@@ -23,10 +23,10 @@ import { ListAutocomplete } from '@/components/common/ListAutocomplete'
 import { MoneyInput } from '@/components/common/MoneyInput'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { normalizeText } from '@/lib/format'
 import { listEdit } from '@/lib/hidden-suggestions'
 import { useLiveRefresh } from '@/lib/system'
-import { useDeviceResolver, type DraftItem } from './draft-item'
+import { focusField, focusNextInput } from '@/lib/focus'
+import { itemFieldId, useDeviceResolver, type DraftItem } from './draft-item'
 import type { DeviceSuggestions, DeviceTypeResponse } from '@/types'
 
 /** Botones grandes: los aparatos que más llegan al taller (valor = nombre en el catálogo). */
@@ -53,8 +53,8 @@ interface DeviceCardProps {
   onDeviceTypesChange: () => void
   onChange: (patch: Partial<DraftItem>) => void
   onRemove?: () => void
-  /** A dónde pasar el foco al terminar la falla (normalmente "Guardar") */
-  onDefectDone: () => void
+  /** Terminó con este aparato: pasar a lo que sigue (otro aparato, quién recibió o Guardar) */
+  onDone: () => void
   /** Recibe el campo del aparato (para poner el foco ahí desde afuera) */
   onDeviceInput?: (el: HTMLInputElement | null) => void
   /** Número de la primera sección (2 con la nota normal) */
@@ -73,7 +73,7 @@ export function DeviceCard({
   onDeviceTypesChange,
   onChange,
   onRemove,
-  onDefectDone,
+  onDone,
   onDeviceInput,
   firstNumber
 }: Readonly<DeviceCardProps>): ReactElement {
@@ -141,21 +141,14 @@ export function DeviceCard({
     loadSuggestions
   )
 
-  function changeDevice(text: string): void {
-    const before = resolveDevice(item.deviceType) ?? item.deviceType.trim()
-    const after = resolveDevice(text) ?? text.trim()
-    if (normalizeText(before) !== normalizeText(after))
-      onChange({ deviceType: text, brand: '', defect: '' })
-    else onChange({ deviceType: text })
-  }
-
+  // Corregir el aparato no borra la marca ni la falla ya escritas
   function pickDeviceTile(value: string): void {
     if (value === OTHER_TILE) {
-      changeDevice('')
+      onChange({ deviceType: '' })
       localDeviceInput?.focus()
       return
     }
-    changeDevice(value)
+    onChange({ deviceType: value })
     setTimeout(() => brandInput?.focus(), 0)
   }
 
@@ -168,6 +161,10 @@ export function DeviceCard({
   const defectChips = (suggestions?.defects ?? []).slice(0, QUICK_CHIPS)
   const accessories = suggestions?.accessories ?? []
   const idPrefix = `item-${item.key}`
+  /** De la falla se sigue a "¿Dejó algo más?" */
+  const toAccessories = (): void => {
+    focusField(itemFieldId(item, 'accessories'))
+  }
 
   const body = (
     <>
@@ -188,10 +185,11 @@ export function DeviceCard({
               onChange={pickDeviceTile}
             />
             <Autocomplete
+              id={itemFieldId(item, 'device')}
               aria-label="Tipo de aparato"
               inputRef={setDeviceRef}
               value={item.deviceType}
-              onChange={changeDevice}
+              onChange={(deviceType) => onChange({ deviceType })}
               suggestions={deviceNames}
               edit={editDevices}
               searchText={deviceSearchText}
@@ -254,7 +252,7 @@ export function DeviceCard({
               value={item.defect}
               onChange={(v) => {
                 onChange({ defect: v })
-                setTimeout(onDefectDone, 0)
+                setTimeout(toAccessories, 0)
               }}
               onRemove={editDefects.remove}
             />
@@ -267,7 +265,7 @@ export function DeviceCard({
             suggestions={suggestions?.defects ?? []}
             edit={editDefects}
             placeholder={defectChips.length > 0 ? '…o describe la falla' : 'Describe la falla'}
-            onEnter={onDefectDone}
+            onEnter={toAccessories}
             newHint={(v) => `“${v}” se agregará como falla nueva`}
           />
         </div>
@@ -294,7 +292,7 @@ export function DeviceCard({
               ? `Ej. ${accessories.slice(0, 3).join(', ')}`
               : 'Ej. cargador, control, funda'
           }
-          onEnter={onDefectDone}
+          onEnter={onDone}
         />
       </Section>
 
@@ -322,7 +320,14 @@ export function DeviceCard({
           />
         </button>
         {item.moreOpen && (
-          <div className="flex flex-col gap-5 border-t border-border px-6 py-5">
+          <div
+            className="flex flex-col gap-5 border-t border-border px-6 py-5"
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return
+              e.preventDefault()
+              if (!focusNextInput(e.currentTarget, e.target)) onDone()
+            }}
+          >
             <div className="grid grid-cols-3 gap-5">
               <Field label="Modelo" htmlFor={`${idPrefix}-model`}>
                 <Input

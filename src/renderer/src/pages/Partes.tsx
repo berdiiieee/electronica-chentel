@@ -95,10 +95,14 @@ export default function Partes(): ReactElement {
   const words = searchWords(search)
   const matching = groups.filter((g) => words.every((w) => g.key.includes(w)))
   const counts = {
-    available: matching.filter((g) => g.total > 0).length,
-    out: matching.filter((g) => g.total === 0).length
+    available: groups.filter((g) => g.total > 0).length,
+    out: groups.filter((g) => g.total === 0).length
   }
-  const shown = matching.filter((g) => (tab === 'available' ? g.total > 0 : g.total === 0))
+  // Al buscar salen todas, para que no parezca que no hay algo que solo está agotado
+  const searching = words.length > 0
+  const inStock = matching.filter((g) => g.total > 0)
+  const outOfStock = matching.filter((g) => g.total === 0)
+  const shown = searching ? [...inStock, ...outOfStock] : tab === 'available' ? inStock : outOfStock
 
   function replace(updated: Part): void {
     setParts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
@@ -191,13 +195,26 @@ export default function Partes(): ReactElement {
         </Button>
       </div>
 
-      <StatusTabs
-        tabs={TABS}
-        value={tab}
-        onChange={setTab}
-        label="Existencia de las partes"
-        counts={(loading || error) && parts.length === 0 ? null : counts}
-      />
+      {searching ? (
+        <p className="text-base text-muted-foreground">
+          Buscando “{search.trim()}” en todas las partes, también las agotadas.{' '}
+          <button
+            type="button"
+            className="cursor-pointer font-semibold text-foreground underline underline-offset-4 hover:text-primary-hover"
+            onClick={() => setSearch('')}
+          >
+            Quitar búsqueda
+          </button>
+        </p>
+      ) : (
+        <StatusTabs
+          tabs={TABS}
+          value={tab}
+          onChange={setTab}
+          label="Existencia de las partes"
+          counts={(loading || error) && parts.length === 0 ? null : counts}
+        />
+      )}
 
       {error && !loading && <LoadError error={error} onRetry={() => void load()} />}
 
@@ -208,15 +225,15 @@ export default function Partes(): ReactElement {
       ) : shown.length === 0 ? (
         !(error && parts.length === 0) && (
           <div className="rounded-2xl border border-dashed border-border px-6 py-14 text-center text-lg text-muted-foreground">
-            {words.length > 0
-              ? `No hay partes ${tab === 'available' ? 'disponibles' : 'agotadas'} que coincidan con “${search.trim()}”.`
+            {searching
+              ? `No hay partes que coincidan con “${search.trim()}”.`
               : tab === 'available'
                 ? 'No hay partes disponibles.'
                 : 'No hay partes agotadas.'}
           </div>
         )
       ) : (
-        <TableScroll key={tab} rows={shown.length}>
+        <TableScroll key={searching ? 'q' : tab} rows={shown.length}>
           <table className={TABLE} aria-label="Partes">
             <colgroup>
               <col />

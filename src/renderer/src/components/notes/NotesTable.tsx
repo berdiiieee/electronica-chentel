@@ -28,8 +28,13 @@ const ROW_TONE: Record<string, string> = {
   abandoned: 'border-l-stone-400 text-muted-foreground'
 }
 
-/** Costo de la nota: el final si ya lo hay; si no, el de revisión (en gris, "rev."). */
+/**
+ * Costo de la nota: el final si ya lo hay; si no, el de revisión (en gris, "rev."). Lo que regresó
+ * por garantía y no se cobra dice "Garantía", no "$0.00".
+ */
 function CostCell({ note }: Readonly<{ note: ServiceNote }>): ReactElement {
+  if (note.items.every((i) => i.rework && !Number(i.finalCost ?? i.estimatedCost)))
+    return <span className="text-muted-foreground">Garantía</span>
   const finals = note.items.map((i) => i.finalCost).filter((v): v is number => v != null)
   if (finals.length) return <>{formatMoney(finals.reduce((a, b) => a + Number(b), 0))}</>
   const est = note.items.map((i) => i.estimatedCost).filter((v): v is number => v != null)

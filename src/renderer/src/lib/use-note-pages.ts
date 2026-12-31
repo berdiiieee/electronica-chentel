@@ -24,7 +24,11 @@ const errorText = (err: unknown, fallback: string): string =>
  * `filter` son los parámetros de /service-notes sin limit ni cursor; si cambia,
  * se empieza de nuevo.
  */
-export function useNotePages(filter: string | null): {
+export function useNotePages(
+  filter: string | null,
+  /** Al regresar a la lista: qué filtro tenía y hasta qué nota ya se había bajado */
+  resume?: { view: string; through: string | null }
+): {
   notes: ServiceNote[]
   /** Las notas ya son las de `filter` (al cambiarlo se quedan las de antes mientras llegan) */
   ready: boolean
@@ -32,6 +36,8 @@ export function useNotePages(filter: string | null): {
   loadingMore: boolean
   hasMore: boolean
   error: string
+  /** La última nota cargada, para seguir desde ahí al regresar */
+  through: string | null
   loadMore: () => void
   refresh: () => void
   /** Vuelve a pedir lo que falló (la primera página o las siguientes) */
@@ -53,6 +59,8 @@ export function useNotePages(filter: string | null): {
   const next = useRef<string | null>(null)
   const last = useRef<string | null>(null)
   const busyMore = useRef(false)
+  /** Solo para la primera carga: al cambiar de pestaña se empieza con las primeras 50 */
+  const resumeAt = useRef(resume)
   const queue = useRef<Promise<void>>(Promise.resolve())
 
   const url = useCallback(
@@ -81,6 +89,32 @@ export function useNotePages(filter: string | null): {
     queue.current = queue.current.then(task).catch(() => undefined)
   }, [])
 
+  /**
+   * Todo hasta `target` (aunque hayan llegado notas nuevas arriba), o la primera página si no se
+   * dice. El servidor da hasta 1,000 por vez: se sigue pidiendo para no recortar la lista.
+   */
+  const fetchThrough = useCallback(
+    async (target: string | null, current: () => boolean): Promise<NotePage> => {
+      const extra: Record<string, string> = target ? { through: target } : {}
+      let page = await api<NotePage>(url(extra))
+      const all = { ...page }
+      while (
+        target &&
+        page.nextCursor &&
+        page.notes.length > 0 &&
+        cursorOf(page.notes) !== target
+      ) {
+        if (!current()) break
+        page = await api<NotePage>(url({ ...extra, cursor: page.nextCursor }))
+        if (page.notes.length === 0) break
+        all.notes = [...all.notes, ...page.notes]
+        all.nextCursor = page.nextCursor
+      }
+      return all
+    },
+    [url]
+  )
+
   // Primera página: cada vez que cambia el filtro
   useEffect(() => {
     if (filter === null) return
@@ -92,12 +126,15 @@ export function useNotePages(filter: string | null): {
     const t = setTimeout(() => {
       setLoading(true)
       setError('')
-      api<NotePage>(url())
+      const at = resumeAt.current
+      if (at?.view !== filter) resumeAt.current = undefined
+      fetchThrough(at?.view === filter ? at.through : null, () => g === gen.current)
         .then((page) => {
           if (g !== gen.current) return
           apply(page, false)
           setLoadedFilter(filter)
           loaded.current = true
+          resumeAt.current = undefined
         })
         .catch((err) => {
           if (g !== gen.current) return
@@ -112,7 +149,7 @@ export function useNotePages(filter: string | null): {
         })
     }, 0)
     return () => clearTimeout(t)
-  }, [filter, url, apply, attempt])
+  }, [filter, fetchThrough, apply, attempt])
 
   const refresh = useCallback((): void => {
     // La primera página falló: con el cambio (o al volver la conexión) se pide otra vez
@@ -124,30 +161,13 @@ export function useNotePages(filter: string | null): {
     serial(async () => {
       if (g !== gen.current || !loaded.current) return
       try {
-        // Todo hasta la última ya cargada (aunque hayan llegado notas nuevas arriba). El
-        // servidor da hasta 1,000 por vez: se sigue pidiendo para no recortar la lista
-        const target = last.current
-        const extra: Record<string, string> = target ? { through: target } : {}
-        let page = await api<NotePage>(url(extra))
-        const all = { ...page }
-        while (
-          target &&
-          page.nextCursor &&
-          page.notes.length > 0 &&
-          cursorOf(page.notes) !== target
-        ) {
-          if (g !== gen.current) return
-          page = await api<NotePage>(url({ ...extra, cursor: page.nextCursor }))
-          if (page.notes.length === 0) break
-          all.notes = [...all.notes, ...page.notes]
-          all.nextCursor = page.nextCursor
-        }
+        const all = await fetchThrough(last.current, () => g === gen.current)
         if (g === gen.current) apply(all, false)
       } catch {
         // La siguiente recarga lo vuelve a intentar
       }
     })
-  }, [serial, url, apply])
+  }, [serial, fetchThrough, apply])
 
   const loadMore = useCallback((): void => {
     if (busyMore.current || !next.current) return
@@ -182,6 +202,7 @@ export function useNotePages(filter: string | null): {
     loadingMore,
     hasMore,
     error,
+    through: cursorOf(notes),
     loadMore,
     refresh,
     retry

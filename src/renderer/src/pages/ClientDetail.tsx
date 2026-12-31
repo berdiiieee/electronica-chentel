@@ -16,6 +16,7 @@ import { MissingFields } from '@/components/common/MissingFields'
 import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
 import { useBreadcrumb } from '@/lib/breadcrumb'
+import { GO_BACK } from '@/lib/list-place'
 import { useLiveRefresh } from '@/lib/system'
 import { formatPhone, onlyDigits } from '@/lib/format'
 import { PHONE_LENGTH } from '@/lib/phone'
@@ -137,7 +138,7 @@ export default function ClientDetail(): ReactElement {
       await api(`/clients/${client.id}`, { method: 'DELETE' })
       toast({ title: `${client.name} se mandó a la Papelera` })
       removed.current = true
-      navigate('/clients')
+      navigate('/clients', { state: GO_BACK })
     } catch (err) {
       toast({
         title: 'No se pudo borrar',

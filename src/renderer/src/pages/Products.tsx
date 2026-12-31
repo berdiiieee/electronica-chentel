@@ -17,7 +17,7 @@ import {
 import { useConfirm } from '@/hooks/use-confirm'
 import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
-import { PRODUCT_STATUS_LABEL, type ProductStatus } from '@/lib/products'
+import type { ProductStatus } from '@/lib/products'
 import { useLiveRefresh } from '@/lib/system'
 import type { Product } from '@/types'
 import { pageClass } from '@/components/layout/page-layout'
@@ -109,7 +109,8 @@ export default function Products(): ReactElement {
       before ? prev.map((p) => (p.id === updated.id ? updated : p)) : [updated, ...prev]
     )
     const moved = !query && updated.status !== tab && (!before || before.status !== updated.status)
-    const where = PRODUCT_STATUS_LABEL[updated.status as ProductStatus]
+    // El nombre de la pestaña, tal como se lee arriba ("Vendidos")
+    const where = TABS.find((t) => t.value === updated.status)?.label
     toast({
       title: message,
       description: moved ? `Ahora está en “${where}”.` : undefined,

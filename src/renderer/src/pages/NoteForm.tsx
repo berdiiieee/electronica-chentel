@@ -14,6 +14,8 @@ import { ClientFields } from '@/components/notes/ClientFields'
 import { DeviceCard } from '@/components/notes/DeviceCard'
 import {
   emptyItem,
+  firstMissingField,
+  itemFieldId,
   itemHasData,
   itemMissing,
   useDeviceResolver,
@@ -24,6 +26,8 @@ import { useNoteClient } from '@/components/notes/use-note-client'
 import { DETAIL_WIDTH, pageClass } from '@/components/layout/page-layout'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { focusChoice, focusField } from '@/lib/focus'
+import { GO_BACK } from '@/lib/list-place'
 import { cleanList, formatMoney, formatPhone } from '@/lib/format'
 import {
   chooseClient,
@@ -45,6 +49,10 @@ import type { DeviceTypeResponse, ServiceNote, Technician } from '@/types'
 
 const MAX_ITEMS = 10
 const LETTERS = 'ABCDEFGHIJ'
+/** Ids en la pantalla, para llevar el cursor */
+const RECEIVED = 'note-received'
+const DEPOSIT = 'note-deposit'
+const NO_RECEIVER = 'quién recibió'
 
 interface CreatedNote {
   note: ServiceNote
@@ -180,10 +188,10 @@ export default function NoteForm(): ReactElement {
     if (multi) missing.push(`aparato ${LETTERS[i]}: ${m.join(', ')}`)
     else missing.push(...m)
   })
-  if (needsTechnician && !receivedById) missing.push('quién recibió')
+  if (needsTechnician && !receivedById) missing.push(NO_RECEIVER)
   const depositValue = deposit.trim() === '' ? null : Number(deposit)
-  if (depositValue != null && (!Number.isFinite(depositValue) || depositValue < 0))
-    missing.push('un anticipo válido')
+  const badDeposit = depositValue != null && (!Number.isFinite(depositValue) || depositValue < 0)
+  if (badDeposit) missing.push('un anticipo válido')
   const canSubmit = missing.length === 0 && !submitting
 
   const hasData =
@@ -191,6 +199,39 @@ export default function NoteForm(): ReactElement {
     client.phone !== '' ||
     items.some(itemHasData) ||
     deposit.trim() !== ''
+
+  /* ---------------- a dónde sigue el cursor ---------------- */
+
+  function focusItem(item: DraftItem): void {
+    const field = firstMissingField(item) ?? 'device'
+    if (!item.collapsed) {
+      focusField(itemFieldId(item, field))
+      return
+    }
+    updateItem(item.key, { collapsed: false })
+    setTimeout(() => focusField(itemFieldId(item, field)), 0)
+  }
+
+  /** Lo primero que falta, de arriba a abajo (F9 y al terminar); si no falta nada, "Guardar" */
+  function goToMissing(): void {
+    const item = items.find((it) => itemMissing(it).length > 0)
+    if (missingInClient) {
+      const ref = client.name.trim() === '' ? clientNameRef : clientPhoneRef
+      ref.current?.focus()
+    } else if (item) focusItem(item)
+    else if (needsTechnician && !receivedById) focusChoice(RECEIVED)
+    else if (badDeposit) focusField(DEPOSIT)
+    else saveButtonRef.current?.focus()
+  }
+
+  /** Terminó un aparato: sigue el próximo que esté a medias y luego quién recibió */
+  function afterItem(index: number): void {
+    const next = items.slice(index + 1).find((it) => itemMissing(it).length > 0)
+    if (next) focusItem(next)
+    // Con un solo técnico no hay nada que elegir
+    else if (technicians.length > 1 || (needsTechnician && !receivedById)) focusChoice(RECEIVED)
+    else goToMissing()
+  }
 
   /* ---------------- guardar ---------------- */
 
@@ -330,7 +371,7 @@ export default function NoteForm(): ReactElement {
             firstNumber={firstNumber}
             onChange={(patch) => updateItem(it.key, patch)}
             onRemove={multi ? () => removeItem(it.key) : undefined}
-            onDefectDone={() => saveButtonRef.current?.focus()}
+            onDone={() => afterItem(i)}
             onDeviceInput={(el) => {
               if (i === 0) firstDeviceRef.current = el
               if (i === items.length - 1) newDeviceRef.current = el
@@ -359,10 +400,17 @@ export default function NoteForm(): ReactElement {
         >
           {technicians.length > 0 ? (
             <ChoiceChips
+              id={RECEIVED}
               label="Técnico que recibió"
               options={technicians.map((t) => ({ value: t.id, label: t.name }))}
               value={receivedById}
-              onChange={setReceivedById}
+              onChange={(id) => {
+                setReceivedById(id)
+                // Era lo último: a "Guardar", que apenas se prende con esto. Si falta algo más, el
+                // cursor no brinca: pudo elegirse con el mouse antes que lo demás
+                if (missing.every((m) => m === NO_RECEIVER))
+                  setTimeout(() => saveButtonRef.current?.focus(), 0)
+              }}
             />
           ) : techniciansError ? (
             <LoadError
@@ -389,12 +437,19 @@ export default function NoteForm(): ReactElement {
 
         {/* Anticipo: casi nunca se pide, pero hay quien prefiere dejar algo */}
         <section className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-border bg-card px-6 py-4">
-          <label htmlFor="note-deposit" className="text-lg font-bold text-foreground">
+          <label htmlFor={DEPOSIT} className="text-lg font-bold text-foreground">
             ¿Dejó anticipo?{' '}
             <span className="text-base font-normal text-muted-foreground">Opcional</span>
           </label>
-          <div className="w-44">
-            <MoneyInput id="note-deposit" value={deposit} onChange={setDeposit} placeholder="0" />
+          <div
+            className="w-44"
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return
+              e.preventDefault()
+              goToMissing()
+            }}
+          >
+            <MoneyInput id={DEPOSIT} value={deposit} onChange={setDeposit} placeholder="0" />
           </div>
           <p className="text-base text-muted-foreground">
             {depositValue
@@ -427,7 +482,7 @@ export default function NoteForm(): ReactElement {
               <Button
                 variant="outline"
                 size="lg"
-                onClick={() => navigate('/notes')}
+                onClick={() => navigate('/notes', { state: GO_BACK })}
                 disabled={submitting}
               >
                 Cancelar
@@ -444,7 +499,7 @@ export default function NoteForm(): ReactElement {
             </div>
           </div>
           <div className="flex min-h-7 items-center gap-4">
-            <MissingFields missing={missing} />
+            <MissingFields missing={missing} onGo={goToMissing} />
             <p className="ml-auto text-sm text-muted-foreground">
               <Kbd>Enter</Kbd> pasa al siguiente campo
             </p>

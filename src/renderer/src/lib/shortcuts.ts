@@ -52,8 +52,14 @@ export function pressMain(): void {
   pressedAt = now
   const button = mainButton()
   if (button && !button.matches(':disabled')) button.click()
-  // Todavía no se puede: que se note qué falta (MissingFields)
-  else nudge((openDialog() ?? document.querySelector('main'))?.querySelector('[data-missing]'))
+  else {
+    // Todavía no se puede: que se note qué falta y, si se sabe dónde está, ir ahí (MissingFields)
+    const missing = (openDialog() ?? document.querySelector('main'))?.querySelector(
+      '[data-missing]'
+    )
+    nudge(missing)
+    missing?.querySelector('button')?.click()
+  }
 }
 
 /** Una sacudida corta: esto es lo que falta, o lo que hay que cerrar primero */

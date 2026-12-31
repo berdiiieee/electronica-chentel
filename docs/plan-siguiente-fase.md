@@ -393,6 +393,20 @@ Pedido del usuario (23 dic): "atajos para las cosas importantes, reasígnalos y 
 
 **Pruebas:** `npm test` 281 (nueva: `hidden-suggestions.test.ts`) y e2e nuevos `c-atajos`, `c-atajos-nota`, `c-quitar-de-listas`, `c-estadisticas` y `c-sin-arreglo`. Pasan todas las demás menos `empacada` y `d-importar-anterior`, que no se corrieron. En la Mac no se puede probar que en Windows ya no salga el menú en inglés.
 
+## 2.13 Sesión 10: auditoría de uso y versión 1.0.9
+
+La auditoría de la 1.0.8 está en [auditoria-ux-1.0.8.md](auditoria-ux-1.0.8.md) y el plan aprobado, con las decisiones del usuario, en [plan-1.0.9-y-1.1.0.md](plan-1.0.9-y-1.1.0.md). La **1.0.9** son sus etapas A (WhatsApp y precios), B (corregir errores) y C (Nueva nota y listas). Lo que sigue es la etapa D, que empieza la 1.1.0.
+
+**Dónde está lo nuevo:**
+
+- **Garantías:** `services/warranty-chain.ts` decide cuál vale (la de la última entrega) y si el equipo ya está otra vez adentro.
+- **Regresar una entrega o un anticipo:** `controllers/note-corrections.ts` y `services/deposit.ts`. Una venta: `undoSale` en `services/products.service.ts`.
+- **"El cliente no quiso"** se guarda como `unrepairable` + `declined`. En pantalla usa `shownStatus()` de `lib/notes.ts`, no `item.status`.
+- **Al regresar a una lista:** `lib/list-place.ts`. Las ligas para regresar llevan `state={GO_BACK}`; sin él, la lista empieza limpia.
+- **A dónde va el cursor en Nueva nota:** `goToMissing` y `afterItem` en `NoteForm.tsx`. F9 presiona el botón que va dentro de `data-missing`.
+
+**Pruebas:** `npm test` 332 y e2e nuevos `c-corregir`, `c-pantallas`, `c-nueva-nota-listas` y `c-liga-90-dias`. No se corrieron `empacada` ni `d-importar-anterior`. Falta confirmar en Windows, con los números que fallaron, que ya no diga "no tiene WhatsApp".
+
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
 - **SQLite local**, sin servidor externo. ~~Empezar de cero~~ **Cambió (sesión 2):** el usuario pidió traer los clientes y las notas del programa anterior (base de Access), las viejas tal cual, y que el folio siga después del último (sección 2.4).

@@ -185,7 +185,11 @@ export default function StatsPage(): ReactElement {
             <p className="text-base text-muted-foreground">
               De esos, {plural(shop.old, 'lleva', 'llevan')} más de 90 días sin entregar
               {shop.oldValue > 0 && <> ({money0(shop.oldValue)})</>}: revísalos en la{' '}
-              <Link to="/notes" className="text-foreground underline underline-offset-4">
+              <Link
+                to="/notes"
+                state={{ tab: 'old' }}
+                className="text-foreground underline underline-offset-4"
+              >
                 pestaña “+90 días”
               </Link>
               .

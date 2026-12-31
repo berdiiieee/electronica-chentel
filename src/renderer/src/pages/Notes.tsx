@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { BellRing, History, Loader2, MessageCircleWarning, Plus, Search, X } from 'lucide-react'
 import { InfoBar } from '@/components/common/InfoBar'
 import { LoadError } from '@/components/common/LoadError'
@@ -10,6 +10,7 @@ import { NotesTable } from '@/components/notes/NotesTable'
 import { RemindersDialog } from '@/components/notes/RemindersDialog'
 import { TableScroll } from '@/components/common/TableScroll'
 import { useNotePages } from '@/lib/use-note-pages'
+import { rememberPlace, useCameBack, useListPlace } from '@/lib/list-place'
 import { useOpenOnly } from '@/lib/use-open-only'
 import { StatusTabs, type TabOption } from '@/components/common/StatusTabs'
 import { useLiveRefresh } from '@/lib/system'
@@ -37,8 +38,9 @@ const TABS: TabOption<Tab>[] = [
 // La pestaña se recuerda mientras el programa está abierto; al abrirlo empieza en "Todas"
 const TAB_KEY = 'chentel-notes-tab'
 
-function savedTab(): Tab {
-  const v = sessionStorage.getItem(TAB_KEY)
+function savedTab(wanted?: string): Tab {
+  // Desde otra pantalla se puede pedir una pestaña ("+90 días" en Estadísticas)
+  const v = wanted ?? sessionStorage.getItem(TAB_KEY)
   return TABS.some((t) => t.value === v) ? (v as Tab) : 'all'
 }
 
@@ -54,11 +56,21 @@ type Counts = Record<
   failedNotices?: number
 }
 
+const LIST = '/notes'
+
+/** "Notas" en el menú empieza limpio, también si ya se está aquí */
 export default function Notes(): ReactElement {
+  return <NotesList key={useLocation().key} />
+}
+
+function NotesList(): ReactElement {
   const navigate = useNavigate()
-  const [tab, setTab] = useState<Tab>(savedTab)
-  const [search, setSearch] = useState('')
-  const [query, setQuery] = useState('')
+  const back = useCameBack()
+  const wantedTab = (useLocation().state as { tab?: string } | null)?.tab
+  const [tab, setTab] = useState<Tab>(() => savedTab(back ? undefined : wantedTab))
+  const place = useListPlace(LIST)
+  const [search, setSearch] = useState(place.search)
+  const [query, setQuery] = useState(place.search.trim())
   const [counts, setCounts] = useState<Counts | null>(null)
   const [showReminders, setShowReminders] = useState(false)
   const [showFailed, setShowFailed] = useState(false)
@@ -69,6 +81,10 @@ export default function Notes(): ReactElement {
     const t = setTimeout(() => setQuery(search.trim()), 300)
     return () => clearTimeout(t)
   }, [search])
+  useEffect(() => rememberPlace(LIST, { search }), [search])
+  useEffect(() => sessionStorage.setItem(TAB_KEY, tab), [tab])
+  // Al regresar, lo buscado queda marcado: al teclear otra cosa se reemplaza
+  useEffect(() => searchRef.current?.select(), [])
 
   const filter = useMemo(() => {
     const p = new URLSearchParams()
@@ -82,8 +98,11 @@ export default function Notes(): ReactElement {
     }
     return p.toString()
   }, [tab, query])
-  const { notes, ready, loading, loadingMore, hasMore, error, loadMore, refresh, retry } =
-    useNotePages(filter)
+  const { notes, ready, loading, loadingMore, hasMore, error, through, loadMore, refresh, retry } =
+    useNotePages(filter, place)
+  useEffect(() => {
+    if (ready) rememberPlace(LIST, { through })
+  }, [ready, through])
   const upToDate = ready && query === search.trim()
   const openOnly = useOpenOnly(
     search,
@@ -105,11 +124,6 @@ export default function Notes(): ReactElement {
     refresh()
     loadCounts()
   })
-
-  function chooseTab(next: Tab): void {
-    setTab(next)
-    sessionStorage.setItem(TAB_KEY, next)
-  }
 
   return (
     <div className={pageClass('list')}>
@@ -163,7 +177,7 @@ export default function Notes(): ReactElement {
         <StatusTabs
           tabs={TABS}
           value={tab}
-          onChange={chooseTab}
+          onChange={setTab}
           label="Estado de las notas"
           counts={counts && { ...counts, all: counts.total }}
         />
@@ -246,6 +260,8 @@ export default function Notes(): ReactElement {
       ) : (
         <TableScroll
           key={filter}
+          list={LIST}
+          view={filter}
           rows={notes.length}
           busy={!upToDate}
           hasMore={hasMore}

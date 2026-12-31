@@ -418,7 +418,18 @@ export function DeliverDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
-      <DialogContent className={WIDE}>
+      <DialogContent
+        className={WIDE}
+        // El cursor empieza en el primer precio que falte (o en el primero), no en "Se lleva todo"
+        onOpenAutoFocus={(e) => {
+          const first = noPrice[0] ?? chosen[0]
+          const input = first && document.getElementById(`deliver-price-${first.id}`)
+          if (!(input instanceof HTMLInputElement)) return
+          e.preventDefault()
+          input.focus()
+          input.select()
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="text-2xl">Entregar al cliente</DialogTitle>
           <DialogDescription className="text-base">

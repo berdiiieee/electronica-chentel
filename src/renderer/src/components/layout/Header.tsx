@@ -6,6 +6,7 @@ import { UpdateStatus } from './UpdateStatus'
 import { ActivityBar, ActivityText } from './ActivityIndicator'
 import { useVisibleActivity } from './use-visible-activity'
 import { AdminIndicator } from '@/components/admin/PinProvider'
+import { GO_BACK } from '@/lib/list-place'
 import { useCrumbs, type Crumb } from '@/lib/breadcrumb'
 
 const pageTitles: Record<string, string> = {
@@ -47,6 +48,7 @@ export function Header(): ReactElement {
       {back?.to && (
         <Link
           to={back.to}
+          state={GO_BACK}
           title={`Regresar a ${back.label} (Esc)`}
           aria-label={`Regresar a ${back.label}`}
           data-back-key
@@ -65,6 +67,7 @@ export function Header(): ReactElement {
               ) : c.to ? (
                 <Link
                   to={c.to}
+                  state={GO_BACK}
                   className="shrink-0 rounded-md text-muted-foreground transition-colors hover:text-foreground"
                 >
                   {c.label}

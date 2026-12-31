@@ -20,6 +20,8 @@ interface ChoiceChipsProps {
   /** "tile" = botones grandes con ícono; "chip" = botones compactos */
   variant?: 'tile' | 'chip'
   label: string
+  /** Para poner el cursor aquí desde afuera (ver focusChoice en lib/focus.ts) */
+  id?: string
   className?: string
 }
 
@@ -34,12 +36,14 @@ export function ChoiceChips({
   onRemove,
   variant = 'chip',
   label,
+  id,
   className
 }: Readonly<ChoiceChipsProps>): ReactElement {
   const selected = value?.trim().toLowerCase() ?? null
   const [menu, setMenu] = useState<RemoveAt | null>(null)
   return (
     <div
+      id={id}
       role="radiogroup"
       aria-label={label}
       className={cn(
