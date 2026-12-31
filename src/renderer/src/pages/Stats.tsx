@@ -240,7 +240,7 @@ export default function StatsPage(): ReactElement {
             </Row>
             <Row label="Entregados ya arreglados">{r.delivered.toLocaleString('es-MX')}</Row>
             <Row label="Piezas de Partes en lo entregado">{money0(r.partsCost)}</Row>
-            <Row label="Devueltos sin arreglo">{r.returnedUnrepaired.toLocaleString('es-MX')}</Row>
+            <Row label="Devueltos sin reparar">{r.returnedUnrepaired.toLocaleString('es-MX')}</Row>
             <Row label="Cobrado menos piezas">{money0(r.collected - r.partsCost)}</Row>
             <Row label="Tiempo típico para tenerlo listo">{daysText(r.daysToReady)}</Row>
             <Row label="Tiempo típico en que lo recogen">{daysText(r.daysToPickup)}</Row>
@@ -249,6 +249,7 @@ export default function StatsPage(): ReactElement {
               {r.warrantyPartsCost > 0 && <Muted> · {money0(r.warrantyPartsCost)} en piezas</Muted>}
             </Row>
             <Row label="Quedaron sin arreglo">{r.unrepairable.toLocaleString('es-MX')}</Row>
+            <Row label="No quisieron la reparación">{r.declined.toLocaleString('es-MX')}</Row>
             <Row label="No los recogieron (se quedaron)">
               {(r.abandoned ?? 0).toLocaleString('es-MX')}
             </Row>

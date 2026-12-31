@@ -14,6 +14,7 @@ import {
   phoneFor,
   phoneFromName,
   phoneOwner,
+  setNoPhone,
   typeName,
   typePhone,
   type NoteClient
@@ -273,5 +274,35 @@ describe('el cliente de la nota', () => {
       name: 'Sofía'
     })
     expect(chooseClient(name('sin nom'), nameless).name).toBe('')
+  })
+})
+
+describe('sin teléfono', () => {
+  const lupe = { ...EMPTY_CLIENT, name: 'Doña Lupe' }
+
+  it('con la casilla basta el nombre', () => {
+    expect(missingClient(lupe)).toBe('teléfono del cliente')
+    const s = setNoPhone(lupe, true)
+    expect(missingClient(s)).toBeNull()
+    expect(clientReady(s)).toBe(true)
+    expect(clientPayload(s)).toEqual({ newClient: { name: 'Doña Lupe' } })
+    expect(missingClient(setNoPhone(EMPTY_CLIENT, true))).toBe('nombre del cliente')
+  })
+
+  it('al escribir un número se quita la casilla', () => {
+    const s = typePhone(setNoPhone(lupe, true), '0000001234')
+    expect(s.noPhone).toBe(false)
+    expect(clientPayload(s)).toMatchObject({ newClient: { phone: '0000001234' } })
+  })
+
+  it('quien ya está registrado sin teléfono no obliga a ponerlo', () => {
+    const s = chooseClient(EMPTY_CLIENT, { id: 'c1', name: 'Doña Lupe', phone: null })
+    expect(clientReady(s)).toBe(true)
+    expect(clientPayload(s)).toEqual({ clientId: 'c1', clientName: 'Doña Lupe' })
+    // Y si trae uno, se le agrega
+    expect(clientPayload(typePhone(s, '0000001234'))).toMatchObject({
+      clientId: 'c1',
+      contactPhone: '0000001234'
+    })
   })
 })

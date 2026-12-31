@@ -13,6 +13,8 @@ import { isItemClosed, isItemWaitingPickup, oldInShopCutoff } from './note-statu
 
 export interface StatsItem {
   status: string
+  /** Sin arreglo porque el cliente no quiso la reparación */
+  declined?: boolean
   deviceType: string | null
   technician: string | null
   finalCost: number | null
@@ -129,6 +131,8 @@ export interface Stats {
     /** Días típicos desde que queda listo hasta que lo recogen */
     daysToPickup: number | null
     unrepairable: number
+    /** El cliente no quiso la reparación (no cuentan como sin arreglo) */
+    declined: number
     warrantyReturns: number
     warrantyPartsCost: number
     byTechnician: Group[]
@@ -270,6 +274,7 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
   let withCostCount = 0
   let partsCost = 0
   let unrepairable = 0
+  let declined = 0
   let abandoned = 0
   let warrantyReturns = 0
   let warrantyPartsCost = 0
@@ -300,7 +305,10 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
     if (item.status === 'abandoned' && inRange(item.abandonedAt, r)) abandoned += 1
     if (item.status !== 'cancelled' && inRange(item.readyAt, r)) {
       toReady.push(days(item.receivedAt, item.readyAt as Date))
-      if (item.status === 'unrepairable') unrepairable += 1
+      if (item.status === 'unrepairable') {
+        if (item.declined) declined += 1
+        else unrepairable += 1
+      }
     }
     if (item.deliveredAt && inRange(item.deliveredAt, r) && item.status !== 'cancelled') {
       const cost = item.finalCost ?? 0
@@ -478,6 +486,7 @@ export function computeStats(input: StatsInput, range: Range, now: Date = new Da
       daysToReady: median(toReady),
       daysToPickup: median(toPickup),
       unrepairable,
+      declined,
       warrantyReturns,
       warrantyPartsCost: round(warrantyPartsCost),
       byTechnician: topGroups(byTech),

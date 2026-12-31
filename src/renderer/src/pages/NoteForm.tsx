@@ -32,7 +32,7 @@ import {
   EMPTY_CLIENT,
   missingClient,
   phoneChecked,
-  phoneComplete,
+  phoneSettled,
   type ClientRecord
 } from '@/lib/note-client'
 import { codeOf, deviceLabel } from '@/lib/notes'
@@ -122,7 +122,7 @@ export default function NoteForm(): ReactElement {
           const chosen = chooseClient(EMPTY_CLIENT, c)
           setClient(chosen)
           // Si a su ficha le falta algo del programa anterior, primero eso
-          const next = !phoneComplete(chosen)
+          const next = !phoneSettled(chosen)
             ? clientPhoneRef
             : clientReady(chosen)
               ? firstDeviceRef
@@ -225,11 +225,11 @@ export default function NoteForm(): ReactElement {
           })),
           receivedById: receivedById ?? undefined,
           deposit: depositValue ? depositValue : undefined,
-          sendWhatsApp
+          sendWhatsApp: sendWhatsApp && !client.noPhone
         })
       })
       if (receivedById) setLastTechnicianId(receivedById)
-      setCreated({ note, sendWhatsApp, visit: location.key })
+      setCreated({ note, sendWhatsApp: sendWhatsApp && !client.noPhone, visit: location.key })
       // Vacía desde ya: otro F9 no debe guardar la misma nota dos veces
       clearForm()
     } catch (err) {
@@ -413,9 +413,15 @@ export default function NoteForm(): ReactElement {
           {error && <InfoBar tone="error">{error}</InfoBar>}
           <div className="flex items-center gap-5">
             <label className="flex cursor-pointer items-center gap-3 text-base font-semibold whitespace-nowrap text-foreground">
-              <Switch checked={sendWhatsApp} onCheckedChange={setSendWhatsApp} />
+              <Switch
+                checked={sendWhatsApp && !client.noPhone}
+                disabled={client.noPhone}
+                onCheckedChange={setSendWhatsApp}
+              />
               <MessageCircle className="size-5 text-success" aria-hidden />
-              Avisar al cliente por WhatsApp
+              {client.noPhone
+                ? 'Sin teléfono: no se avisa por WhatsApp'
+                : 'Avisar al cliente por WhatsApp'}
             </label>
             <div className="ml-auto flex items-center gap-3">
               <Button

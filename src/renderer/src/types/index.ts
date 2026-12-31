@@ -110,6 +110,8 @@ export interface NoteItem {
   updatedAt: string
   repairedBy?: { id: string; name: string } | null
   warranty: Warranty | null
+  /** Solo si ha regresado por garantía: la que vale es la de su última entrega */
+  warrantyNow?: WarrantyNow | null
   originalItem?: {
     id: string
     letter: string
@@ -167,6 +169,17 @@ export interface ServiceNote {
 export interface NotePage {
   notes: ServiceNote[]
   nextCursor: string | null
+}
+
+export interface WarrantyNow {
+  itemId: string
+  noteId: string
+  /** Nota de la última entrega */
+  code: string
+  endDate: string
+  isActive: boolean
+  /** Está otra vez en el taller por garantía */
+  inShop: { itemId: string; noteId: string; code: string } | null
 }
 
 export interface Warranty {

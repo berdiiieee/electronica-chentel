@@ -109,6 +109,49 @@ export function createSale(
   })
 }
 
+/**
+ * "Regresar a la venta": se anotó mal o el cliente lo devolvió. Las unidades vuelven a la existencia
+ * y se quitan de la venta, así que dejan de contar el día en que se vendieron.
+ */
+export function undoSale(
+  productId: string,
+  saleId: string,
+  units?: number
+): Promise<{ product: ProductWithRelations; units: number; unitPrice: number }> {
+  return prisma.$transaction(async (tx) => {
+    const product = await tx.product.findFirst({ where: { id: productId, ...LIVE } })
+    if (!product) throw notFound('Producto no encontrado')
+    const sale = await tx.productSale.findFirst({ where: { id: saleId, productId } })
+    if (!sale) throw notFound('Esa venta ya no está')
+    const back = units ?? sale.quantity
+    if (back > sale.quantity)
+      throw badRequest(`En esa venta solo hubo ${plural(sale.quantity, 'unidad', 'unidades')}`)
+    if (back === sale.quantity) await tx.productSale.delete({ where: { id: saleId } })
+    else
+      await tx.productSale.update({
+        where: { id: saleId },
+        data: { quantity: { decrement: back } }
+      })
+    // El precio y la fecha son los de la última venta que queda
+    const last = await tx.productSale.findFirst({
+      where: { productId },
+      orderBy: { soldAt: 'desc' }
+    })
+    const updated = await tx.product.update({
+      where: { id: productId },
+      data: {
+        quantity: { increment: back },
+        salePrice: last?.unitPrice ?? null,
+        soldAt: last?.soldAt ?? null,
+        // Si todavía quedaban unidades, sigue como estaba
+        status: product.quantity === 0 ? 'for_sale' : undefined
+      },
+      include: productInclude
+    })
+    return { product: updated, units: back, unitPrice: Number(sale.unitPrice) }
+  })
+}
+
 export function sendToParts(
   productId: string,
   units: number,

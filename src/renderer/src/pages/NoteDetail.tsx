@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   BellRing,
   HandCoins,
@@ -25,6 +25,7 @@ import { ItemNotice } from '@/components/notes/ItemNotice'
 import { ManualMessageDialog } from '@/components/notes/ManualMessage'
 import { ItemCard, type ItemAction, type ItemEdit } from '@/components/notes/ItemCard'
 import {
+  CancelItemDialog,
   DeliverDialog,
   DepositDialog,
   KeepDialog,
@@ -34,7 +35,8 @@ import {
   WarrantyDialog,
   type DeliverInput,
   type KeepInput,
-  type ReadyInput
+  type ReadyInput,
+  type WarrantyInput
 } from '@/components/notes/NoteDialogs'
 import { MessagesHistory } from '@/components/notes/MessagesHistory'
 import { useConfirm } from '@/hooks/use-confirm'
@@ -43,10 +45,15 @@ import { toast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
 import { useBreadcrumb } from '@/lib/breadcrumb'
 import { useLiveRefresh } from '@/lib/system'
-import { formatDate, formatDateTime, formatMoney } from '@/lib/format'
+import { formatDate, formatDateTime, formatMoney, joinEs } from '@/lib/format'
 import { codeOf, daysSince, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
 import { contactPhone, noticeOf } from '@/lib/messages'
-import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
+import {
+  getLastRepairerId,
+  getLastTechnicianId,
+  setLastRepairerId,
+  setLastTechnicianId
+} from '@/lib/preferences'
 import { usePrintKey } from '@/lib/shortcuts'
 import type { AppSettings, NoteItem, ServiceNote, Technician } from '@/types'
 import { MENU_ITEM } from '@/components/common/menu'
@@ -55,7 +62,8 @@ import { PageLoading } from '@/components/layout/PageLoading'
 
 type Dialog =
   | { kind: 'ready'; item: NoteItem }
-  | { kind: 'unrepairable'; item: NoteItem }
+  | { kind: 'unrepairable'; item: NoteItem; declined: boolean }
+  | { kind: 'cancel'; item: NoteItem }
   | { kind: 'deliver'; preselect: string[] }
   | { kind: 'warranty'; item: NoteItem }
   | { kind: 'labels'; itemIds: string[] | null }
@@ -80,6 +88,8 @@ function notifyLabel(note: ServiceNote, items: NoteItem[]): string {
 export default function NoteDetail(): ReactElement {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  // Recién creada por garantía: se abre su etiqueta
+  const askLabels = !!(useLocation().state as { printLabels?: boolean } | null)?.printLabels
   const [confirmDialog, confirm] = useConfirm()
   const [note, setNote] = useState<ServiceNote | null>(null)
   useBreadcrumb(note && [{ label: 'Notas', to: '/notes' }, { label: note.ticketNumber }])
@@ -189,6 +199,7 @@ export default function NoteDetail(): ReactElement {
   const remindDue = hasPhone && !!lastNotice && daysSince(lastNotice) >= reminderDays
   const canRemind = hasPhone && notified.length > 0 && toNotify.length === 0
   const deposit = current.deposit != null ? Number(current.deposit) : 0
+  const canReturnDeposit = deposit > 0 && !current.depositUsedAt && !anyOpen
   // El botón de F9: guardar lo que se está editando, entregar todos los listos o el siguiente paso
   const deliverAll = !editingItem && waiting.length > 1
   const mainItem = editingItem ?? (deliverAll ? undefined : open[0])
@@ -218,44 +229,41 @@ export default function NoteDetail(): ReactElement {
         setDialog({ kind: 'keep', item })
         return
       case 'unrepairable':
-        setDialog({ kind: 'unrepairable', item })
+      case 'declined':
+        setDialog({ kind: 'unrepairable', item, declined: action === 'declined' })
         return
       case 'cancel':
+        setDialog({ kind: 'cancel', item })
+        return
+      case 'undo-deliver':
+        await askUndoDeliver(item)
+        return
       case 'back-to-shop': {
-        const status = action === 'cancel' ? 'cancelled' : 'pending'
-        const texts = {
-          cancelled: {
-            title: `¿Cancelar la reparación de ${code}?`,
-            description: 'El aparato ya no cuenta como pendiente.',
-            confirmLabel: 'Cancelar la reparación'
-          },
-          pending: {
-            title: `¿Regresar ${code} al taller?`,
-            description:
-              item.status === 'abandoned'
-                ? 'Vuelve a "En taller" (por ejemplo, si el cliente sí vino). Si se pasó a Mis productos, quítalo de ahí.'
-                : 'Vuelve a "En taller" para seguir trabajando en él.',
-            confirmLabel: 'Regresar al taller'
-          }
-        }[status]
-        if (!(await confirm({ ...texts, destructive: status === 'cancelled' }))) return
+        const ok = await confirm({
+          title: `¿Regresar ${code} al taller?`,
+          description:
+            item.status === 'abandoned'
+              ? 'Vuelve a "En taller" (por ejemplo, si el cliente sí vino). Si se pasó a Mis productos, quítalo de ahí.'
+              : `Vuelve a "En taller" para seguir trabajando en él.${
+                  current.depositReturned
+                    ? ' El anticipo ya se le regresó: si vuelve a dejar, anótalo.'
+                    : ''
+                }`,
+          confirmLabel: 'Regresar al taller'
+        })
+        if (!ok) return
         const updated = await run(
           () =>
             api<ServiceNote>(`/service-notes/${current.id}/items/${item.id}`, {
               method: 'PUT',
-              body: JSON.stringify({ status })
+              body: JSON.stringify({ status: 'pending' })
             }),
           'No se pudo cambiar el estado'
         )
         if (!updated) return
         setNote(updated)
         // Que se note que sí se hizo (antes solo cambiaba la tarjeta)
-        toast({
-          title: {
-            cancelled: `Se canceló la reparación de ${code}`,
-            pending: `${code} regresó al taller`
-          }[status]
-        })
+        toast({ title: `${code} regresó al taller` })
         return
       }
       case 'remove': {
@@ -312,7 +320,7 @@ export default function NoteDetail(): ReactElement {
       'No se pudo marcar como listo'
     )
     if (!updated) return
-    if (input.repairedById) setLastTechnicianId(input.repairedById)
+    if (input.repairedById) setLastRepairerId(input.repairedById)
     setNote(updated)
     setDialog(null)
     toast({
@@ -323,8 +331,92 @@ export default function NoteDetail(): ReactElement {
     })
   }
 
+  async function cancelItem(item: NoteItem, depositReturned: boolean): Promise<void> {
+    const updated = await run(
+      () =>
+        api<ServiceNote>(`/service-notes/${current.id}/items/${item.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({ status: 'cancelled', depositReturned })
+        }),
+      'No se pudo cancelar'
+    )
+    if (!updated) return
+    setNote(updated)
+    setDialog(null)
+    toast({
+      title: `${codeOf(updated, item)} quedó cancelado`,
+      description: depositReturned
+        ? `Se le regresó el anticipo de ${formatMoney(deposit)}.`
+        : undefined
+    })
+  }
+
+  async function markDepositReturned(): Promise<void> {
+    const ok = await confirm({
+      title: `¿Ya se le regresó el anticipo de ${formatMoney(deposit)}?`,
+      description: 'Hoy se resta de lo cobrado y la nota lo dice.',
+      confirmLabel: 'Sí, ya se le regresó',
+      cancelLabel: 'Todavía no'
+    })
+    if (!ok) return
+    const updated = await run(
+      () => api<ServiceNote>(`/service-notes/${current.id}/deposit/returned`, { method: 'POST' }),
+      'No se guardó'
+    )
+    if (!updated) return
+    setNote(updated)
+    toast({ title: 'Quedó anotado: ya se le regresó el anticipo' })
+  }
+
+  /** Un día después ya no hay "Deshacer": se pregunta, y se dice qué va a pasar */
+  async function askUndoDeliver(item: NoteItem): Promise<void> {
+    const at = new Date(item.deliveredAt ?? 0).getTime()
+    const told = (current.whatsappMessages ?? []).some((m) => {
+      const after = new Date(m.createdAt).getTime() - at
+      return m.kind === 'delivered' && m.status === 'sent' && after >= 0 && after <= 60_000
+    })
+    const unrepaired = item.status === 'unrepairable'
+    const ok = await confirm({
+      title: `¿${codeOf(current, item)} no se ha entregado?`,
+      description: [
+        unrepaired
+          ? 'Vuelve a quedar esperando a que lo recojan.'
+          : 'Vuelve a donde estaba, se quita su garantía y deja de contar como cobrado. El precio se conserva.',
+        current.depositUsedAt &&
+          current.depositUsedAt === item.deliveredAt &&
+          'Si no se llevó nada más ese día, también vuelve el anticipo.',
+        told && 'Al cliente ya le llegó el WhatsApp de entregado: avísale.'
+      ]
+        .filter(Boolean)
+        .join(' '),
+      confirmLabel: 'Sí, fue un error'
+    })
+    if (ok) await undoDeliver([item.id])
+  }
+
+  async function undoDeliver(itemIds: string[]): Promise<void> {
+    const res = await run(
+      () =>
+        api<{ note: ServiceNote; alreadyNotified: boolean }>(
+          `/service-notes/${current.id}/undo-deliver`,
+          { method: 'POST', body: JSON.stringify({ itemIds }) }
+        ),
+      'No se pudo corregir la entrega'
+    )
+    if (!res) return
+    setNote((n) => (n?.id === res.note.id ? res.note : n))
+    const codes = res.note.items.filter((i) => itemIds.includes(i.id))
+    toast({
+      title: `${joinEs(codes.map((i) => codeOf(res.note, i)))}: ya no ${codes.length === 1 ? 'aparece como entregado' : 'aparecen como entregados'}`,
+      description: res.alreadyNotified
+        ? 'Al cliente ya le llegó el WhatsApp de entregado.'
+        : undefined
+    })
+  }
+
   async function markUnrepairable(
     item: NoteItem,
+    declined: boolean,
     reviewCost: string,
     sendWhatsApp: boolean
   ): Promise<void> {
@@ -336,6 +428,7 @@ export default function NoteDetail(): ReactElement {
           // Sin costo final: al devolverlo se cobra la revisión, no la reparación que no quedó
           body: JSON.stringify({
             status: 'unrepairable',
+            declined,
             estimatedCost: price,
             finalCost: null,
             sendWhatsApp
@@ -347,7 +440,9 @@ export default function NoteDetail(): ReactElement {
     setNote(updated)
     setDialog(null)
     toast({
-      title: `${codeOf(updated, item)} quedó sin arreglo`,
+      title: declined
+        ? `${codeOf(updated, item)}: no quiso reparar`
+        : `${codeOf(updated, item)} quedó sin arreglo`,
       description:
         [price && `Revisión: ${formatMoney(price)}.`, sendWhatsApp && 'Aviso en camino.']
           .filter(Boolean)
@@ -358,7 +453,7 @@ export default function NoteDetail(): ReactElement {
   async function deliver(input: DeliverInput): Promise<void> {
     const res = await run(
       () =>
-        api<{ delivered: { code: string }[]; depositApplied?: number }>(
+        api<{ delivered: { itemId: string; code: string }[]; depositApplied?: number }>(
           `/service-notes/${current.id}/deliver`,
           {
             method: 'POST',
@@ -384,7 +479,11 @@ export default function NoteDetail(): ReactElement {
     ].filter(Boolean)
     toast({
       title: `Entregado: ${res.delivered.map((d) => d.code).join(', ')}`,
-      description: notes.join(' ') || undefined
+      description: notes.join(' ') || undefined,
+      action: {
+        label: 'Deshacer',
+        onClick: () => void undoDeliver(res.delivered.map((d) => d.itemId))
+      }
     })
   }
 
@@ -489,19 +588,27 @@ export default function NoteDetail(): ReactElement {
     toast({ title: amount ? `Anticipo: ${formatMoney(amount)}` : 'Se quitó el anticipo' })
   }
 
-  async function createWarranty(item: NoteItem, defect: string, notes: string): Promise<void> {
+  async function createWarranty(item: NoteItem, input: WarrantyInput): Promise<void> {
     const created = await run(
       () =>
         api<ServiceNote>(`/service-notes/${current.id}/warranty`, {
           method: 'POST',
-          body: JSON.stringify({ itemId: item.id, defect, notes: notes || undefined })
+          body: JSON.stringify({
+            itemId: item.id,
+            defect: input.defect.trim(),
+            accessories: input.accessories || undefined,
+            notes: input.notes.trim() || undefined,
+            receivedById: input.receivedById ?? undefined,
+            sendWhatsApp: input.sendWhatsApp
+          })
         }),
       'No se pudo crear la garantía'
     )
     if (!created) return
+    if (input.receivedById) setLastTechnicianId(input.receivedById)
     setDialog(null)
     toast({ title: `Nota de garantía ${created.ticketNumber} creada` })
-    navigate(`/notes/${created.id}`)
+    navigate(`/notes/${created.id}`, { state: { printLabels: true } })
   }
 
   async function deleteNote(): Promise<void> {
@@ -564,10 +671,14 @@ export default function NoteDetail(): ReactElement {
                 Anticipo: {formatMoney(deposit)}
                 <span className="text-base font-normal text-muted-foreground">
                   {current.depositUsedAt
-                    ? `ya se descontó al entregar (${formatDate(current.depositUsedAt)})`
-                    : current.depositAt
-                      ? `dejó el ${formatDate(current.depositAt)}; se descuenta al entregar`
-                      : 'se descuenta al entregar'}
+                    ? current.depositReturned
+                      ? `se le regresó el ${formatDate(current.depositUsedAt)}`
+                      : `ya se descontó al entregar (${formatDate(current.depositUsedAt)})`
+                    : !anyOpen
+                      ? 'no se ha descontado ni regresado'
+                      : current.depositAt
+                        ? `dejó el ${formatDate(current.depositAt)}; se descuenta al entregar`
+                        : 'se descuenta al entregar'}
                 </span>
               </p>
             )}
@@ -657,13 +768,23 @@ export default function NoteDetail(): ReactElement {
                     <BellRing aria-hidden /> Mandar recordatorio para que pase
                   </DropdownMenuItem>
                 )}
-                {anyOpen && !current.depositUsedAt && (
+                {canReturnDeposit && (
+                  <DropdownMenuItem
+                    className={MENU_ITEM}
+                    onSelect={() => void markDepositReturned()}
+                  >
+                    <HandCoins aria-hidden /> Ya se le regresó el anticipo…
+                  </DropdownMenuItem>
+                )}
+                {anyOpen && (!current.depositUsedAt || current.depositReturned) && (
                   <DropdownMenuItem
                     className={MENU_ITEM}
                     onSelect={() => setDialog({ kind: 'deposit' })}
                   >
                     <HandCoins aria-hidden />
-                    {deposit > 0 ? 'Cambiar el anticipo' : 'Dejó anticipo…'}
+                    {deposit > 0 && !current.depositReturned
+                      ? 'Cambiar el anticipo'
+                      : 'Dejó anticipo…'}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
@@ -713,7 +834,7 @@ export default function NoteDetail(): ReactElement {
           note={current}
           item={dialog.item}
           technicians={technicians}
-          defaultTechnician={getLastTechnicianId()}
+          defaultTechnician={getLastRepairerId()}
           onCancel={() => setDialog(null)}
           onConfirm={(input) => markReady(dialog.item, input)}
         />
@@ -722,8 +843,17 @@ export default function NoteDetail(): ReactElement {
         <UnrepairableDialog
           note={current}
           item={dialog.item}
+          declined={dialog.declined}
           onCancel={() => setDialog(null)}
-          onConfirm={(cost, send) => markUnrepairable(dialog.item, cost, send)}
+          onConfirm={(cost, send) => markUnrepairable(dialog.item, dialog.declined, cost, send)}
+        />
+      )}
+      {dialog?.kind === 'cancel' && (
+        <CancelItemDialog
+          note={current}
+          item={dialog.item}
+          onCancel={() => setDialog(null)}
+          onConfirm={(returned) => cancelItem(dialog.item, returned)}
         />
       )}
       {dialog?.kind === 'deliver' && (
@@ -740,7 +870,9 @@ export default function NoteDetail(): ReactElement {
           note={current}
           item={dialog.item}
           onCancel={() => setDialog(null)}
-          onConfirm={(defect, notes) => createWarranty(dialog.item, defect, notes)}
+          technicians={technicians}
+          defaultTechnician={getLastTechnicianId()}
+          onConfirm={(input) => createWarranty(dialog.item, input)}
         />
       )}
       {dialog?.kind === 'keep' && (
@@ -766,6 +898,13 @@ export default function NoteDetail(): ReactElement {
       )}
       {dialog?.kind === 'labels' && (
         <LabelsDialog note={current} itemIds={dialog.itemIds} onClose={() => setDialog(null)} />
+      )}
+      {askLabels && !dialog && current.id === id && (
+        <LabelsDialog
+          note={current}
+          itemIds={null}
+          onClose={() => navigate(`/notes/${id}`, { replace: true, state: null })}
+        />
       )}
     </div>
   )

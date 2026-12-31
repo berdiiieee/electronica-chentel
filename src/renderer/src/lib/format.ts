@@ -40,9 +40,9 @@ export function onlyDigits(value: string): string {
   return value.replace(/\D/g, '')
 }
 
-/** 8671234567 → "867 123 4567" (más fácil de leer y dictar). */
+/** 8671234567 → "867 123 4567" (más fácil de leer y dictar). Vacío: "Sin teléfono". */
 export function formatPhone(phone: string | null | undefined): string {
-  if (!phone) return '—'
+  if (!phone) return 'Sin teléfono'
   const d = onlyDigits(phone)
   if (d.length !== 10) return phone
   return `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`

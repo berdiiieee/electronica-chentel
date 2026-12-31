@@ -12,6 +12,7 @@ export async function loadStats(range: Range, now: Date = new Date()): Promise<S
       where: { note: LIVE },
       select: {
         status: true,
+        declined: true,
         deviceType: true,
         finalCost: true,
         estimatedCost: true,
@@ -77,6 +78,7 @@ export async function loadStats(range: Range, now: Date = new Date()): Promise<S
       })),
       items: items.map((i) => ({
         status: i.status,
+        declined: i.declined,
         deviceType: i.deviceType,
         technician: i.repairedBy?.name ?? null,
         finalCost: numOrNull(i.finalCost),

@@ -22,6 +22,7 @@ import {
 } from '../services/client-search'
 
 const LIVE = { deletedAt: null }
+const OPEN_STATUSES = ['pending', 'completed']
 
 const listQuery = z.object({
   q: z.string().trim().optional(),
@@ -136,7 +137,8 @@ export async function getClient(req: Request, res: Response): Promise<void> {
 
 const createSchema = z.object({
   name: requiredText('El nombre es obligatorio', 120),
-  phone: phone10,
+  /** Vacío: no tiene teléfono */
+  phone: phone10.nullish(),
   phoneCountry,
   email: optionalText(120),
   address: optionalText(300),
@@ -147,7 +149,7 @@ export async function createClient(req: Request, res: Response): Promise<void> {
   const data = parse(createSchema, req.body)
 
   // El teléfono identifica al cliente: dos personas pueden llamarse igual
-  const existing = await prisma.client.findUnique({ where: { phone: data.phone } })
+  const existing = data.phone && (await prisma.client.findUnique({ where: { phone: data.phone } }))
   if (existing) {
     if (existing.deletedAt) {
       // Estaba en la Papelera: se recupera para no perder su historial
@@ -174,7 +176,7 @@ export async function createClient(req: Request, res: Response): Promise<void> {
     })
   }
 
-  const extraOwner = await phoneOwner(prisma, data.phone)
+  const extraOwner = data.phone ? await phoneOwner(prisma, data.phone) : null
   if (extraOwner) {
     throw conflict(`Ese teléfono ya está registrado a nombre de ${extraOwner.name}`, {
       client: await prisma.client.findUnique({ where: { id: extraOwner.id } })
@@ -190,7 +192,8 @@ export async function createClient(req: Request, res: Response): Promise<void> {
 
 const updateSchema = z.object({
   name: requiredText('El nombre es obligatorio', 120).optional(),
-  phone: phone10.optional(),
+  /** null: ya no tiene teléfono */
+  phone: phone10.nullable().optional(),
   phoneCountry: z.enum(['mx', 'us']).optional(),
   email: optionalText(120).optional(),
   address: optionalText(300).optional(),
@@ -210,6 +213,15 @@ export async function updateClient(req: Request, res: Response): Promise<void> {
       if (owner && owner.id !== id) throw phoneTakenError(owner)
       // Era uno de sus otros números: el principal de antes no se pierde
       if (owner) await setMainPhone(tx, current, data.phone)
+    }
+    if (data.phone === null && current.phone) {
+      if ((await tx.clientPhone.count({ where: { clientId: id } })) > 0)
+        throw badRequest('Tiene otros números: haz principal uno de ellos o quítalos primero')
+      // Lo que sigue en el taller ya no se avisa a un número que no es suyo
+      await tx.serviceNote.updateMany({
+        where: { clientId: id, contactPhone: current.phone, status: { in: OPEN_STATUSES } },
+        data: { contactPhone: null, contactCountry: null }
+      })
     }
     return tx.client.update({
       where: { id },
@@ -281,6 +293,8 @@ export async function addClientPhone(req: Request, res: Response): Promise<void>
   await prisma.$transaction(async (tx) => {
     const added = await ensureClientPhone(tx, client, data.phone, data.phoneCountry)
     if (!added) throw conflict(`${client.name} ya tiene ese número`)
+    // No tenía ninguno: este es el principal
+    if (!client.phone) await setMainPhone(tx, { ...client, phoneCountry: 'mx' }, data.phone)
     await audit(
       {
         action: 'update',

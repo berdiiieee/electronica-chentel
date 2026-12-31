@@ -38,6 +38,7 @@ import type { Product } from '@/types'
 
 export type ProductAction =
   | 'sell'
+  | 'undo-sale'
   | 'edit'
   | 'to-parts'
   | 'from-parts'
@@ -249,6 +250,11 @@ function ProductTableRow({
               {p.quantity > 0 && (
                 <DropdownMenuItem className={MENU_ITEM} onSelect={() => onAction('to-parts', p)}>
                   <Recycle aria-hidden /> Mandar a partes
+                </DropdownMenuItem>
+              )}
+              {lastSale && (
+                <DropdownMenuItem className={MENU_ITEM} onSelect={() => onAction('undo-sale', p)}>
+                  <Undo2 aria-hidden /> Regresar a la venta…
                 </DropdownMenuItem>
               )}
               {status !== 'scrapped' && returnable > 0 && (

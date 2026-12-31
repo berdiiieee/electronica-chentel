@@ -6,6 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { formatPhone } from '@/lib/format'
 import {
+  canHaveNoPhone,
   chooseClient,
   choosePhone,
   clientPhones,
@@ -16,7 +17,9 @@ import {
   phoneComplete,
   phoneFromName,
   phoneOwner,
+  phoneSettled,
   sameName,
+  setNoPhone,
   typeName,
   typePhone,
   type ClientRecord,
@@ -74,7 +77,7 @@ export function ClientFields({
   function goOn(s: NoteClient): void {
     const halfPhone = s.phone !== '' && !phoneComplete(s)
     if (s.name.trim() === '' && !halfPhone) nameRef.current?.focus()
-    else if (phoneComplete(s)) onDone()
+    else if (phoneSettled(s)) onDone()
     else {
       phoneRef.current?.focus()
       // Su número venía incompleto: lo que se escriba lo sustituye
@@ -140,6 +143,7 @@ export function ClientFields({
         <PhoneField
           form={form}
           inputRef={phoneRef}
+          allowNone
           onChooseClient={(c) => apply(chooseClient(state, c, state.phone))}
           onChoosePhone={goOn}
           onEnter={() => goOn(state)}
@@ -245,6 +249,7 @@ export function PhoneField({
   form: { state, set, byPhone },
   inputRef,
   autoFocus,
+  allowNone,
   onChooseClient,
   onChoosePhone,
   onEnter
@@ -252,6 +257,8 @@ export function PhoneField({
   form: NoteClientForm
   inputRef?: RefObject<HTMLInputElement | null>
   autoFocus?: boolean
+  /** Ofrece "No tiene teléfono" */
+  allowNone?: boolean
   onChooseClient?: (client: ClientRecord) => void
   /** Se eligió otro de los números del cliente */
   onChoosePhone?: (s: NoteClient) => void
@@ -266,7 +273,7 @@ export function PhoneField({
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <Label htmlFor="client-phone">Teléfono (10 dígitos) *</Label>
+      <Label htmlFor="client-phone">Teléfono (10 dígitos){state.noPhone ? '' : ' *'}</Label>
       <SuggestInput<PhoneOption>
         id="client-phone"
         inputRef={inputRef}
@@ -275,7 +282,7 @@ export function PhoneField({
         aria-label="Teléfono del cliente"
         aria-describedby={hintId}
         className={cn(FIELD, 'font-mono')}
-        placeholder="867 123 4567"
+        placeholder={state.noPhone ? 'Sin teléfono' : '867 123 4567'}
         value={field.value}
         onChange={(_, e) => field.onChange(e)}
         options={client ? own : found.map((c) => ({ client: c }))}
@@ -309,7 +316,7 @@ export function PhoneField({
           )
         }
         onEnter={() => {
-          if (phoneComplete(state)) onEnter?.()
+          if (phoneSettled(state)) onEnter?.()
         }}
         listClassName={client ? OWN_LIST : PHONE_LIST}
       />
@@ -318,14 +325,27 @@ export function PhoneField({
           {phoneHint(state)}
         </Hint>
         {/* También en uno ya registrado: si se guardó mal, los avisos no llegan */}
-        {!phoneOwner(state) && (
+        {allowNone && phone === '' && canHaveNoPhone(state) ? (
           <label className="ml-auto flex cursor-pointer items-center gap-2 text-sm text-foreground">
             <Checkbox
-              checked={isUS}
-              onCheckedChange={(v) => set((s) => ({ ...s, isUS: v === true }))}
+              checked={state.noPhone}
+              onCheckedChange={(v) => {
+                set((s) => setNoPhone(s, v === true))
+                if (v !== true) inputRef?.current?.focus()
+              }}
             />
-            Es de Estados Unidos (+1)
+            No tiene teléfono
           </label>
+        ) : (
+          !phoneOwner(state) && (
+            <label className="ml-auto flex cursor-pointer items-center gap-2 text-sm text-foreground">
+              <Checkbox
+                checked={isUS}
+                onCheckedChange={(v) => set((s) => ({ ...s, isUS: v === true }))}
+              />
+              Es de Estados Unidos (+1)
+            </label>
+          )
         )}
       </div>
     </div>
@@ -352,6 +372,7 @@ function ownPhones(client: ClientRecord, typed: string): PhoneOption[] {
 
 function phoneHint(state: NoteClient): string {
   const { client, phone, isUS } = state
+  if (state.noPhone) return 'No se le avisa por WhatsApp. Se le puede agregar después.'
   if (phone === '') return 'Aquí se le avisa por WhatsApp'
   const missing = PHONE_LENGTH - phone.length
   if (missing > 0) {

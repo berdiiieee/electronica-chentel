@@ -15,12 +15,13 @@ import {
 import { ChoiceChips } from '@/components/common/ChoiceChips'
 import { MissingFields } from '@/components/common/MissingFields'
 import { MoneyInput } from '@/components/common/MoneyInput'
+import { RadioCards } from '@/components/common/RadioCards'
 import { NumberInput } from '@/components/common/NumberInput'
 import { TEXTAREA_CLASS } from '@/components/notes/styles'
 import { SpecsSection } from './SpecsSection'
 import { NO_SPECS, specsOf, type SpecsForm } from './specs'
 import { api } from '@/lib/api'
-import { formatMoney } from '@/lib/format'
+import { formatDate, formatMoney } from '@/lib/format'
 import { profit, returnableUnits, signedMoney, stockLine, todayInput } from '@/lib/products'
 import { cn } from '@/lib/utils'
 import type { Product } from '@/types'
@@ -62,7 +63,8 @@ const errorText = (err: unknown, fallback: string): string =>
 
 interface DialogProps {
   onClose: () => void
-  onDone: (product: Product, message: string) => void
+  /** saleId: la venta que se acaba de hacer, para poder deshacerla */
+  onDone: (product: Product, message: string, saleId?: string) => void
 }
 
 /* ------------------------------------------------------------------ */
@@ -436,7 +438,9 @@ export function SellDialog({
         method: 'POST',
         body: JSON.stringify({ quantity: qty, unitPrice, soldAt: date })
       })
-      onDone(updated, `Vendido: ${formatMoney(qty * unitPrice)}`)
+      const before = new Set((product.sales ?? []).map((x) => x.id))
+      const sale = updated.sales?.find((x) => !before.has(x.id))
+      onDone(updated, `Vendido: ${formatMoney(qty * unitPrice)}`, sale?.id)
     } catch (err) {
       setError(errorText(err, 'No se pudo guardar la venta'))
       setBusy(false)
@@ -509,6 +513,98 @@ export function SellDialog({
             </Button>
             <Button type="submit" size="lg" disabled={busy || missing.length > 0}>
               {busy ? 'Guardando…' : 'Guardar venta'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Regresar una venta                                                  */
+/* ------------------------------------------------------------------ */
+
+/** Se anotó mal o el cliente lo devolvió: vuelve a la existencia y esa venta deja de contar. */
+export function UndoSaleDialog({
+  product,
+  onClose,
+  onDone
+}: Readonly<DialogProps & { product: Product }>): ReactElement {
+  // La más reciente primero: casi siempre es esa
+  const sales = [...(product.sales ?? [])].reverse()
+  const [saleId, setSaleId] = useState(sales[0].id)
+  const sale = sales.find((x) => x.id === saleId) ?? sales[0]
+  const [units, setUnits] = useState(String(sale.quantity))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const ok = unitsOk(units, sale.quantity)
+  const back = ok ? Number(units) : 0
+
+  async function save(e: FormEvent): Promise<void> {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const updated = await api<Product>(`/products/${product.id}/sales/${sale.id}/undo`, {
+        method: 'POST',
+        body: JSON.stringify({ quantity: back })
+      })
+      onDone(updated, back === 1 ? 'Regresó a la venta' : `Regresaron ${back} a la venta`)
+    } catch (err) {
+      setError(errorText(err, 'No se pudo regresar'))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className={WIDE}>
+        <DialogHeader>
+          <DialogTitle className="text-2xl">Regresar a la venta</DialogTitle>
+          <DialogDescription className="text-base">
+            {product.description}
+            {sales.length === 1 &&
+              ` · se vendió el ${formatDate(sale.soldAt)} en ${formatMoney(sale.unitPrice)}`}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(e) => void save(e)} className="flex flex-col gap-4">
+          {sales.length > 1 && (
+            <div className="flex flex-col gap-1.5">
+              <Label>¿Cuál venta?</Label>
+              <RadioCards
+                label="Cuál venta"
+                value={sale.id}
+                onChange={(id) => {
+                  setSaleId(id)
+                  setUnits(String(sales.find((x) => x.id === id)?.quantity ?? 1))
+                }}
+                options={sales.map((x) => ({
+                  value: x.id,
+                  label: `${formatDate(x.soldAt)} · ${x.quantity} a ${formatMoney(x.unitPrice)}`
+                }))}
+              />
+            </div>
+          )}
+          <UnitsField
+            id="undo-units"
+            label="¿Cuántos regresan? *"
+            max={sale.quantity}
+            value={units}
+            onChange={setUnits}
+          />
+          <p className="text-base text-muted-foreground">
+            Si se anotó mal o lo devolvieron.{' '}
+            {ok && `Se restan ${formatMoney(back * sale.unitPrice)} de lo vendido ese día.`}
+          </p>
+          <ErrorLine error={error} />
+          <MissingFields missing={ok ? [] : [`cuántos (1 a ${sale.quantity})`]} />
+          <DialogFooter>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={busy}>
+              Cancelar
+            </Button>
+            <Button type="submit" size="lg" disabled={busy || !ok}>
+              {busy ? 'Guardando…' : 'Regresar a la venta'}
             </Button>
           </DialogFooter>
         </form>

@@ -88,6 +88,12 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   await waitFor(`!!document.querySelector('${dialog}')`, 'diálogo de listo')
   await type('#ready-work', 'Cambio de batería')
   await type('#ready-cost', '900')
+  check(
+    !(await js(`!!document.querySelector('${dialog} [role="radio"][aria-checked="true"]')`)),
+    'quién reparó no se copia de quien recibió'
+  )
+  await js(`document.querySelector('${dialog} [role="radio"]').click()`)
+  await sleep(200)
   await shot('c5-dialogo-listo')
   await click('Marcar como listo', dialog)
   await waitFor(`!document.querySelector('${dialog}')`, 'se cerró el diálogo')
@@ -122,6 +128,10 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   await waitFor(`!!document.querySelector('${cardB}')`, 'detalle')
   await click('Marcar como listo', cardB)
   await waitFor(`!!document.querySelector('${dialog}')`, 'diálogo de listo')
+  check(
+    await js(`!!document.querySelector('${dialog} [role="radio"][aria-checked="true"]')`),
+    'la segunda vez ya viene el último que reparó'
+  )
   await click('Marcar como listo', dialog)
   await waitFor(`!document.querySelector('${dialog}')`, 'se cerró el diálogo')
   await click('Entregar', cardB)

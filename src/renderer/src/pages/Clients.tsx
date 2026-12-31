@@ -191,15 +191,17 @@ function NewClientDialog({
   const [name, setName] = useState(initialName)
   const [phone, setPhone] = useState(initialPhone)
   const [isUS, setIsUS] = useState(false)
+  const [noPhone, setNoPhone] = useState(false)
   const phoneInput = usePhoneInput(phone, (digits, country) => {
     setPhone(digits)
+    setNoPhone(false)
     if (country) setIsUS(country === 'us')
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const missing: string[] = []
   if (!name.trim()) missing.push('nombre')
-  if (phone.length !== PHONE_LENGTH) missing.push('teléfono de 10 dígitos')
+  if (!noPhone && phone.length !== PHONE_LENGTH) missing.push('teléfono de 10 dígitos')
 
   async function save(): Promise<void> {
     setBusy(true)
@@ -209,8 +211,7 @@ function NewClientDialog({
         method: 'POST',
         body: JSON.stringify({
           name: name.trim(),
-          phone,
-          phoneCountry: isUS ? 'us' : 'mx'
+          ...(!noPhone && { phone, phoneCountry: isUS ? 'us' : 'mx' })
         })
       })
       toast({ title: `${c.name} quedó registrado` })
@@ -249,17 +250,27 @@ function NewClientDialog({
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="new-client-phone">Teléfono (10 dígitos) *</Label>
+            <Label htmlFor="new-client-phone">Teléfono (10 dígitos){noPhone ? '' : ' *'}</Label>
             <Input
               id="new-client-phone"
               inputMode="numeric"
-              placeholder="000 000 0000"
+              placeholder={noPhone ? 'Sin teléfono' : '000 000 0000'}
               {...phoneInput}
             />
           </div>
           <label className="flex cursor-pointer items-center gap-3 text-base">
-            <Switch checked={isUS} onCheckedChange={setIsUS} />
+            <Switch checked={isUS} disabled={noPhone} onCheckedChange={setIsUS} />
             Es un número de Estados Unidos (+1)
+          </label>
+          <label className="flex cursor-pointer items-center gap-3 text-base">
+            <Switch
+              checked={noPhone}
+              onCheckedChange={(v) => {
+                setNoPhone(v)
+                if (v) setPhone('')
+              }}
+            />
+            No tiene teléfono (no se le avisa por WhatsApp)
           </label>
           {error && <InfoBar tone="error">{error}</InfoBar>}
           <MissingFields missing={missing} />

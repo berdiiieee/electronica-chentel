@@ -21,7 +21,9 @@ export default async ({ js, sleep, shot, key, api, waitFor, cdp }) => {
     await click(option)
   }
   const close = async () => {
-    await click('Cancelar', front).catch(() => click('Cerrar', front))
+    await js(
+      `${front}.querySelector('[data-slot="dialog-footer"] button:not([aria-haspopup])').click()`
+    )
     await waitFor(`!document.querySelector('[role="dialog"]')`, 'se cerró la ventana')
   }
   const bad = []
@@ -47,6 +49,28 @@ export default async ({ js, sleep, shot, key, api, waitFor, cdp }) => {
   const msg = (await api('GET', `/service-notes/${ready.id}`)).data.whatsappMessages[0]
   await api('POST', `/service-notes/${ready.id}/messages/${msg.id}/hold`)
 
+  const paid = (
+    await api('POST', '/service-notes', {
+      clientId: client.id,
+      items: [{ deviceType: 'laptop', brand: 'HP', defect: 'No prende', estimatedCost: 150 }],
+      deposit: 300,
+      sendWhatsApp: false
+    })
+  ).data
+  const given = await make({ estimatedCost: 150 })
+  await api('POST', `/service-notes/${given.id}/deliver`, { sendWhatsApp: false })
+  const product = (
+    await api('POST', '/products', {
+      description: 'Laptop de prueba para vender',
+      quantity: 3,
+      purchasePrice: 100,
+      status: 'for_sale'
+    })
+  ).data
+  for (const unitPrice of [400, 500, 600])
+    await api('POST', `/products/${product.id}/sell`, { quantity: 1, unitPrice })
+  await js(`localStorage.setItem('chentel-products-tab', 'sold')`)
+
   const open = async (hash, text) => {
     await js(`location.hash = '${hash}'`)
     await waitFor(`document.body.innerText.includes(${JSON.stringify(text)})`, text)
@@ -59,7 +83,25 @@ export default async ({ js, sleep, shot, key, api, waitFor, cdp }) => {
     ['a-mano', async () => (await more(0, 'Mandar WhatsApp a mano'), sleep(500))],
     ['nota-taller', async () => open(`#/notes/${inShop.id}`, 'Marcar como listo')],
     ['listo', async () => click('Marcar como listo')],
-    ['sin-arreglo', async () => more(1, 'No tiene arreglo')]
+    ['sin-arreglo', async () => click('No tiene arreglo')],
+    ['anticipo', async () => open(`#/notes/${paid.id}`, 'Anticipo: $300.00')],
+    ['no-quiso', async () => click('El cliente no quiso')],
+    ['cancelar', async () => more(1, 'Cancelar (se hizo por error)')],
+    ['entregada', async () => open(`#/notes/${given.id}`, 'quedan 30 días')],
+    ['garantia', async () => more(1, 'Entrada por garantía')],
+    ['por-error', async () => more(1, 'Se entregó por error')],
+    ['vendidos', async () => open('#/products', product.description)],
+    [
+      'regresar-venta',
+      async () => {
+        await js(`[...document.querySelectorAll('tr')].find(r => r.innerText.includes('${product.description}'))
+          .querySelector('[aria-haspopup="menu"]').focus()`)
+        await key('Enter')
+        await sleep(300)
+        await click('Regresar a la venta')
+      }
+    ],
+    ['nueva-nota', async () => open('#/notes/new', 'No tiene teléfono')]
   ]
 
   for (const [width, height, font] of [

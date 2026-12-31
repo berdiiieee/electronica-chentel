@@ -124,6 +124,8 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, dataDir }) => 
   await click('Marcar como listo', 'article')
   await waitFor(`!!document.querySelector('#ready-cost')`, 'diálogo de listo')
   await type('#ready-cost', '850')
+  await js(`document.querySelector('${dialog} [role="radio"]').click()`)
+  await sleep(200)
   await click('Marcar como listo', dialog)
   await waitFor(`document.body.innerText.includes('listo para entregar')`, 'quedó listo')
   await sleep(600)

@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import * as notes from '../controllers/service-notes'
 import * as messages from '../controllers/note-messages'
+import * as corrections from '../controllers/note-corrections'
 
 const router = Router()
 
@@ -23,7 +24,9 @@ router.post('/:id/notify', messages.notifyClient)
 router.post('/:id/remind', messages.remindClient)
 router.put('/:id/deposit', notes.updateDeposit)
 router.post('/:id/items/:itemId/keep', notes.keepInShop)
+router.post('/:id/deposit/returned', corrections.depositReturned)
 router.post('/:id/deliver', notes.deliverNote)
+router.post('/:id/undo-deliver', corrections.undoDeliver)
 router.post('/:id/warranty', notes.createWarrantyNote)
 
 // WhatsApp de la nota

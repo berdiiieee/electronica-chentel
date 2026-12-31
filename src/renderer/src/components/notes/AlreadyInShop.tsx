@@ -3,7 +3,14 @@ import { Link } from 'react-router-dom'
 import { InfoBar } from '@/components/common/InfoBar'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { api } from '@/lib/api'
-import { daysLabel, daysSince, deviceLabel } from '@/lib/notes'
+import {
+  daysLabel,
+  daysSince,
+  deviceLabel,
+  isItemClosed,
+  isItemWaitingPickup,
+  shownStatus
+} from '@/lib/notes'
 import type { NotePage, ServiceNote } from '@/types'
 
 /** Los demás se ven en su ficha: con todos, el aviso tapaba la nota que se está haciendo */
@@ -44,11 +51,9 @@ export function AlreadyInShop({
     return <InfoBar>No se pudo revisar si ya tiene equipos aquí: míralo en sus notas.</InfoBar>
   if (notes.length === 0) return null
   const items = notes.flatMap((n) =>
-    n.items
-      .filter((i) => i.status === 'pending' || i.status === 'completed')
-      .map((i) => ({ note: n, item: i }))
+    n.items.filter((i) => !isItemClosed(i)).map((i) => ({ note: n, item: i }))
   )
-  const ready = items.filter((x) => x.item.status === 'completed').length
+  const ready = items.filter((x) => isItemWaitingPickup(x.item)).length
   return (
     <InfoBar
       tone="warning"
@@ -63,7 +68,7 @@ export function AlreadyInShop({
                 {note.items.length > 1 ? `${note.ticketNumber}-${item.letter}` : note.ticketNumber}
               </span>
               <span className="min-w-0 truncate">{deviceLabel(item) || 'Aparato'}</span>
-              <StatusBadge status={item.status} />
+              <StatusBadge status={shownStatus(item)} />
               <span className="text-muted-foreground">{daysLabel(daysSince(note.date))}</span>
               <Link
                 to={`/notes/${note.id}`}

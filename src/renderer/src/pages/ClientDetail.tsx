@@ -31,6 +31,7 @@ interface Form {
   /** Solo dígitos: usePhoneInput los enseña separados */
   phone: string
   isUS: boolean
+  noPhone: boolean
   email: string
   address: string
   notes: string
@@ -41,6 +42,7 @@ function toForm(c: Client): Form {
     name: c.name,
     phone: onlyDigits(c.phone ?? ''),
     isUS: c.phoneCountry === 'us',
+    noPhone: !c.phone,
     email: c.email ?? '',
     address: c.address ?? '',
     notes: c.notes ?? ''
@@ -60,7 +62,7 @@ export default function ClientDetail(): ReactElement {
   const [saving, setSaving] = useState(false)
 
   const phoneInput = usePhoneInput(form?.phone ?? '', (phone, country) =>
-    setForm((f) => f && { ...f, phone, ...(country && { isUS: country === 'us' }) })
+    setForm((f) => f && { ...f, phone, noPhone: false, ...(country && { isUS: country === 'us' }) })
   )
 
   const dirty = !!client && !!form && JSON.stringify(toForm(client)) !== JSON.stringify(form)
@@ -105,7 +107,7 @@ export default function ClientDetail(): ReactElement {
         method: 'PUT',
         body: JSON.stringify({
           name: form.name.trim(),
-          phone: form.phone,
+          phone: form.noPhone ? null : form.phone,
           phoneCountry: form.isUS ? 'us' : 'mx',
           email: form.email,
           address: form.address,
@@ -162,7 +164,7 @@ export default function ClientDetail(): ReactElement {
 
   const missing: string[] = []
   if (!form.name.trim()) missing.push('nombre')
-  if (form.phone.length !== PHONE_LENGTH) missing.push('teléfono de 10 dígitos')
+  if (!form.noPhone && form.phone.length !== PHONE_LENGTH) missing.push('teléfono de 10 dígitos')
   const set = (patch: Partial<Form>): void => setForm({ ...form, ...patch })
 
   return (
@@ -231,8 +233,15 @@ export default function ClientDetail(): ReactElement {
             <Input id="c-name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="c-phone">Teléfono principal (10 dígitos) *</Label>
-            <Input id="c-phone" inputMode="numeric" {...phoneInput} />
+            <Label htmlFor="c-phone">
+              Teléfono principal (10 dígitos){form.noPhone ? '' : ' *'}
+            </Label>
+            <Input
+              id="c-phone"
+              inputMode="numeric"
+              placeholder={form.noPhone ? 'Sin teléfono' : undefined}
+              {...phoneInput}
+            />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="c-email">Correo</Label>
@@ -252,9 +261,23 @@ export default function ClientDetail(): ReactElement {
           </div>
         </div>
         <label className="flex w-fit cursor-pointer items-center gap-3 text-base">
-          <Switch checked={form.isUS} onCheckedChange={(v) => set({ isUS: v })} />
+          <Switch
+            checked={form.isUS}
+            disabled={form.noPhone}
+            onCheckedChange={(v) => set({ isUS: v })}
+          />
           El principal es un número de Estados Unidos (+1)
         </label>
+        {/* Con otros números, primero se elige cuál es el principal */}
+        {(client.phones ?? []).length === 0 && (
+          <label className="flex w-fit cursor-pointer items-center gap-3 text-base">
+            <Switch
+              checked={form.noPhone}
+              onCheckedChange={(v) => set({ noPhone: v, phone: '', isUS: false })}
+            />
+            No tiene teléfono (no se le avisa por WhatsApp)
+          </label>
+        )}
         <OtherPhones
           client={client}
           disabled={dirty}

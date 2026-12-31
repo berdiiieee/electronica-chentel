@@ -12,7 +12,8 @@ import {
   deviceLabel,
   isItemClosed,
   LONG_STAY_DAYS,
-  OLD_IN_SHOP_DAYS
+  OLD_IN_SHOP_DAYS,
+  shownStatus
 } from '@/lib/notes'
 import type { ServiceNote } from '@/types'
 
@@ -22,6 +23,7 @@ const ROW_TONE: Record<string, string> = {
   completed: 'border-l-blue-500 bg-blue-50/60',
   delivered: 'border-l-emerald-500',
   unrepairable: 'border-l-gray-400 text-muted-foreground',
+  declined: 'border-l-gray-400 text-muted-foreground',
   cancelled: 'border-l-red-400 text-muted-foreground',
   abandoned: 'border-l-stone-400 text-muted-foreground'
 }
@@ -192,7 +194,7 @@ function NoteTableRow({
   // Con un solo aparato se muestra su estado exacto (por ejemplo "No tiene arreglo");
   // si ninguno lo recogieron, "Se quedó en el taller" en vez de "Cancelado"
   const status = single
-    ? items[0].status
+    ? shownStatus(items[0])
     : items.every((i) => i.status === 'abandoned')
       ? 'abandoned'
       : note.status

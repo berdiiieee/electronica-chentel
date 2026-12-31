@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import prisma, { type Tx } from '../lib/prisma'
 import { notFound } from '../lib/errors'
 import { itemCode, noteSearchText, summarizeNoteStatus } from '../lib/note-status'
+import { warrantyNow } from './warranty-chain'
 
 /** Lo que comparten todas las pantallas de una nota: leerla, nombrar sus aparatos y resumirla. */
 
@@ -136,5 +137,9 @@ export async function loadDetail(id: string): Promise<unknown> {
     include: detailInclude
   })
   if (!note) throw notFound('Nota no encontrada')
-  return note
+  // Con reingresos, la garantía que vale es la de su última entrega
+  const items = await Promise.all(
+    note.items.map(async (item) => ({ ...item, warrantyNow: await warrantyNow(item) }))
+  )
+  return { ...note, items }
 }

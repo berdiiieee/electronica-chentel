@@ -32,10 +32,11 @@ export function ContactPhone({
   const client = note.client
   const [open, setOpen] = useState(false)
   const several = (client?.phones?.length ?? 0) > 0
+  const phone = note.contactPhone || client?.phone
 
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <p className="text-xl text-foreground">{formatPhone(note.contactPhone || client?.phone)}</p>
+      <p className="text-xl text-foreground">{formatPhone(phone)}</p>
       {several && (
         <span className="flex items-center gap-1 text-sm text-muted-foreground">
           <MessageCircle className="size-4" aria-hidden /> aquí se avisa
@@ -43,7 +44,7 @@ export function ContactPhone({
       )}
       {client && (
         <Button variant="outline" onClick={() => setOpen(true)}>
-          <Pencil aria-hidden /> Cambiar número
+          <Pencil aria-hidden /> {phone ? 'Cambiar número' : 'Agregar número'}
         </Button>
       )}
       {client && open && (

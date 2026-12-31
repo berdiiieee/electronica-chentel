@@ -17,7 +17,6 @@ import {
   isItemClosed,
   isItemDeliverable,
   isItemWaitingPickup,
-  itemCode,
   nextLetter,
   oldInShopCutoff
 } from '../lib/note-status'
@@ -26,6 +25,8 @@ import { nextTicket } from '../services/ticket'
 import { ensureCatalogEntries, splitList } from '../services/catalog'
 import { getSettings } from '../services/settings'
 import { audit } from '../services/audit'
+import { hasDeposit, nothingLeft, returnDeposit } from '../services/deposit'
+import { chainCode, inShopNow, lastDelivery, warrantyChain } from '../services/warranty-chain'
 import { nameOnNote, noteContact, registerClient } from '../services/note-client'
 import { noteWhere } from '../services/note-search'
 import { cancelNotices, contactOf, noticeKindOf, sendNotice } from '../services/note-messages'
@@ -268,7 +269,8 @@ const createSchema = z.object({
   newClient: z
     .object({
       name: requiredText('Falta el nombre del cliente', 120),
-      phone: phone10,
+      /** Vacío: no tiene teléfono */
+      phone: phone10.nullish(),
       phoneCountry
     })
     .optional(),
@@ -420,7 +422,9 @@ const updateItemSchema = z.object({
   /** Con status = unrepairable: el cliente no quiso la reparación */
   declined: z.boolean().optional(),
   /** Con status = unrepairable: avisarle que pase por él */
-  sendWhatsApp: z.boolean().default(false)
+  sendWhatsApp: z.boolean().default(false),
+  /** Con status = cancelled: ya se le regresó el anticipo */
+  depositReturned: z.boolean().default(false)
 })
 
 const STATUS_LABEL: Record<string, string> = {
@@ -434,7 +438,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 export async function updateItem(req: Request, res: Response): Promise<void> {
   const noteId = String(req.params.id)
-  const { sendWhatsApp, declined, ...data } = parse(updateItemSchema, req.body)
+  const { sendWhatsApp, declined, depositReturned, ...data } = parse(updateItemSchema, req.body)
   const note = await findLiveNote(noteId)
   const item = findItem(note, String(req.params.itemId))
 
@@ -449,6 +453,9 @@ export async function updateItem(req: Request, res: Response): Promise<void> {
       throw badRequest('Ese aparato ya se le regresó al cliente')
   }
   await checkTechnician(data.repairedById)
+  const giveBack = statusChange === 'cancelled' && depositReturned && hasDeposit(note)
+  if (giveBack && !nothingLeft(note, item.id))
+    throw badRequest('Todavía hay otros aparatos: el anticipo se descuenta al entregarlos')
   const notify = statusChange === 'unrepairable' && sendWhatsApp && !!contactOf(note).phone
 
   await prisma.$transaction(async (tx) => {
@@ -497,6 +504,7 @@ export async function updateItem(req: Request, res: Response): Promise<void> {
         tx
       )
     }
+    if (giveBack) await returnDeposit(tx, note, deviceOf(req))
   })
   if (notify) {
     const fresh = await findLiveNote(noteId)
@@ -741,7 +749,12 @@ export async function deliverNote(req: Request, res: Response): Promise<void> {
 const warrantySchema = z.object({
   itemId: optionalText(60),
   defect: requiredText('Escribe el motivo de la garantía', 500),
-  notes: optionalText(2000)
+  notes: optionalText(2000),
+  /** Lo que dejó esta vez con el aparato */
+  accessories: accessoriesText,
+  receivedById: optionalText(60),
+  /** Mandarle el aviso de recibido */
+  sendWhatsApp: z.boolean().default(false)
 })
 
 /** Reingreso por garantía de un aparato entregado: nota nueva con ese aparato. */
@@ -753,35 +766,28 @@ export async function createWarrantyNote(req: Request, res: Response): Promise<v
   else if (original.items.length === 1) item = original.items[0]
   else throw badRequest('Elige de qué aparato es la garantía')
   if (item.status !== 'delivered') throw badRequest('Ese aparato no ha sido entregado')
+  await checkTechnician(data.receivedById)
 
-  // Subir por la cadena de reingresos hasta el aparato original
-  let root = await prisma.noteItem.findUniqueOrThrow({
-    where: { id: item.id },
-    include: { warranty: true, note: { include: { _count: { select: { items: true } } } } }
-  })
-  const seen = new Set<string>([root.id])
-  while (root.originalItemId && !seen.has(root.originalItemId)) {
-    const parent = await prisma.noteItem.findUnique({
-      where: { id: root.originalItemId },
-      include: { warranty: true, note: { include: { _count: { select: { items: true } } } } }
-    })
-    if (!parent) break
-    seen.add(parent.id)
-    root = parent
-  }
-
-  if (!root.warranty?.isActive || root.warranty.endDate < new Date()) {
-    throw badRequest('La garantía de ese aparato ya no está activa')
-  }
-
-  const rootCode = itemCode(root.note.ticketNumber, root.letter, root.note._count.items)
-  const originalRef = `Garantía del ticket ${rootCode}`
   const newId = await prisma.$transaction(async (tx) => {
+    // Vale la garantía de su última entrega, aunque se abra desde una nota anterior
+    const chain = await warrantyChain(tx, item.id)
+    const root = chain[0]
+    const open = inShopNow(chain)
+    if (open) throw badRequest(`Ya está en el taller por garantía: ${chainCode(open)}`)
+    const last = lastDelivery(chain)
+    if (!last?.warranty?.isActive || last.warranty.endDate < new Date())
+      throw badRequest('La garantía de ese aparato ya no está activa')
+
+    const rootCode = chainCode(root)
+    const originalRef = `Garantía del ticket ${rootCode}`
     const ticket = await nextTicket(tx)
     const note = await tx.serviceNote.create({
       data: {
         ...ticket,
-        clientId: root.note.clientId,
+        clientId: original.clientId,
+        // A nombre de quien se hizo la nota, aunque esté en la ficha de otra persona
+        clientName: original.clientName,
+        receivedById: data.receivedById,
         originalNoteId: root.noteId,
         // Se avisa al mismo número que en la nota de donde viene la garantía
         contactPhone: original.contactPhone,
@@ -792,12 +798,13 @@ export async function createWarrantyNote(req: Request, res: Response): Promise<v
       data: {
         noteId: note.id,
         letter: 'A',
-        deviceType: root.deviceType,
-        brand: root.brand,
-        model: root.model,
-        serialNumber: root.serialNumber,
+        deviceType: last.deviceType,
+        brand: last.brand,
+        model: last.model,
+        serialNumber: last.serialNumber,
         defect: data.defect,
         notes: data.notes ? `${data.notes}\n${originalRef}` : originalRef,
+        accessories: data.accessories,
         rework: true,
         originalItemId: root.id,
         estimatedCost: 0
@@ -816,6 +823,10 @@ export async function createWarrantyNote(req: Request, res: Response): Promise<v
     )
     return note.id
   })
+  if (data.sendWhatsApp) {
+    const note = await findLiveNote(newId)
+    await sendNotice(note, 'received', note.items)
+  }
   res.status(201).json(await loadDetail(newId))
 }
 
@@ -856,12 +867,19 @@ export async function updateDeposit(req: Request, res: Response): Promise<void> 
   const id = String(req.params.id)
   const { deposit } = parse(depositSchema, req.body)
   const note = await findLiveNote(id)
-  if (note.depositUsedAt) throw badRequest('El anticipo ya se descontó al entregar')
+  if (note.depositUsedAt && !note.depositReturned)
+    throw badRequest('El anticipo ya se descontó al entregar')
   const amount = deposit ? deposit : null
   await prisma.$transaction(async (tx) => {
     await tx.serviceNote.update({
       where: { id },
-      data: { deposit: amount, depositAt: amount ? (note.depositAt ?? new Date()) : null }
+      data: {
+        deposit: amount,
+        // Si ya se le había regresado, este es otro: cuenta desde hoy
+        depositAt: amount ? (!note.depositReturned && note.depositAt) || new Date() : null,
+        depositUsedAt: null,
+        depositReturned: false
+      }
     })
     await audit(
       {

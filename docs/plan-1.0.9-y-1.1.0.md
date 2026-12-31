@@ -1,7 +1,9 @@
 # Plan de Chentel 1.0.9 y 1.1.0
 
-> **Avance (31 dic 2026).** Etapa A terminada y probada, sin commit; falta que el usuario la revise y pruebe en
-> Windows los números que le fallaron. Sigue la etapa B.
+> **Avance (31 dic 2026).** Etapa A terminada (commit `9c240ff`, sin subir): falta probar en Windows los números que
+> fallaron. Etapa B terminada y probada (sin subir): falta que el usuario la revise. Sigue la etapa C, que cierra la 1.0.9.
+>
+> En pantalla, el estado de "El cliente no quiso" se llama **"No quiso reparar"**: el nombre largo no cabía en la tabla.
 
 ## Contexto
 

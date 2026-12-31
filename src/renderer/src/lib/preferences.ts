@@ -1,12 +1,13 @@
 /**
  * Preferencias de ESTA computadora (no se comparten entre PCs):
- * tamaño de letra y último técnico que recibió.
+ * tamaño de letra, último técnico que recibió y último que reparó (casi nunca es el mismo).
  */
 
 export type FontSize = 'compact' | 'normal' | 'large' | 'xlarge'
 
 const FONT_SIZE_KEY = 'chentel-font-size'
 const LAST_TECH_KEY = 'chentel-last-technician'
+const LAST_REPAIRER_KEY = 'chentel-last-repairer'
 
 /** "Compacto" es el de fábrica: en una pantalla de 1080p caben más notas sin bajar. */
 export const FONT_SIZE_OPTIONS: { value: FontSize; label: string; px: number }[] = [
@@ -30,10 +31,20 @@ export function setFontSize(size: FontSize): void {
   applyFontSize(size)
 }
 
+/** El último que RECIBIÓ un equipo en esta PC */
 export function getLastTechnicianId(): string | null {
   return localStorage.getItem(LAST_TECH_KEY)
 }
 
 export function setLastTechnicianId(id: string): void {
   localStorage.setItem(LAST_TECH_KEY, id)
+}
+
+/** El último que REPARÓ */
+export function getLastRepairerId(): string | null {
+  return localStorage.getItem(LAST_REPAIRER_KEY)
+}
+
+export function setLastRepairerId(id: string): void {
+  localStorage.setItem(LAST_REPAIRER_KEY, id)
 }

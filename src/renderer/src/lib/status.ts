@@ -4,6 +4,7 @@ import {
   CircleCheckBig,
   CircleX,
   Clock,
+  HandCoins,
   PackageCheck,
   Wrench,
   type LucideIcon
@@ -15,6 +16,7 @@ export type NoteStatus =
   | 'delivered'
   | 'cancelled'
   | 'unrepairable'
+  | 'declined'
   | 'abandoned'
 
 interface StatusInfo {
@@ -48,6 +50,12 @@ export const NOTE_STATUS_INFO: Record<NoteStatus, StatusInfo> = {
     label: 'No tiene arreglo',
     className: 'bg-gray-100 text-gray-800 border-gray-300',
     icon: Ban
+  },
+  /** Por dentro es "sin arreglo" (se le regresa sin reparar), pero no porque no se pudiera */
+  declined: {
+    label: 'No quiso reparar',
+    className: 'bg-gray-100 text-gray-800 border-gray-300',
+    icon: HandCoins
   },
   cancelled: {
     label: 'Cancelado',

@@ -16,7 +16,8 @@ import {
 
 interface NewClient {
   name: string
-  phone: string
+  /** Vacío: no tiene teléfono */
+  phone?: string | null
   phoneCountry: PhoneCountry
 }
 
@@ -24,7 +25,15 @@ interface NewClient {
  * Registra al cliente de una nota nueva. Si su teléfono es de otro cliente, error 409: la
  * pantalla dice de quién es y deja elegir.
  */
-export async function registerClient(tx: Tx, data: NewClient, device: string): Promise<Client> {
+export async function registerClient(
+  tx: Tx,
+  { phone, ...rest }: NewClient,
+  device: string
+): Promise<Client> {
+  // Sin teléfono no hay con qué saber si ya estaba: es una ficha nueva
+  if (!phone)
+    return tx.client.create({ data: { name: rest.name, searchText: buildSearchText(rest.name) } })
+  const data = { ...rest, phone }
   const owner = await phoneOwner(tx, data.phone)
   if (owner && !owner.deletedAt) throw phoneTakenError(owner)
 
@@ -42,7 +51,7 @@ export async function registerClient(tx: Tx, data: NewClient, device: string): P
 async function reuseDeleted(
   tx: Tx,
   deleted: Client,
-  data: NewClient,
+  data: NewClient & { phone: string },
   device: string
 ): Promise<Client> {
   const before = noteName(deleted.name, data.name)

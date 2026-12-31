@@ -11,7 +11,8 @@ import {
   FromPartsDialog,
   NewProductDialog,
   SellDialog,
-  ToPartsDialog
+  ToPartsDialog,
+  UndoSaleDialog
 } from '@/components/products/ProductDialogs'
 import { useConfirm } from '@/hooks/use-confirm'
 import { toast } from '@/hooks/use-toast'
@@ -46,7 +47,7 @@ function savedTab(wanted?: string): ProductStatus {
 
 type OpenDialog =
   | { kind: 'new' }
-  | { kind: 'edit' | 'sell' | 'to-parts' | 'from-parts'; product: Product }
+  | { kind: 'edit' | 'sell' | 'undo-sale' | 'to-parts' | 'from-parts'; product: Product }
   | null
 
 export default function Products(): ReactElement {
@@ -102,7 +103,7 @@ export default function Products(): ReactElement {
   }
 
   /** Pone el producto actualizado en la lista y avisa si se cambió de pestaña. */
-  function applyUpdate(updated: Product, message: string): void {
+  function applyUpdate(updated: Product, message: string, saleId?: string): void {
     const before = products.find((p) => p.id === updated.id)
     setProducts((prev) =>
       before ? prev.map((p) => (p.id === updated.id ? updated : p)) : [updated, ...prev]
@@ -111,8 +112,28 @@ export default function Products(): ReactElement {
     const where = PRODUCT_STATUS_LABEL[updated.status as ProductStatus]
     toast({
       title: message,
-      description: moved ? `Ahora está en “${where}”.` : undefined
+      description: moved ? `Ahora está en “${where}”.` : undefined,
+      action: saleId
+        ? { label: 'Deshacer', onClick: () => void undoSale(updated, saleId) }
+        : undefined
     })
+  }
+
+  /** "Deshacer" justo después de vender: regresa completa esa venta */
+  async function undoSale(product: Product, saleId: string): Promise<void> {
+    try {
+      const updated = await api<Product>(`/products/${product.id}/sales/${saleId}/undo`, {
+        method: 'POST',
+        body: JSON.stringify({})
+      })
+      applyUpdate(updated, 'Se quitó la venta')
+    } catch (err) {
+      toast({
+        title: 'No se pudo deshacer la venta',
+        description: err instanceof Error ? err.message : undefined,
+        variant: 'destructive'
+      })
+    }
   }
 
   async function setStatus(product: Product, status: 'for_sale' | 'in_progress'): Promise<void> {
@@ -173,9 +194,9 @@ export default function Products(): ReactElement {
   const shown = query ? products : products.filter((p) => p.status === tab)
 
   const close = (): void => setDialog(null)
-  const done = (product: Product, message: string): void => {
+  const done = (product: Product, message: string, saleId?: string): void => {
     setDialog(null)
-    applyUpdate(product, message)
+    applyUpdate(product, message, saleId)
   }
 
   return (
@@ -247,6 +268,9 @@ export default function Products(): ReactElement {
       )}
       {dialog?.kind === 'sell' && (
         <SellDialog product={dialog.product} onClose={close} onDone={done} />
+      )}
+      {dialog?.kind === 'undo-sale' && (
+        <UndoSaleDialog product={dialog.product} onClose={close} onDone={done} />
       )}
       {dialog?.kind === 'to-parts' && (
         <ToPartsDialog product={dialog.product} onClose={close} onDone={done} />

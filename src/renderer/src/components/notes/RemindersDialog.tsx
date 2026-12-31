@@ -183,7 +183,7 @@ function ReminderRow({
                 `${note.devices.length > 1 ? `${d.code} ` : ''}${d.label}${
                   d.status === 'unrepairable'
                     ? d.declined
-                      ? ' (no quiso la reparación)'
+                      ? ' (no quiso reparar)'
                       : ' (no tuvo arreglo)'
                     : ''
                 }`

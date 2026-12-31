@@ -4,6 +4,7 @@ import {
   Ban,
   CircleCheckBig,
   CircleX,
+  HandCoins,
   MoreHorizontal,
   PackageCheck,
   Pencil,
@@ -29,7 +30,14 @@ import { MoneyInput } from '@/components/common/MoneyInput'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { cn } from '@/lib/utils'
 import { formatDate, formatMoney } from '@/lib/format'
-import { deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
+import {
+  daysLeftText,
+  deviceLabel,
+  isItemClosed,
+  isItemWaitingPickup,
+  shownStatus
+} from '@/lib/notes'
+import { Link } from 'react-router-dom'
 import type { NoteItem, Technician } from '@/types'
 import { TEXTAREA_CLASS } from './styles'
 import { useAccessorySuggestions } from './draft-item'
@@ -39,6 +47,8 @@ export type ItemAction =
   | 'ready'
   | 'deliver'
   | 'unrepairable'
+  | 'declined'
+  | 'undo-deliver'
   | 'cancel'
   | 'back-to-shop'
   | 'labels'
@@ -122,8 +132,11 @@ export function ItemCard({
   const [now] = useState(() => Date.now())
   const closed = isItemClosed(item)
   const waiting = isItemWaitingPickup(item)
-  const warrantyActive =
-    !!item.warranty?.isActive && new Date(item.warranty.endDate).getTime() > now
+  // Si ha regresado por garantía, vale la de su última entrega
+  const later = item.warrantyNow && item.warrantyNow.itemId !== item.id ? item.warrantyNow : null
+  const backInShop = item.warrantyNow?.inShop
+  const warranty = later ?? item.warranty
+  const warrantyActive = !!warranty?.isActive && new Date(warranty.endDate).getTime() > now
 
   const unsaved = edit !== null && JSON.stringify(edit) !== JSON.stringify(editOf(item))
   useEffect(() => {
@@ -179,7 +192,7 @@ export function ItemCard({
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <StatusBadge status={item.status} className="text-base" />
+          <StatusBadge status={shownStatus(item)} className="text-base" />
           {item.rework && <span className="text-sm font-semibold text-foreground">Garantía</span>}
         </div>
       </header>
@@ -222,13 +235,22 @@ export function ItemCard({
                 <span className="whitespace-pre-line">{item.workDone}</span>
               </Info>
             )}
-            {item.warranty && (
+            {item.warranty && warranty && (
               <Info label="Garantía" wide>
                 {warrantyActive
-                  ? `Hasta el ${formatDate(item.warranty.endDate)} (quedan ${Math.ceil(
-                      (new Date(item.warranty.endDate).getTime() - now) / 86_400_000
-                    )} días)`
-                  : `Venció el ${formatDate(item.warranty.endDate)}`}
+                  ? `Hasta el ${formatDate(warranty.endDate)} (${daysLeftText(warranty.endDate)})`
+                  : `Venció el ${formatDate(warranty.endDate)}`}
+                {later && (
+                  <>
+                    , la de su última entrega (<NoteLink id={later.noteId}>{later.code}</NoteLink>)
+                  </>
+                )}
+                {backInShop && (
+                  <>
+                    . Ya está en el taller:{' '}
+                    <NoteLink id={backInShop.noteId}>{backInShop.code}</NoteLink>
+                  </>
+                )}
               </Info>
             )}
             {item.originalItem && (
@@ -279,6 +301,16 @@ export function ItemCard({
                 <Ban aria-hidden /> No tiene arreglo
               </Button>
             )}
+            {item.status === 'pending' && (
+              <Button
+                variant="outline"
+                size="lg"
+                disabled={busy}
+                onClick={() => onAction('declined')}
+              >
+                <HandCoins aria-hidden /> El cliente no quiso
+              </Button>
+            )}
             <Button variant="outline" size="lg" disabled={busy} onClick={() => onAction('labels')}>
               <Printer aria-hidden /> Etiqueta
             </Button>
@@ -295,11 +327,20 @@ export function ItemCard({
                 {item.status === 'delivered' && (
                   <DropdownMenuItem
                     className={MENU_ITEM}
-                    disabled={!warrantyActive}
+                    disabled={!warrantyActive || !!backInShop}
                     onSelect={() => onAction('warranty')}
                   >
                     <ShieldCheck aria-hidden />
-                    {warrantyActive ? 'Entrada por garantía' : 'Garantía vencida'}
+                    {backInShop
+                      ? `Ya está en el taller por garantía: ${backInShop.code}`
+                      : warrantyActive
+                        ? 'Entrada por garantía'
+                        : 'Garantía vencida'}
+                  </DropdownMenuItem>
+                )}
+                {item.deliveredAt && (
+                  <DropdownMenuItem className={MENU_ITEM} onSelect={() => onAction('undo-deliver')}>
+                    <Undo2 aria-hidden /> Se entregó por error…
                   </DropdownMenuItem>
                 )}
                 {(waiting || item.status === 'cancelled' || item.status === 'abandoned') && (
@@ -314,7 +355,7 @@ export function ItemCard({
                 )}
                 {!closed && (
                   <DropdownMenuItem className={MENU_ITEM} onSelect={() => onAction('cancel')}>
-                    <CircleX aria-hidden /> Cancelar la reparación
+                    <CircleX aria-hidden /> Cancelar (se hizo por error)…
                   </DropdownMenuItem>
                 )}
                 {multi && !item.deliveredAt && item.status !== 'delivered' && (
@@ -376,7 +417,7 @@ function Progress({
   if (item.status === 'cancelled') {
     return (
       <p className="rounded-lg bg-secondary px-4 py-2 text-base text-muted-foreground">
-        Reparación cancelada.
+        Cancelado: se anotó por error.
       </p>
     )
   }
@@ -391,7 +432,7 @@ function Progress({
   }
   const unrepairable = item.status === 'unrepairable'
   const steps = unrepairable
-    ? ['Recibido', 'No tiene arreglo', 'Devuelto']
+    ? ['Recibido', item.declined ? 'No quiso reparar' : 'No tiene arreglo', 'Devuelto']
     : ['Recibido', 'Listo', 'Entregado']
   let current = 0
   if (item.status === 'completed' || unrepairable) current = 1
@@ -439,6 +480,17 @@ function Progress({
         )
       })}
     </ol>
+  )
+}
+
+function NoteLink({ id, children }: Readonly<{ id: string; children: ReactNode }>): ReactElement {
+  return (
+    <Link
+      to={`/notes/${id}`}
+      className="font-semibold underline underline-offset-4 hover:text-primary-hover"
+    >
+      {children}
+    </Link>
   )
 }
 

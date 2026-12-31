@@ -33,6 +33,8 @@ export interface Stats {
     daysToReady: number | null
     daysToPickup: number | null
     unrepairable: number
+    /** El cliente no quiso la reparación */
+    declined: number
     warrantyReturns: number
     warrantyPartsCost: number
     byTechnician: StatsGroup[]

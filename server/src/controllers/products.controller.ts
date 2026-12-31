@@ -11,6 +11,7 @@ import {
   updateProduct,
   deleteProduct,
   createSale,
+  undoSale,
   sendToParts,
   returnFromParts,
   MANUAL_STATUSES
@@ -236,6 +237,30 @@ export async function sellProductHandler(req: Request, res: Response): Promise<v
     entity: 'product',
     entityId: id,
     summary: `${product.description}: vendió ${data.quantity} a ${money(data.unitPrice)}`,
+    device: deviceOf(req)
+  })
+  res.json(product)
+}
+
+const undoSaleSchema = z.object({
+  /** Cuántas regresan; todas las de esa venta si no viene */
+  quantity: z.coerce
+    .number({ invalid_type_error: 'Escribe cuántas regresan' })
+    .int('Escribe cuántas regresan')
+    .min(1, 'Escribe cuántas regresan')
+    .optional()
+})
+
+/** Regresar una venta (o parte de ella) a la existencia. */
+export async function undoSaleHandler(req: Request, res: Response): Promise<void> {
+  const id = req.params.id as string
+  const { quantity } = parse(undoSaleSchema, req.body ?? {})
+  const { product, units, unitPrice } = await undoSale(id, req.params.saleId as string, quantity)
+  await audit({
+    action: 'undo-sale',
+    entity: 'product',
+    entityId: id,
+    summary: `${product.description}: regresó a la venta ${units} de ${money(unitPrice)}`,
     device: deviceOf(req)
   })
   res.json(product)

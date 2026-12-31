@@ -40,10 +40,23 @@ export function isItemWaitingPickup(item: Pick<NoteItem, 'status' | 'deliveredAt
   return item.status === 'completed' || (item.status === 'unrepairable' && !item.deliveredAt)
 }
 
+/** El estado que se enseña: "No quiso reparar" se guarda como sin arreglo. */
+export const shownStatus = (item: Pick<NoteItem, 'status' | 'declined'>): string =>
+  item.status === 'unrepairable' && item.declined ? 'declined' : item.status
+
 /** Días completos desde que llegó. */
 export function daysSince(date: string, now = new Date()): number {
   const ms = now.getTime() - new Date(date).getTime()
   return Math.max(0, Math.floor(ms / 86_400_000))
+}
+
+/** "quedan 30 días", por días de calendario: a qué hora se entregó no cambia la cuenta. */
+export function daysLeftText(endDate: string, now = new Date()): string {
+  const end = new Date(endDate)
+  const day = (d: Date): number => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
+  const left = Math.round((day(end) - day(now)) / 86_400_000)
+  if (left <= 0) return 'vence hoy'
+  return left === 1 ? 'queda 1 día' : `quedan ${left} días`
 }
 
 /** A partir de cuántos días en el taller se marca la nota (negritas y reloj, sin color). */

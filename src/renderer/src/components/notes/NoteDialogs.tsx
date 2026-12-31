@@ -14,11 +14,14 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { ChoiceChips } from '@/components/common/ChoiceChips'
+import { RadioCards } from '@/components/common/RadioCards'
 import { PrintLabels } from '@/components/notes/PrintLabels'
+import { ListAutocomplete } from '@/components/common/ListAutocomplete'
+import { useAccessorySuggestions } from './draft-item'
 import { MissingFields } from '@/components/common/MissingFields'
 import { MoneyInput } from '@/components/common/MoneyInput'
 import { NumberInput } from '@/components/common/NumberInput'
-import { formatDate, formatMoney, formatPhone, joinEs } from '@/lib/format'
+import { cleanList, formatDate, formatMoney, formatPhone, joinEs } from '@/lib/format'
 import { contactPhone } from '@/lib/messages'
 import { cn } from '@/lib/utils'
 import { codeOf, daysLabel, daysSince, deviceLabel, isItemClosed } from '@/lib/notes'
@@ -196,18 +199,25 @@ export function ReadyDialog({
 /*  No tiene arreglo                                                   */
 /* ------------------------------------------------------------------ */
 
+/** El anticipo que todavía no se descuenta ni se regresa */
+const depositOf = (note: ServiceNote): number =>
+  note.deposit && !note.depositUsedAt ? Number(note.deposit) : 0
+
 /**
- * Se anota la revisión en cuanto se sabe que no quedó; al devolverlo ya viene puesta.
- * Es opcional: a veces no se cobra.
+ * Se le regresa sin reparar: porque no tuvo arreglo o porque el cliente no quiso (`declined`). Se
+ * anota la revisión en cuanto se sabe; al devolverlo ya viene puesta. Es opcional: a veces no se
+ * cobra.
  */
 export function UnrepairableDialog({
   note,
   item,
+  declined = false,
   onCancel,
   onConfirm
 }: Readonly<{
   note: ServiceNote
   item: NoteItem
+  declined?: boolean
   onCancel: () => void
   /** Lo que se cobra por revisarlo ('' = nada) y si se le avisa */
   onConfirm: (reviewCost: string, sendWhatsApp: boolean) => Promise<void>
@@ -218,6 +228,10 @@ export function UnrepairableDialog({
   const [busy, setBusy] = useState(false)
   const amount = cost.trim() === '' ? 0 : Number(cost)
   const valid = Number.isFinite(amount) && amount >= 0
+  const code = codeOf(note, item)
+  // Solo si es lo único que falta: con otros aparatos, el anticipo se descuenta de esos
+  const alone = note.items.every((i) => i.id === item.id || isItemClosed(i))
+  const leftover = valid && alone ? Math.max(0, depositOf(note) - amount) : 0
 
   async function submit(): Promise<void> {
     if (!valid || busy) return
@@ -233,7 +247,9 @@ export function UnrepairableDialog({
     <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="text-2xl">¿{codeOf(note, item)} no tiene arreglo?</DialogTitle>
+          <DialogTitle className="text-2xl">
+            {declined ? `${code}: no quiso reparar` : `¿${code} no tiene arreglo?`}
+          </DialogTitle>
           <DialogDescription className="text-base">
             {deviceLabel(item) || 'Aparato'} · Falla: {item.defect}
           </DialogDescription>
@@ -256,16 +272,22 @@ export function UnrepairableDialog({
           <p className="text-base text-muted-foreground">
             {item.finalCost !== null
               ? `Tenía un costo final de ${formatMoney(item.finalCost)}: se quita y solo se cobra la revisión.`
-              : 'Si no se cobra, déjalo vacío. Al devolverlo todavía lo puedes cambiar.'}
+              : 'Si no se cobra, déjalo vacío.'}
           </p>
         </form>
         <p className="text-base text-muted-foreground">
-          Queda esperando a que el cliente lo recoja. Al devolverlo no lleva garantía.
+          Queda esperando a que pase por él. No lleva garantía.
         </p>
+        {leftover > 0 && (
+          <InfoBar tone="warning" live={false}>
+            Dejó {formatMoney(depositOf(note))} de anticipo. Cuando venga le sobran{' '}
+            {formatMoney(leftover)}: regrésaselos.
+          </InfoBar>
+        )}
         <WhatsAppCheck
           checked={sendWhatsApp}
           onChange={setSendWhatsApp}
-          label="que no tuvo arreglo"
+          label={declined ? 'que pase por él, sin reparar' : 'que no tuvo arreglo'}
           phone={phone}
         />
         <DialogFooter className="items-center gap-3 sm:justify-between">
@@ -275,7 +297,7 @@ export function UnrepairableDialog({
               Cancelar
             </Button>
             <Button size="lg" disabled={busy || !valid} onClick={() => void submit()}>
-              {busy ? 'Guardando…' : 'Sí, no tiene arreglo'}
+              {busy ? 'Guardando…' : declined ? 'No quiso reparar' : 'Sí, no tiene arreglo'}
             </Button>
           </div>
         </DialogFooter>
@@ -316,7 +338,7 @@ function priceLabel(item: NoteItem): string {
 
 function statusLabel(item: NoteItem): string {
   if (item.status === 'pending') return 'En taller'
-  if (item.status === 'unrepairable') return 'Sin arreglo'
+  if (item.status === 'unrepairable') return item.declined ? 'No quiso' : 'Sin arreglo'
   return 'Listo'
 }
 
@@ -349,6 +371,8 @@ export function DeliverDialog({
   const chosen = candidates.filter((c) => selected.includes(c.id))
   const repaired = chosen.filter((c) => c.status !== 'unrepairable')
   const stillInShop = chosen.filter((c) => c.status === 'pending')
+  const replaced = repaired.find((c) => c.rework && c.warrantyNow)?.warrantyNow?.endDate
+  const [now] = useState(() => new Date())
   const priceOf = (c: NoteItem): number | null => {
     const v = (prices[c.id] ?? '').trim()
     return v === '' || !Number.isFinite(Number(v)) ? null : Number(v)
@@ -360,7 +384,7 @@ export function DeliverDialog({
   })
   const total = chosen.reduce((sum, c) => sum + (priceOf(c) ?? 0), 0)
   // El anticipo se descuenta una sola vez, en la primera entrega
-  const deposit = note.deposit && !note.depositUsedAt ? Number(note.deposit) : 0
+  const deposit = depositOf(note)
   const toCharge = Math.max(0, total - deposit)
   const leftover = deposit > total ? deposit - total : 0
   const confirming = askNoPrice && noPrice.length > 0
@@ -488,6 +512,12 @@ export function DeliverDialog({
             <div className="flex items-center gap-3">
               <Label htmlFor="deliver-days">Días de garantía</Label>
               <NumberInput id="deliver-days" className="w-28" value={days} onChange={setDays} />
+              {replaced && (
+                <p className="text-base text-muted-foreground">
+                  Esta garantía reemplaza a la de antes (
+                  {new Date(replaced) < now ? 'venció' : 'vencía'} el {formatDate(replaced)}).
+                </p>
+              )}
             </div>
           )}
           {chosen.length > 0 && (
@@ -693,7 +723,8 @@ export function DepositDialog({
   /** null = quitar el anticipo */
   onConfirm: (amount: number | null) => Promise<void>
 }>): ReactElement {
-  const current = note.deposit != null ? Number(note.deposit) : null
+  // Si ya se le regresó, este sería otro anticipo
+  const current = note.deposit != null && !note.depositReturned ? Number(note.deposit) : null
   const [value, setValue] = useState(current ? String(current) : '')
   const [busy, setBusy] = useState(false)
   const amount = value.trim() === '' ? null : Number(value)
@@ -756,10 +787,10 @@ export function DepositDialog({
 }
 
 /* ------------------------------------------------------------------ */
-/*  Garantía                                                           */
+/*  Cancelar: solo lo que se anotó por error                           */
 /* ------------------------------------------------------------------ */
 
-export function WarrantyDialog({
+export function CancelItemDialog({
   note,
   item,
   onCancel,
@@ -768,19 +799,128 @@ export function WarrantyDialog({
   note: ServiceNote
   item: NoteItem
   onCancel: () => void
-  onConfirm: (defect: string, notes: string) => Promise<void>
+  onConfirm: (depositReturned: boolean) => Promise<void>
 }>): ReactElement {
-  const [defect, setDefect] = useState('')
-  const [notes, setNotes] = useState('')
+  // Con otros aparatos por entregar, el anticipo se descuenta de esos
+  const alone = note.items.every((i) => i.id === item.id || isItemClosed(i))
+  const deposit = alone ? depositOf(note) : 0
+  const [returned, setReturned] = useState<'yes' | 'no' | null>(null)
   const [busy, setBusy] = useState(false)
+  const missing = deposit > 0 && !returned ? ['si ya se le regresó el anticipo'] : []
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle className="text-2xl">¿{codeOf(note, item)} se anotó por error?</DialogTitle>
+          <DialogDescription className="text-base">
+            Queda cancelado: no cuenta como pendiente ni se le avisa al cliente.
+          </DialogDescription>
+        </DialogHeader>
+        {item.status === 'pending' && (
+          <InfoBar live={false}>
+            Si el cliente ya no quiso la reparación, usa “El cliente no quiso”: se cobra la revisión
+            y se le avisa que pase por él.
+          </InfoBar>
+        )}
+        {deposit > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <Label>¿Ya se le regresó el anticipo de {formatMoney(deposit)}? *</Label>
+            <RadioCards
+              columns={2}
+              label="Si ya se le regresó el anticipo"
+              options={[
+                { value: 'yes', label: 'Sí, ya se le regresó' },
+                { value: 'no', label: 'Todavía no' }
+              ]}
+              value={returned}
+              onChange={setReturned}
+            />
+            {returned === 'no' && (
+              <p className="text-base text-muted-foreground">
+                Cuando se lo regreses, anótalo en el “Más” de la nota.
+              </p>
+            )}
+          </div>
+        )}
+        <DialogFooter className="items-center gap-3 sm:justify-between">
+          <MissingFields missing={missing} />
+          <div className="flex gap-3 sm:ml-auto">
+            <Button variant="outline" size="lg" onClick={onCancel} disabled={busy}>
+              No cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              size="lg"
+              disabled={busy || missing.length > 0}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  await onConfirm(returned === 'yes')
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              {busy ? 'Guardando…' : 'Sí, fue un error'}
+            </Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/*  Garantía                                                           */
+/* ------------------------------------------------------------------ */
+
+export interface WarrantyInput {
+  defect: string
+  accessories: string
+  notes: string
+  receivedById: string | null
+  sendWhatsApp: boolean
+}
+
+/** Lo mismo que se pregunta en una nota nueva, sin volver a escribir el cliente ni el aparato. */
+export function WarrantyDialog({
+  note,
+  item,
+  technicians,
+  defaultTechnician,
+  onCancel,
+  onConfirm
+}: Readonly<{
+  note: ServiceNote
+  item: NoteItem
+  technicians: Technician[]
+  /** El último que recibió en esta PC */
+  defaultTechnician: string | null
+  onCancel: () => void
+  onConfirm: (input: WarrantyInput) => Promise<void>
+}>): ReactElement {
+  const phone = contactPhone(note)
+  const accessories = useAccessorySuggestions(item.deviceType ?? '')
+  const [form, setForm] = useState<WarrantyInput>({
+    defect: '',
+    accessories: '',
+    notes: '',
+    receivedById: technicians.some((t) => t.id === defaultTechnician) ? defaultTechnician : null,
+    sendWhatsApp: !!phone
+  })
+  const [busy, setBusy] = useState(false)
+  const missing: string[] = []
+  if (!form.defect.trim()) missing.push('qué falla tiene ahora')
+  if (technicians.length > 0 && !form.receivedById) missing.push('quién recibió')
+  const common = accessories.suggestions.slice(0, 3)
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
       <DialogContent className={WIDE}>
         <DialogHeader>
           <DialogTitle className="text-2xl">Entrada por garantía</DialogTitle>
           <DialogDescription className="text-base">
-            Se hace una nota nueva para {deviceLabel(item)} ({codeOf(note, item)}), sin costo de
-            revisión.
+            Se hace una nota nueva a nombre de {note.clientName ?? note.client?.name} para{' '}
+            {deviceLabel(item)} ({codeOf(note, item)}), sin costo de revisión.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
@@ -789,40 +929,77 @@ export function WarrantyDialog({
             <Input
               id="warranty-defect"
               autoFocus
-              value={defect}
-              onChange={(e) => setDefect(e.target.value)}
+              value={form.defect}
+              onChange={(e) => setForm({ ...form, defect: e.target.value })}
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="warranty-notes">Notas</Label>
-            <Input id="warranty-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
-          </div>
-          <MissingFields missing={defect.trim() ? [] : ['qué falla tiene ahora']} />
-        </div>
-        <DialogFooter className="gap-3">
-          <Button variant="outline" size="lg" onClick={onCancel} disabled={busy}>
-            Cancelar
-          </Button>
-          <Button
-            size="lg"
-            disabled={busy || !defect.trim()}
-            onClick={async () => {
-              setBusy(true)
-              try {
-                await onConfirm(defect.trim(), notes.trim())
-              } finally {
-                setBusy(false)
+            <Label htmlFor="warranty-accessories">¿Dejó algo más con el aparato? (opcional)</Label>
+            <ListAutocomplete
+              id="warranty-accessories"
+              value={form.accessories}
+              onChange={(v) => setForm((f) => ({ ...f, accessories: v }))}
+              {...accessories}
+              heading="Lo más común con este aparato"
+              placeholder={
+                common.length > 0 ? `Ej. ${common.join(', ')}` : 'Ej. cargador, control, funda'
               }
-            }}
-          >
-            {busy ? 'Creando…' : 'Crear nota de garantía'}
-          </Button>
+            />
+          </div>
+          {technicians.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <Label>¿Quién recibió? *</Label>
+              <ChoiceChips
+                label="Técnico que recibió"
+                options={technicians.map((t) => ({ value: t.id, label: t.name }))}
+                value={form.receivedById}
+                onChange={(v) => setForm({ ...form, receivedById: v })}
+              />
+            </div>
+          )}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="warranty-notes">Notas (opcional)</Label>
+            <Input
+              id="warranty-notes"
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+            />
+          </div>
+          <WhatsAppCheck
+            checked={form.sendWhatsApp}
+            onChange={(v) => setForm({ ...form, sendWhatsApp: v })}
+            label="que ya se recibió"
+            phone={phone}
+          />
+        </div>
+        <DialogFooter className="items-center gap-3 sm:justify-between">
+          <MissingFields missing={missing} />
+          <div className="flex gap-3 sm:ml-auto">
+            <Button variant="outline" size="lg" onClick={onCancel} disabled={busy}>
+              Cancelar
+            </Button>
+            <Button
+              size="lg"
+              disabled={busy || missing.length > 0}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  await onConfirm({ ...form, accessories: cleanList(form.accessories) })
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              {busy ? 'Creando…' : 'Crear nota de garantía'}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   )
 }
 
+/* ------------------------------------------------------------------ */
 /*  Imprimir etiquetas                                                 */
 /* ------------------------------------------------------------------ */
 

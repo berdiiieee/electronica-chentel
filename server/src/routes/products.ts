@@ -10,6 +10,7 @@ router.put('/:id', products.updateProductHandler)
 router.post('/:id/to-parts', products.sendToPartsHandler)
 router.post('/:id/from-parts', products.returnFromPartsHandler)
 router.post('/:id/sell', products.sellProductHandler)
+router.post('/:id/sales/:saleId/undo', products.undoSaleHandler)
 router.delete('/:id', products.deleteProductHandler)
 
 export default router

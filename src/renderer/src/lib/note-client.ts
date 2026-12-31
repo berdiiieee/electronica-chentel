@@ -22,6 +22,8 @@ export interface NoteClient {
   /** Solo los dígitos */
   phone: string
   isUS: boolean
+  /** "No tiene teléfono": se guarda sin él y no se le manda WhatsApp */
+  noPhone: boolean
   /** Cliente registrado que se eligió */
   client: ClientRecord | null
   /** El teléfono lo puso el programa al elegir al cliente: si lo cambian, se quita con él */
@@ -41,6 +43,7 @@ export const EMPTY_CLIENT: NoteClient = {
   name: '',
   phone: '',
   isUS: false,
+  noPhone: false,
   client: null,
   phoneFilled: false,
   nameBefore: null,
@@ -91,7 +94,9 @@ export function matchesClient(client: ClientRecord, query: string): boolean {
 }
 
 export const phoneComplete = (s: NoteClient): boolean => s.phone.length === PHONE_LENGTH
-export const clientReady = (s: NoteClient): boolean => s.name.trim() !== '' && phoneComplete(s)
+/** Ya se sabe su teléfono, o que no tiene */
+export const phoneSettled = (s: NoteClient): boolean => s.noPhone || phoneComplete(s)
+export const clientReady = (s: NoteClient): boolean => s.name.trim() !== '' && phoneSettled(s)
 
 /** El teléfono escrito es uno de los del cliente elegido */
 export const isTheirPhone = (s: NoteClient): boolean => !!s.client && hasPhone(s.client, s.phone)
@@ -127,13 +132,20 @@ export function chooseClient(s: NoteClient, client: ClientRecord, query = ''): N
     return { ...chosen, isUS: own?.isUS ?? s.isUS }
   }
   const pick = phoneFor(client, query)
-  return { ...chosen, phone: pick?.phone ?? '', isUS: !!pick?.isUS, phoneFilled: true }
+  return {
+    ...chosen,
+    phone: pick?.phone ?? '',
+    isUS: !!pick?.isUS,
+    noPhone: !pick,
+    phoneFilled: true
+  }
 }
 
 /** Elegir otro de los números del cliente */
 export const choosePhone = (s: NoteClient, phone: Phone): NoteClient => ({
   ...s,
   ...phone,
+  noPhone: false,
   phoneFilled: true,
   nameBefore: null
 })
@@ -168,8 +180,18 @@ export function typePhone(s: NoteClient, phone: string, country?: 'mx' | 'us'): 
   }
   const own = s.client && clientPhones(s.client).find((p) => p.phone === phone)
   const isUS = own ? own.isUS : country ? country === 'us' : phone !== '' && s.isUS
-  return { ...s, phone, isUS, phoneFilled: false, undo: null }
+  // Al escribirlo ya tiene; borrar lo que había no quiere decir que no tenga
+  return { ...s, phone, isUS, noPhone: false, phoneFilled: false, undo: null }
 }
+
+/** Casilla "No tiene teléfono". No se puede en quien ya tiene uno guardado: ese se elige. */
+export const canHaveNoPhone = (s: NoteClient): boolean =>
+  !s.client || clientPhones(s.client).length === 0
+
+export const setNoPhone = (s: NoteClient, noPhone: boolean): NoteClient =>
+  noPhone
+    ? { ...s, noPhone, phone: '', isUS: false, phoneFilled: false, checked: null, undo: null }
+    : { ...s, noPhone }
 
 /** Escribieron el teléfono en el nombre, como en el buscador de antes: se pasa a su campo */
 export function phoneFromName(s: NoteClient): NoteClient {
@@ -198,6 +220,7 @@ function isPartOf(typed: string, name: string): boolean {
 /** Lo que falta para poder guardar, o null */
 export function missingClient(s: NoteClient): string | null {
   const noName = s.name.trim() === ''
+  if (s.noPhone) return noName ? 'nombre del cliente' : null
   if (noName && s.phone === '') return 'nombre y teléfono del cliente'
   if (noName) return 'nombre del cliente'
   if (s.phone === '') return 'teléfono del cliente'
@@ -208,6 +231,8 @@ export function missingClient(s: NoteClient): string | null {
 export function clientPayload(s: NoteClient): Record<string, unknown> {
   const name = s.name.trim()
   const country = s.isUS ? 'us' : 'mx'
+  if (s.noPhone)
+    return s.client ? { clientId: s.client.id, clientName: name } : { newClient: { name } }
   const contact = { contactPhone: s.phone, contactCountry: country }
   const owner = phoneOwner(s)
   // El teléfono es de otro cliente y ya se avisó en la pantalla
