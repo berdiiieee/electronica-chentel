@@ -17,7 +17,9 @@ import { ChoiceChips } from '@/components/common/ChoiceChips'
 import { PrintLabels } from '@/components/notes/PrintLabels'
 import { MissingFields } from '@/components/common/MissingFields'
 import { MoneyInput } from '@/components/common/MoneyInput'
-import { formatDate, formatMoney, joinEs } from '@/lib/format'
+import { NumberInput } from '@/components/common/NumberInput'
+import { formatDate, formatMoney, formatPhone, joinEs } from '@/lib/format'
+import { contactPhone } from '@/lib/messages'
 import { cn } from '@/lib/utils'
 import { codeOf, daysLabel, daysSince, deviceLabel, isItemClosed } from '@/lib/notes'
 import type { NoteItem, ServiceNote, Technician } from '@/types'
@@ -33,8 +35,9 @@ function WhatsAppCheck({
 }: Readonly<{
   checked: boolean
   onChange: (v: boolean) => void
+  /** Lo que se le dice: "que ya está listo" */
   label: string
-  phone: boolean
+  phone: string | null
 }>): ReactElement {
   if (!phone)
     return (
@@ -49,8 +52,11 @@ function WhatsAppCheck({
         onCheckedChange={(v) => onChange(v === true)}
         className="size-6"
       />
-      <MessageCircle className="size-5 text-success" aria-hidden />
-      {label}
+      <MessageCircle className="size-5 shrink-0 text-success" aria-hidden />
+      <span>
+        Avisar por WhatsApp al{' '}
+        <span className="font-mono whitespace-nowrap">{formatPhone(phone)}</span> {label}
+      </span>
     </label>
   )
 }
@@ -81,15 +87,17 @@ export function ReadyDialog({
   onCancel: () => void
   onConfirm: (input: ReadyInput) => Promise<void>
 }>): ReactElement {
-  const hasPhone = !!note.client?.phone
+  const phone = contactPhone(note)
   const [form, setForm] = useState<ReadyInput>({
     workNotes: '',
     finalCost: item.finalCost?.toString() ?? '',
     repairedById: item.repairedById ?? defaultTechnician,
-    sendWhatsApp: hasPhone
+    sendWhatsApp: !!phone
   })
   const [busy, setBusy] = useState(false)
   const missing: string[] = []
+  // El mensaje solo dice el precio que se escriba aquí; la revisión no es el costo
+  const noCost = form.sendWhatsApp && !item.rework && form.finalCost.trim() === ''
   if (technicians.length > 0 && !form.repairedById) missing.push('quién lo reparó')
 
   return (
@@ -120,8 +128,18 @@ export function ReadyDialog({
                 id="ready-cost"
                 value={form.finalCost}
                 onChange={(v) => setForm({ ...form, finalCost: v })}
-                placeholder={item.estimatedCost !== null ? String(item.estimatedCost) : '0'}
               />
+              {item.rework ? (
+                <p className="text-base text-muted-foreground">
+                  Es garantía: si no se cobra, déjalo vacío.
+                </p>
+              ) : (
+                !!item.estimatedCost && (
+                  <p className="text-base text-muted-foreground">
+                    Revisión: {formatMoney(Number(item.estimatedCost))}
+                  </p>
+                )
+              )}
             </div>
           </div>
           {technicians.length > 0 && (
@@ -138,9 +156,14 @@ export function ReadyDialog({
           <WhatsAppCheck
             checked={form.sendWhatsApp}
             onChange={(v) => setForm({ ...form, sendWhatsApp: v })}
-            label="Avisar al cliente por WhatsApp que ya está listo"
-            phone={hasPhone}
+            label="que ya está listo"
+            phone={phone}
           />
+          {noCost && (
+            <InfoBar tone="warning" live={false}>
+              Falta el costo final: el mensaje no dirá cuánto es.
+            </InfoBar>
+          )}
         </div>
         <DialogFooter className="items-center gap-3 sm:justify-between">
           <MissingFields missing={missing} />
@@ -186,9 +209,11 @@ export function UnrepairableDialog({
   note: ServiceNote
   item: NoteItem
   onCancel: () => void
-  /** Lo que se cobra por revisarlo ('' = nada) */
-  onConfirm: (reviewCost: string) => Promise<void>
+  /** Lo que se cobra por revisarlo ('' = nada) y si se le avisa */
+  onConfirm: (reviewCost: string, sendWhatsApp: boolean) => Promise<void>
 }>): ReactElement {
+  const phone = contactPhone(note)
+  const [sendWhatsApp, setSendWhatsApp] = useState(!!phone)
   const [cost, setCost] = useState(item.estimatedCost?.toString() ?? '')
   const [busy, setBusy] = useState(false)
   const amount = cost.trim() === '' ? 0 : Number(cost)
@@ -198,7 +223,7 @@ export function UnrepairableDialog({
     if (!valid || busy) return
     setBusy(true)
     try {
-      await onConfirm(cost)
+      await onConfirm(cost, sendWhatsApp)
     } finally {
       setBusy(false)
     }
@@ -237,6 +262,12 @@ export function UnrepairableDialog({
         <p className="text-base text-muted-foreground">
           Queda esperando a que el cliente lo recoja. Al devolverlo no lleva garantía.
         </p>
+        <WhatsAppCheck
+          checked={sendWhatsApp}
+          onChange={setSendWhatsApp}
+          label="que no tuvo arreglo"
+          phone={phone}
+        />
         <DialogFooter className="items-center gap-3 sm:justify-between">
           <MissingFields missing={valid ? [] : ['un precio válido']} />
           <div className="flex gap-3 sm:ml-auto">
@@ -302,11 +333,11 @@ export function DeliverDialog({
   onCancel: () => void
   onConfirm: (input: DeliverInput) => Promise<void>
 }>): ReactElement {
-  const hasPhone = !!note.client?.phone
+  const phone = contactPhone(note)
   const candidates = note.items.filter((i) => !isItemClosed(i))
   const [selected, setSelected] = useState<string[]>(preselect)
   const [days, setDays] = useState(String(warrantyDays))
-  const [sendWhatsApp, setSendWhatsApp] = useState(hasPhone)
+  const [sendWhatsApp, setSendWhatsApp] = useState(!!phone)
   // Se cobra lo que se escriba aquí: ya viene el costo final (o la revisión si no tuvo arreglo)
   const [prices, setPrices] = useState<Record<string, string>>(() =>
     Object.fromEntries(candidates.map((c) => [c.id, startingPrice(c)]))
@@ -456,15 +487,7 @@ export function DeliverDialog({
           {repaired.length > 0 && (
             <div className="flex items-center gap-3">
               <Label htmlFor="deliver-days">Días de garantía</Label>
-              <Input
-                id="deliver-days"
-                type="number"
-                min="0"
-                max="730"
-                className="w-28"
-                value={days}
-                onChange={(e) => setDays(e.target.value)}
-              />
+              <NumberInput id="deliver-days" className="w-28" value={days} onChange={setDays} />
             </div>
           )}
           {chosen.length > 0 && (
@@ -494,8 +517,8 @@ export function DeliverDialog({
           <WhatsAppCheck
             checked={sendWhatsApp}
             onChange={setSendWhatsApp}
-            label="Mandar aviso de entregado por WhatsApp"
-            phone={hasPhone}
+            label="que se entregó"
+            phone={phone}
           />
         </div>
         {confirming ? (

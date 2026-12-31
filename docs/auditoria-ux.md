@@ -1,5 +1,7 @@
 # Auditoría de uso y apariencia (2): heurísticas y leyes de UX
 
+> **Actualizado el 25 de diciembre de 2026:** la revisión de la 1.0.8 y lo que sigue están en [auditoria-ux-1.0.8.md](auditoria-ux-1.0.8.md).
+
 23 de diciembre de 2026, sobre la versión 1.0.2. Lo arreglado después de eso (secciones 1 y 2) salió en la 1.0.3. Al final del día se agregaron una segunda y una tercera ronda con las respuestas del usuario (punto 11 de la sección 1 y la sección 9). La meta es la de siempre: **rápido en el mostrador y fácil para los técnicos mayores**.
 
 **Cómo se hizo:** se recorrieron todas las pantallas, diálogos y avisos con datos de prueba (no hay datos de clientes en este documento: el repositorio es público). Se probaron tres tamaños de pantalla (1920×1080, una laptop de 1366×768 y 1280×720) y las letras Compacto, Grande y Muy grande. También se revisó el código de los avisos, las tablas, la impresión y los diálogos.
@@ -243,7 +245,7 @@ Cada punto dice qué pasa, qué regla rompe, qué propongo y cuánto trabajo lle
 
 **4. A medias (falta todo menos "Usé…"). Lo que se hace con un clic no se puede deshacer en el momento.** _(control y libertad)_
 
-- **Qué pasa:** "Usé 1", "Marcar como listo", "Entregar" y "Mandar a la Papelera" no se pueden deshacer ahí mismo. "Regresar al taller" existe, pero escondido en "Más". Un clic de más en "Usé 1" descuenta una pieza sin que nadie lo note.
+- **Qué pasa:** "Usé 1", "Marcar como listo", "Entregar" y "Mandar a la Papelera" no se pueden deshacer ahí mismo. "Regresar al taller" existe en "Más", pero solo mientras no se haya entregado; lo ya entregado no se puede regresar (corregido el 25 de diciembre). Un clic de más en "Usé 1" descuenta una pieza sin que nadie lo note.
 - **Propuesta:** que el aviso traiga un botón **"Deshacer"** por unos 10 s.
 - **Trabajo:** mediano (cada acción necesita su forma de regresar).
 
@@ -344,7 +346,7 @@ Lo que pasa de verdad en el mostrador y en el banco de trabajo, y si el programa
 | Cobrar lo correcto         | ✓ "A cobrar" en grande, menos el anticipo (nuevo) | —                                                                                          |
 | Forma de pago              | ✗ Nada                                            | Efectivo / tarjeta / transferencia al entregar, para el corte del día. Chico, si se quiere |
 | Entregar sin abrir la nota | ✗                                                 | "Entregar" en cada renglón de "Listos" (punto 6). Mediano                                  |
-| Se entregó por error       | ½ "Regresar al taller", escondido en "Más"        | "Deshacer" en el aviso de entregado (punto 4). Mediano                                     |
+| Se entregó por error       | ✗ No se puede regresar (corregido el 25 dic)      | "Deshacer" en el aviso de entregado (punto 4). Mediano                                     |
 
 ### 6.5 Lo que no recogen
 

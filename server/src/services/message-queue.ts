@@ -3,9 +3,22 @@ import { whatsappService, type PhoneCountry } from './whatsapp.service'
 
 const MAX_ATTEMPTS = 5
 const RETRY_EVERY_MS = 2 * 60_000
-const GAP_BETWEEN_MESSAGES_MS = 2000
-/** Fallos que no se arreglan reintentando */
-const PERMANENT_ERRORS = ['Ese número no tiene WhatsApp']
+/**
+ * Estos esperan un poco antes de salir: si se marcó por error, "Deshacer" los detiene y el
+ * cliente no recibe nada.
+ */
+const UNDO_MS = 10_000
+const CAN_UNDO: MessageKind[] = ['ready', 'unrepaired', 'declined', 'delivered']
+
+export type MessageKind =
+  | 'received'
+  | 'ready'
+  | 'unrepaired'
+  | 'declined'
+  | 'reminder'
+  | 'delivered'
+  /** Escrito a mano, sin plantilla */
+  | 'other'
 
 export interface SendOutcome {
   status: 'sent' | 'pending' | 'failed'
@@ -20,6 +33,8 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
  * Los que fallan se reintentan cada 2 minutos (máximo 5 intentos).
  */
 class MessageQueue {
+  /** Pausa entre un mensaje y otro */
+  gapMs = 2000
   private running = false
   private timer: NodeJS.Timeout | null = null
   private logoPath: string | null = null
@@ -49,6 +64,7 @@ class MessageQueue {
     phoneCountry: string
     message: string
     serviceNoteId: string
+    kind: MessageKind
     withLogo?: boolean
   }): Promise<string> {
     const row = await prisma.whatsAppMessage.create({
@@ -58,10 +74,12 @@ class MessageQueue {
         message: msg.message,
         withLogo: !!msg.withLogo,
         serviceNoteId: msg.serviceNoteId,
+        kind: msg.kind,
         status: 'pending'
       }
     })
-    this.kick()
+    if (CAN_UNDO.includes(msg.kind)) this.kickIn(UNDO_MS + 100)
+    else this.kick()
     return row.id
   }
 
@@ -96,6 +114,11 @@ class MessageQueue {
     for (const fn of list) fn(outcome)
   }
 
+  /** Los procesa dentro de un rato; si en ese momento está ocupada, en cuanto se desocupe. */
+  private kickIn(ms: number): void {
+    setTimeout(() => (this.running ? this.kickIn(1000) : this.kick()), ms).unref()
+  }
+
   /** Procesa los pendientes (si ya está procesando, no hace nada). */
   kick(): void {
     if (this.running) return
@@ -122,7 +145,13 @@ class MessageQueue {
         return
       }
       const next = await prisma.whatsAppMessage.findFirst({
-        where: { status: 'pending', attempts: { lt: MAX_ATTEMPTS }, id: { notIn: tried } },
+        where: {
+          status: 'pending',
+          attempts: { lt: MAX_ATTEMPTS },
+          id: { notIn: tried },
+          // Los que todavía se pueden deshacer esperan su turno
+          NOT: { kind: { in: CAN_UNDO }, createdAt: { gt: new Date(Date.now() - UNDO_MS) } }
+        },
         orderBy: { createdAt: 'asc' },
         include: { serviceNote: { select: { deletedAt: true } } }
       })
@@ -138,41 +167,46 @@ class MessageQueue {
         continue
       }
 
-      const error = await whatsappService.send(
+      const failure = await whatsappService.send(
         next.to,
         next.message,
         next.phoneCountry as PhoneCountry,
         next.withLogo ? this.logoPath : null
       )
 
-      if (!error) {
+      if (!failure) {
         await prisma.whatsAppMessage.update({
           where: { id: next.id },
           data: {
             status: 'sent',
             sentAt: new Date(),
             errorMessage: null,
+            dismissedAt: null,
+            otherCountry: null,
             attempts: { increment: 1 }
           }
         })
         this.settle(next.id, { status: 'sent', error: null })
-      } else if (!whatsappService.isConnected()) {
-        // Se desconectó a la mitad: no cuenta como intento
-        await prisma.whatsAppMessage.update({
-          where: { id: next.id },
-          data: { errorMessage: error }
-        })
-        continue
       } else {
-        const attempts = next.attempts + 1
-        const permanent = PERMANENT_ERRORS.includes(error) || attempts >= MAX_ATTEMPTS
-        await prisma.whatsAppMessage.update({
-          where: { id: next.id },
-          data: { attempts, errorMessage: error, status: permanent ? 'failed' : 'pending' }
+        // Se desconectó a la mitad: no cuenta como intento
+        const offline = !whatsappService.isConnected()
+        const attempts = next.attempts + (offline ? 0 : 1)
+        const failed = !offline && (failure.permanent || attempts >= MAX_ATTEMPTS)
+        const status = failed ? 'failed' : 'pending'
+        await prisma.whatsAppMessage.updateMany({
+          // Si mientras tanto se canceló o se abrió para mandarlo a mano, se queda así
+          where: { id: next.id, status: 'pending' },
+          data: {
+            attempts,
+            status,
+            errorMessage: failure.message,
+            otherCountry: failure.otherCountry ?? null
+          }
         })
-        this.settle(next.id, { status: permanent ? 'failed' : 'pending', error })
+        if (offline) continue
+        this.settle(next.id, { status, error: failure.message })
       }
-      await sleep(GAP_BETWEEN_MESSAGES_MS)
+      await sleep(this.gapMs)
     }
   }
 }

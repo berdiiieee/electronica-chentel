@@ -27,10 +27,15 @@ export async function disconnectHandler(req: Request, res: Response): Promise<vo
 
 export async function testHandler(req: Request, res: Response): Promise<void> {
   const data = parse(z.object({ phone: phone10, country: phoneCountry }), req.body)
-  const error = await whatsappService.send(
+  const failure = await whatsappService.send(
     data.phone,
     'Mensaje de prueba de Electrónica Chentel. Si recibes esto, WhatsApp está funcionando.',
     data.country
   )
-  res.json({ phone: data.phone, country: data.country, sent: !error, error })
+  res.json({
+    phone: data.phone,
+    country: data.country,
+    sent: !failure,
+    error: failure?.message ?? null
+  })
 }

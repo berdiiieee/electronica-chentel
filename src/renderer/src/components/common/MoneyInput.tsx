@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { Input } from '@/components/ui/input'
+import { NumberInput } from './NumberInput'
 
 /** Campo de dinero con el signo $ adelante. */
 export function MoneyInput({
@@ -20,17 +20,14 @@ export function MoneyInput({
       <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-base text-muted-foreground">
         $
       </span>
-      <Input
+      <NumberInput
         id={id}
-        type="number"
-        min="0"
-        step="0.01"
-        inputMode="decimal"
+        decimals={2}
         className="pl-7"
         value={value}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={onChange}
       />
     </div>
   )

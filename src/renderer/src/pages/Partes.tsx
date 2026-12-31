@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dialog'
 import { MissingFields } from '@/components/common/MissingFields'
 import { MoneyInput } from '@/components/common/MoneyInput'
+import { NumberInput } from '@/components/common/NumberInput'
 import { SearchBox } from '@/components/common/SearchBox'
 import { StatusTabs, type TabOption } from '@/components/common/StatusTabs'
 import { ROW, TABLE, TD, TH, THEAD } from '@/components/common/table-styles'
@@ -517,18 +518,13 @@ function UseDialog({
               >
                 <Minus aria-hidden />
               </Button>
-              <Input
+              <NumberInput
                 id="use-qty"
                 autoFocus
                 onFocus={(e) => e.currentTarget.select()}
-                type="number"
-                min="1"
-                max={available}
-                step="1"
-                inputMode="numeric"
-                className="h-14 w-24 [appearance:textfield] text-center text-2xl font-bold [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                className="h-14 w-24 text-center text-2xl font-bold"
                 value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
+                onChange={setQuantity}
               />
               <Button
                 type="button"
@@ -658,15 +654,11 @@ function NewPartDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="np-qty">¿Cuántas? *</Label>
-              <Input
+              <NumberInput
                 id="np-qty"
                 autoFocus={!!group}
-                type="number"
-                min="1"
-                step="1"
-                inputMode="numeric"
                 value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
+                onChange={setQuantity}
               />
             </div>
             <div className="flex flex-col gap-1.5">
@@ -754,16 +746,7 @@ function EditPartDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="ep-qty">Piezas que quedan *</Label>
-              <Input
-                id="ep-qty"
-                autoFocus
-                type="number"
-                min="0"
-                step="1"
-                inputMode="numeric"
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-              />
+              <NumberInput id="ep-qty" autoFocus value={quantity} onChange={setQuantity} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="ep-price">Costo de cada una</Label>

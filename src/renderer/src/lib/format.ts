@@ -25,6 +25,16 @@ export function formatDateTime(d: string | Date | null | undefined): string {
   })
 }
 
+/**
+ * Lo que queda de un número al escribirlo o pegarlo: "$1,500.50" → "1500.50". Sin letras ni signos,
+ * y con los decimales que se acepten.
+ */
+export function cleanNumber(text: string, decimals = 0): string {
+  const [whole, ...rest] = text.replace(/[^\d.]/g, '').split('.')
+  if (decimals === 0 || rest.length === 0) return whole
+  return `${whole || '0'}.${rest.join('').slice(0, decimals)}`
+}
+
 /** Solo los dígitos de un texto. */
 export function onlyDigits(value: string): string {
   return value.replace(/\D/g, '')

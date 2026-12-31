@@ -149,6 +149,14 @@ const chentel = {
   }): Promise<Result> => ipcRenderer.invoke('chentel:pair', opts),
   unlinkSelf: (): Promise<Result> => ipcRenderer.invoke('chentel:unlink-self'),
 
+  /** Abre WhatsApp Web en Edge con el número y el mensaje puestos (copied: hay que pegarlo) */
+  openWhatsApp: (
+    phone: string,
+    country: 'mx' | 'us',
+    text: string
+  ): Promise<{ ok: boolean; error?: string; copied?: boolean }> =>
+    ipcRenderer.invoke('chentel:open-whatsapp', phone, country, text),
+
   newRecoveryCode: (): Promise<string> => ipcRenderer.invoke('chentel:new-recovery-code'),
   printRecovery: (code: string, businessName: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('chentel:print-recovery', code, businessName),

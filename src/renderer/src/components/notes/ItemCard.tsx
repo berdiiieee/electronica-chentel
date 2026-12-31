@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import {
   Archive,
   Ban,
-  BellRing,
   CircleCheckBig,
   CircleX,
   MoreHorizontal,
@@ -26,6 +25,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { ChoiceChips } from '@/components/common/ChoiceChips'
 import { ListAutocomplete } from '@/components/common/ListAutocomplete'
+import { MoneyInput } from '@/components/common/MoneyInput'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { cn } from '@/lib/utils'
 import { formatDate, formatMoney } from '@/lib/format'
@@ -90,6 +90,8 @@ interface ItemCardProps {
   mainKey: boolean
   onAction: (action: ItemAction) => void
   onSave: (patch: Partial<ItemEdit>) => Promise<boolean>
+  /** Qué pasó con su último aviso y qué hacer si no salió */
+  notice: ReactNode
   /** Avisa si se está editando (para no recargar encima de lo que se escribe) */
   onEditingChange: (editing: boolean) => void
   /** Avisa si hay cambios sin guardar (para preguntar antes de salir). Debe ser estable */
@@ -108,6 +110,7 @@ export function ItemCard({
   technicians,
   busy,
   mainKey,
+  notice,
   onAction,
   onSave,
   onEditingChange,
@@ -183,7 +186,7 @@ export function ItemCard({
 
       <div className="flex flex-col gap-5 px-6 py-5">
         <Progress item={item} receivedAt={receivedAt} />
-        {waiting && <Reminders item={item} />}
+        {waiting && notice}
 
         {edit ? (
           <EditForm edit={edit} setEdit={setEdit} technicians={technicians} />
@@ -439,25 +442,6 @@ function Progress({
   )
 }
 
-/** "Se le avisó el 12 dic · Último recordatorio el 20 dic (2 en total)" */
-function Reminders({ item }: Readonly<{ item: NoteItem }>): ReactElement | null {
-  const parts: string[] = []
-  if (item.notifiedAt) parts.push(`Se le avisó el ${formatDate(item.notifiedAt)}`)
-  if (item.remindedAt) {
-    const n = item.reminderCount ?? 1
-    parts.push(
-      `Último recordatorio el ${formatDate(item.remindedAt)}${n > 1 ? ` (${n} en total)` : ''}`
-    )
-  }
-  if (parts.length === 0) return null
-  return (
-    <p className="-mt-2 flex items-center gap-2 text-base text-muted-foreground">
-      <BellRing className="size-4 shrink-0" aria-hidden />
-      {parts.join(' · ')}
-    </p>
-  )
-}
-
 function Info({
   label,
   wide,
@@ -485,17 +469,21 @@ function EditForm({
 }>): ReactElement {
   const accessories = useAccessorySuggestions(edit.deviceType)
   const common = accessories.suggestions.slice(0, 3)
-  const field = (
-    key: keyof ItemEdit,
-    label: string,
-    opts: { money?: boolean } = {}
-  ): ReactElement => (
+  const cost = (key: 'estimatedCost' | 'finalCost', label: string): ReactElement => (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={`edit-${key}`}>{label}</Label>
+      <MoneyInput
+        id={`edit-${key}`}
+        value={edit[key]}
+        onChange={(v) => setEdit({ ...edit, [key]: v })}
+      />
+    </div>
+  )
+  const field = (key: keyof ItemEdit, label: string): ReactElement => (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={`edit-${key}`}>{label}</Label>
       <Input
         id={`edit-${key}`}
-        type={opts.money ? 'number' : 'text'}
-        min={opts.money ? 0 : undefined}
         value={(edit[key] as string) ?? ''}
         onChange={(e) => setEdit({ ...edit, [key]: e.target.value })}
       />
@@ -508,8 +496,8 @@ function EditForm({
         {field('brand', 'Marca *')}
         {field('model', 'Modelo')}
         {field('serialNumber', 'Número de serie')}
-        {field('estimatedCost', 'Costo de revisión', { money: true })}
-        {field('finalCost', 'Costo final', { money: true })}
+        {cost('estimatedCost', 'Costo de revisión')}
+        {cost('finalCost', 'Costo final')}
       </div>
       {field('defect', 'Falla *')}
       <div className="flex flex-col gap-1.5">

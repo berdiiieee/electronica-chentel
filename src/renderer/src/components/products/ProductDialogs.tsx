@@ -15,6 +15,7 @@ import {
 import { ChoiceChips } from '@/components/common/ChoiceChips'
 import { MissingFields } from '@/components/common/MissingFields'
 import { MoneyInput } from '@/components/common/MoneyInput'
+import { NumberInput } from '@/components/common/NumberInput'
 import { TEXTAREA_CLASS } from '@/components/notes/styles'
 import { SpecsSection } from './SpecsSection'
 import { NO_SPECS, specsOf, type SpecsForm } from './specs'
@@ -315,14 +316,10 @@ export function NewProductDialog({ onClose, onDone }: Readonly<DialogProps>): Re
           </Field>
           <div className="grid grid-cols-2 gap-4">
             <Field id="np-qty" label="¿Cuántos compraste? *">
-              <Input
+              <NumberInput
                 id="np-qty"
-                type="number"
-                min="1"
-                step="1"
-                inputMode="numeric"
                 value={form.quantity}
-                onChange={(e) => set({ quantity: e.target.value })}
+                onChange={(quantity) => set({ quantity })}
               />
             </Field>
             <Field
@@ -470,16 +467,7 @@ export function SellDialog({
             </Field>
             {product.quantity > 1 && (
               <Field id="sell-qty" label="¿Cuántos? *">
-                <Input
-                  id="sell-qty"
-                  type="number"
-                  min="1"
-                  max={product.quantity}
-                  step="1"
-                  inputMode="numeric"
-                  value={quantity}
-                  onChange={(e) => setQuantity(e.target.value)}
-                />
+                <NumberInput id="sell-qty" value={quantity} onChange={setQuantity} />
               </Field>
             )}
             <Field id="sell-date" label="Fecha de la venta">
@@ -549,17 +537,7 @@ function UnitsField({
   if (max <= 1) return null
   return (
     <Field id={id} label={label} hint={`De 1 a ${max}`}>
-      <Input
-        id={id}
-        type="number"
-        min="1"
-        max={max}
-        step="1"
-        inputMode="numeric"
-        className="w-40"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
+      <NumberInput id={id} className="w-40" value={value} onChange={onChange} />
     </Field>
   )
 }

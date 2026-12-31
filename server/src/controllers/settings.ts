@@ -16,6 +16,8 @@ const LABELS: Record<keyof AppSettings, string> = {
   warrantyDays: 'días de garantía',
   templateReceived: 'mensaje de recibido',
   templateReady: 'mensaje de listo',
+  templateUnrepaired: 'mensaje de sin arreglo',
+  templateDeclined: 'mensaje de sin reparar',
   templateDelivered: 'mensaje de entregado',
   templateReminder: 'mensaje de recordatorio',
   reminderDays: 'días para recordar'

@@ -7,6 +7,7 @@ import {
   MoreHorizontal,
   PackageCheck,
   Printer,
+  Send,
   Trash2
 } from 'lucide-react'
 import { LoadError } from '@/components/common/LoadError'
@@ -20,6 +21,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { ContactPhone } from '@/components/notes/ContactPhone'
+import { ItemNotice } from '@/components/notes/ItemNotice'
+import { ManualMessageDialog } from '@/components/notes/ManualMessage'
 import { ItemCard, type ItemAction, type ItemEdit } from '@/components/notes/ItemCard'
 import {
   DeliverDialog,
@@ -42,6 +45,7 @@ import { useBreadcrumb } from '@/lib/breadcrumb'
 import { useLiveRefresh } from '@/lib/system'
 import { formatDate, formatDateTime, formatMoney } from '@/lib/format'
 import { codeOf, daysSince, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
+import { contactPhone, noticeOf } from '@/lib/messages'
 import { getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
 import { usePrintKey } from '@/lib/shortcuts'
 import type { AppSettings, NoteItem, ServiceNote, Technician } from '@/types'
@@ -57,9 +61,21 @@ type Dialog =
   | { kind: 'labels'; itemIds: string[] | null }
   | { kind: 'keep'; item: NoteItem }
   | { kind: 'deposit' }
+  | { kind: 'manual-message' }
   | null
 
 const money = (v: string): number | null => (v.trim() === '' ? null : Number(v))
+
+/** "Avisar que ID-1012-A está listo", "Avisar que no tuvo arreglo"… */
+function notifyLabel(note: ServiceNote, items: NoteItem[]): string {
+  const which = items.length === 1 && note.items.length > 1 ? `${codeOf(note, items[0])} ` : ''
+  if (items.every((i) => i.status === 'completed')) return `Avisar que ${which}está listo`
+  if (items.every((i) => i.status === 'unrepairable'))
+    return items.some((i) => i.declined)
+      ? `Avisar que ${which}lo espera sin reparar`
+      : `Avisar que ${which}no tuvo arreglo`
+  return 'Avisar que ya puede pasar'
+}
 
 export default function NoteDetail(): ReactElement {
   const { id } = useParams<{ id: string }>()
@@ -156,8 +172,9 @@ export default function NoteDetail(): ReactElement {
   const current = note
   const multi = current.items.length > 1
   const waiting = current.items.filter(isItemWaitingPickup)
-  const toNotify = current.items.filter((i) => i.status === 'completed' && !i.notifiedAt)
-  const hasPhone = !!(current.contactPhone || current.client?.phone)
+  const toNotify = waiting.filter((i) => !i.notifiedAt)
+  const phone = contactPhone(current)
+  const hasPhone = !!phone
   const anyOpen = current.items.some((i) => !isItemClosed(i))
   const open = current.items.filter((i) => !isItemClosed(i))
   // "Entregar todo": varios aparatos y todos ya esperan al cliente
@@ -306,14 +323,23 @@ export default function NoteDetail(): ReactElement {
     })
   }
 
-  async function markUnrepairable(item: NoteItem, reviewCost: string): Promise<void> {
+  async function markUnrepairable(
+    item: NoteItem,
+    reviewCost: string,
+    sendWhatsApp: boolean
+  ): Promise<void> {
     const price = money(reviewCost)
     const updated = await run(
       () =>
         api<ServiceNote>(`/service-notes/${current.id}/items/${item.id}`, {
           method: 'PUT',
           // Sin costo final: al devolverlo se cobra la revisión, no la reparación que no quedó
-          body: JSON.stringify({ status: 'unrepairable', estimatedCost: price, finalCost: null })
+          body: JSON.stringify({
+            status: 'unrepairable',
+            estimatedCost: price,
+            finalCost: null,
+            sendWhatsApp
+          })
         }),
       'No se pudo cambiar el estado'
     )
@@ -322,7 +348,10 @@ export default function NoteDetail(): ReactElement {
     setDialog(null)
     toast({
       title: `${codeOf(updated, item)} quedó sin arreglo`,
-      description: price ? `Revisión: ${formatMoney(price)}` : undefined
+      description:
+        [price && `Revisión: ${formatMoney(price)}.`, sendWhatsApp && 'Aviso en camino.']
+          .filter(Boolean)
+          .join(' ') || undefined
     })
   }
 
@@ -588,10 +617,7 @@ export default function NoteDetail(): ReactElement {
             )}
             {hasPhone && toNotify.length > 0 && (
               <Button variant="outline" size="lg" disabled={busy} onClick={() => void notify()}>
-                <BellRing aria-hidden />
-                {toNotify.length === 1 && multi
-                  ? `Avisar que ${codeOf(current, toNotify[0])} está listo`
-                  : 'Avisar que está listo'}
+                <BellRing aria-hidden /> {notifyLabel(current, toNotify)}
               </Button>
             )}
             {canRemind && remindDue && (
@@ -616,6 +642,14 @@ export default function NoteDetail(): ReactElement {
                 {hasPhone && anyOpen && (
                   <DropdownMenuItem className={MENU_ITEM} onSelect={() => void resendReceived()}>
                     <MessageCircle aria-hidden /> Reenviar aviso de recibido
+                  </DropdownMenuItem>
+                )}
+                {hasPhone && (
+                  <DropdownMenuItem
+                    className={MENU_ITEM}
+                    onSelect={() => setDialog({ kind: 'manual-message' })}
+                  >
+                    <Send aria-hidden /> Mandar WhatsApp a mano…
                   </DropdownMenuItem>
                 )}
                 {canRemind && !remindDue && (
@@ -657,6 +691,7 @@ export default function NoteDetail(): ReactElement {
           technicians={technicians}
           busy={busy}
           mainKey={item === mainItem}
+          notice={<ItemNotice item={item} message={noticeOf(current, item)} onChanged={load} />}
           onAction={(a) => void itemAction(item, a)}
           onSave={(patch) => saveItem(item, patch)}
           onEditingChange={(on) =>
@@ -666,7 +701,11 @@ export default function NoteDetail(): ReactElement {
         />
       ))}
 
-      <MessagesHistory noteId={current.id} messages={current.whatsappMessages ?? []} />
+      <MessagesHistory
+        noteId={current.id}
+        messages={current.whatsappMessages ?? []}
+        onChanged={load}
+      />
 
       {/* Diálogos */}
       {dialog?.kind === 'ready' && (
@@ -684,7 +723,7 @@ export default function NoteDetail(): ReactElement {
           note={current}
           item={dialog.item}
           onCancel={() => setDialog(null)}
-          onConfirm={(cost) => markUnrepairable(dialog.item, cost)}
+          onConfirm={(cost, send) => markUnrepairable(dialog.item, cost, send)}
         />
       )}
       {dialog?.kind === 'deliver' && (
@@ -714,6 +753,16 @@ export default function NoteDetail(): ReactElement {
       )}
       {dialog?.kind === 'deposit' && (
         <DepositDialog note={current} onCancel={() => setDialog(null)} onConfirm={saveDeposit} />
+      )}
+      {dialog?.kind === 'manual-message' && (
+        <ManualMessageDialog
+          noteId={current.id}
+          onClose={() => setDialog(null)}
+          onSent={(n) => {
+            setNote(n)
+            setDialog(null)
+          }}
+        />
       )}
       {dialog?.kind === 'labels' && (
         <LabelsDialog note={current} itemIds={dialog.itemIds} onClose={() => setDialog(null)} />

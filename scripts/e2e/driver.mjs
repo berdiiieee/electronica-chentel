@@ -51,6 +51,9 @@ if (DATA_DIR && MODE === 'principal' && !fs.existsSync(path.join(DATA_DIR, 'conf
   )
 }
 
+// La liga de WhatsApp Web se guarda aquí: nunca se abre el navegador
+process.env.CHENTEL_E2E_PICK_OPEN ??= path.join(tmp, 'whatsapp-web.txt')
+
 const app = await launchApp({
   userData: process.env.USER_DATA ?? path.join(tmp, 'electron'),
   cdpPort: Number(process.env.CDP_PORT ?? 9333),

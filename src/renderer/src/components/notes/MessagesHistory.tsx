@@ -1,51 +1,27 @@
 import { useState, type ReactElement } from 'react'
-import { CircleCheck, CircleX, Clock, MessageCircle, RotateCw } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { api } from '@/lib/api'
+import { CircleCheck, CircleX, Clock, MessageCircle } from 'lucide-react'
 import { formatDateTime } from '@/lib/format'
-import { toast } from '@/hooks/use-toast'
+import { NOTICE_NAME } from '@/lib/messages'
 import { cn } from '@/lib/utils'
 import type { WhatsAppMessage } from '@/types'
+import { MessageActions } from './MessageActions'
 
 const MAX_ATTEMPTS = 5
 
 /**
  * Historial de WhatsApp de la nota con el resultado real de cada aviso:
- * enviado, en camino (la cola reintenta sola) o falló (con "Reintentar").
+ * enviado, en camino (la cola reintenta sola) o falló (reintentar o mandarlo a mano).
  */
 export function MessagesHistory({
   noteId,
-  messages
-}: Readonly<{ noteId: string; messages: WhatsAppMessage[] }>): ReactElement {
-  const [retrying, setRetrying] = useState<string | null>(null)
+  messages,
+  onChanged
+}: Readonly<{
+  noteId: string
+  messages: WhatsAppMessage[]
+  onChanged: () => void
+}>): ReactElement {
   const [open, setOpen] = useState<string | null>(null)
-
-  async function retry(m: WhatsAppMessage): Promise<void> {
-    setRetrying(m.id)
-    try {
-      const r = await api<{ sent: boolean; status: string; error: string | null }>(
-        `/service-notes/${noteId}/messages/${m.id}/retry`,
-        { method: 'POST' }
-      )
-      if (r.sent) toast({ title: 'Mensaje enviado' })
-      else if (r.status === 'pending')
-        toast({ title: 'Aviso en camino', description: r.error ?? 'Se seguirá intentando solo.' })
-      else
-        toast({
-          title: 'No se pudo enviar',
-          description: r.error ?? undefined,
-          variant: 'destructive'
-        })
-    } catch (err) {
-      toast({
-        title: 'No se pudo reintentar',
-        description: err instanceof Error ? err.message : undefined,
-        variant: 'destructive'
-      })
-    } finally {
-      setRetrying(null)
-    }
-  }
 
   return (
     <section className="rounded-2xl border border-border bg-card px-6 py-5">
@@ -61,9 +37,10 @@ export function MessagesHistory({
             const expanded = open === m.id
             return (
               <li key={m.id} className="flex flex-col gap-1 py-3">
-                <div className="flex items-center gap-3 text-base">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-base">
                   <Status m={m} />
                   <span className="text-muted-foreground">
+                    {m.kind && NOTICE_NAME[m.kind] ? `Aviso ${NOTICE_NAME[m.kind]} · ` : ''}
                     {formatDateTime(m.sentAt ?? m.createdAt)}
                   </span>
                   <button
@@ -73,15 +50,10 @@ export function MessagesHistory({
                   >
                     {expanded ? 'Ocultar mensaje' : 'Ver mensaje'}
                   </button>
-                  {m.status === 'failed' && (
-                    <Button
-                      variant="outline"
-                      className="ml-auto"
-                      disabled={retrying === m.id}
-                      onClick={() => void retry(m)}
-                    >
-                      <RotateCw aria-hidden /> {retrying === m.id ? 'Reintentando…' : 'Reintentar'}
-                    </Button>
+                  {m.status !== 'sent' && !m.dismissedAt && (
+                    <div className="ml-auto">
+                      <MessageActions noteId={noteId} message={m} onChanged={onChanged} />
+                    </div>
                   )}
                 </div>
                 {expanded ? (
@@ -95,7 +67,9 @@ export function MessagesHistory({
                   <p
                     className={cn(
                       'text-sm',
-                      m.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'
+                      m.status === 'failed' && !m.dismissedAt
+                        ? 'text-destructive'
+                        : 'text-muted-foreground'
                     )}
                   >
                     {m.errorMessage}
@@ -114,7 +88,14 @@ function Status({ m }: Readonly<{ m: WhatsAppMessage }>): ReactElement {
   if (m.status === 'sent')
     return (
       <span className="flex items-center gap-1.5 font-semibold text-success">
-        <CircleCheck className="size-5" aria-hidden /> Enviado
+        <CircleCheck className="size-5" aria-hidden /> {m.manual ? 'Enviado a mano' : 'Enviado'}
+      </span>
+    )
+  // Se canceló a propósito, o ya se le avisó por otro lado: no es algo por resolver
+  if (m.status === 'failed' && m.dismissedAt)
+    return (
+      <span className="flex items-center gap-1.5 font-semibold text-muted-foreground">
+        <CircleX className="size-5" aria-hidden /> No se envió
       </span>
     )
   if (m.status === 'failed')

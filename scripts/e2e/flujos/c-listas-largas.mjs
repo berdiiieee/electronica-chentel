@@ -264,7 +264,14 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
     'pero no la ventana: lo escrito sigue ahí'
   )
   await key('Escape')
-  await waitFor(`!document.querySelector('[role="dialog"]')`, 'el segundo Esc sí la cierra')
+  await waitFor(
+    `document.body.innerText.includes('¿Cerrar y perder lo escrito?')`,
+    'el segundo Esc pregunta antes de cerrar'
+  )
+  await js(
+    `[...document.querySelectorAll('[role="dialog"]:not(:has(#sp-cpu)) button')].find((b) => b.innerText === 'Cerrar').click()`
+  )
+  await waitFor(`!document.querySelector('[role="dialog"]')`, 'y al decir que sí, la cierra')
 
   // 7. Configuración: "Buscar una opción" usa la misma lista
   await js(`location.hash = '#/settings'`)

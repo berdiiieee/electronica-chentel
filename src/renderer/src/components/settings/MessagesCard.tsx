@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { Braces, CircleCheck, Clock, PackageCheck, PackagePlus } from 'lucide-react'
+import { Ban, Braces, CircleCheck, Clock, PackageCheck, PackagePlus, Undo2 } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { SettingsExpander, SettingsGroup, SettingsLoading } from './rows'
 import { SaveBar } from './SaveBar'
@@ -29,6 +29,15 @@ const EXAMPLE: Record<string, string> = {
     'TRABAJO: Cambio de joystick',
     'COSTO: $250.00'
   ].join('\n'),
+  sin_arreglo: [
+    'APARATO ID-1024-A: TV LG',
+    'FALLA: No enciende',
+    'REVISIÓN: $850.00',
+    '',
+    'APARATO ID-1024-B: Control Sony',
+    'FALLA: Drift',
+    'REVISIÓN: $250.00'
+  ].join('\n'),
   notas: 'Golpe en la esquina',
   trabajo: 'TV LG: Cambio de fuente de poder; Control Sony: Cambio de joystick',
   costo: '$1,100.00',
@@ -54,6 +63,18 @@ const TEMPLATES = [
     label: 'Cuando ya está listo',
     icon: CircleCheck,
     when: 'Se manda con "Avisar que está listo".'
+  },
+  {
+    key: 'templateUnrepaired',
+    label: 'Cuando no tuvo arreglo',
+    icon: Ban,
+    when: 'Se manda al marcar "No tiene arreglo", si dejas puesto el aviso.'
+  },
+  {
+    key: 'templateDeclined',
+    label: 'Cuando el cliente no quiso la reparación',
+    icon: Undo2,
+    when: 'Se manda al marcar "El cliente no quiso", si dejas puesto el aviso.'
   },
   {
     key: 'templateReminder',
@@ -88,7 +109,8 @@ const VARIABLES: [string, string][] = [
   ['{nombre}', 'nombre del cliente'],
   ['{aparatos}', 'un renglón por aparato, con lo que dejó (al recibir)'],
   ['{listos}', 'un renglón por aparato con trabajo y costo (listo y recordatorio)'],
-  ['{total}', 'suma de los costos'],
+  ['{sin_arreglo}', 'un renglón por aparato con su revisión (lo que va sin reparar)'],
+  ['{total}', 'suma de los costos (si ya se sabe el de todos)'],
   ['{anticipo}', 'lo que dejó a cuenta (solo si dejó)'],
   ['{resta}', 'total menos anticipo (solo si dejó)'],
   ['{listo_desde}', 'fecha en que quedó listo'],

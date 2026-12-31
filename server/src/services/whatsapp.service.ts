@@ -15,9 +15,27 @@ import {
 import QRCode from 'qrcode'
 import { Boom } from '@hapi/boom'
 import { pino } from 'pino'
+import {
+  COUNTRY_NAME,
+  resolveNumber,
+  type NumberResult,
+  type PhoneCountry
+} from '../lib/whatsapp-number'
+
+export type { PhoneCountry }
 
 type ConnectionStatus = 'connecting' | 'connected' | 'disconnected'
-export type PhoneCountry = 'mx' | 'us'
+
+/** Por qué no salió un mensaje */
+export interface SendFailure {
+  message: string
+  /** Reintentar no lo arregla */
+  permanent: boolean
+  /** No tiene WhatsApp en su país, pero ese número sí existe en este otro */
+  otherCountry?: PhoneCountry
+}
+
+const NUMBER_PAUSE_MS = 1500
 
 /** Versión de WhatsApp Web que se usa si no se puede consultar la más nueva (sin internet). */
 const FALLBACK_VERSION: WAVersion = [2, 3000, 1027934701]
@@ -171,21 +189,31 @@ class WhatsAppService extends EventEmitter {
 
   /**
    * Envía un mensaje y espera la confirmación del servidor de WhatsApp.
-   * Devuelve null si salió bien, o el motivo del fallo.
+   * Devuelve null si salió bien, o por qué no salió.
    */
   async send(
     to: string,
     message: string,
     country: PhoneCountry,
     imagePath?: string | null
-  ): Promise<string | null> {
-    if (!this.isConnected() || !this.sock) return 'WhatsApp no está conectado'
+  ): Promise<SendFailure | null> {
+    const retry = (message: string): SendFailure => ({ message, permanent: false })
+    if (!this.isConnected() || !this.sock) return retry('WhatsApp no está conectado')
     const sock = this.sock
 
-    const info = await this.checkNumber(to, country)
-    if (!info) return 'No se pudo verificar el número'
-    if (!info.exists) return 'Ese número no tiene WhatsApp'
-    const jid = info.jid
+    const number = await this.checkNumber(to, country)
+    if (number.result === 'unknown') return retry('WhatsApp no contestó; se vuelve a intentar')
+    if (number.result === 'missing') {
+      const { otherCountry } = number
+      return otherCountry
+        ? {
+            message: `Ese número no tiene WhatsApp en ${COUNTRY_NAME[country]}, pero sí en ${COUNTRY_NAME[otherCountry]}`,
+            permanent: true,
+            otherCountry
+          }
+        : { message: 'Ese número no tiene WhatsApp', permanent: true }
+    }
+    const jid = number.jid
 
     try {
       let sent: WAMessage | undefined
@@ -214,33 +242,28 @@ class WhatsAppService extends EventEmitter {
         sock.ev.on('messages.update', onUpdate)
       })
 
-      if (ack === 0) return 'WhatsApp rechazó el mensaje'
+      if (ack === 0) return retry('WhatsApp rechazó el mensaje')
       return null
     } catch (err) {
-      return err instanceof Error ? err.message : 'Error desconocido al enviar'
+      return retry(err instanceof Error ? err.message : 'Error desconocido al enviar')
     }
   }
 
-  async checkNumber(
-    phone: string,
-    country: PhoneCountry
-  ): Promise<{ exists: boolean; jid: string } | null> {
-    if (!this.sock) return null
-    const jid = `${normalizePhone(phone, country)}@s.whatsapp.net`
-    try {
-      const result = await this.sock.onWhatsApp(jid)
-      const entry = result?.find((r) => r.exists)
-      return { exists: !!entry, jid: entry?.jid ?? jid }
-    } catch (err) {
-      console.error('[whatsapp] checkNumber:', err instanceof Error ? err.message : err)
-      return null
-    }
+  private async checkNumber(phone: string, country: PhoneCountry): Promise<NumberResult> {
+    const result = await resolveNumber(
+      async (numbers) =>
+        this.sock?.onWhatsApp(...numbers.map((n) => `${n}@s.whatsapp.net`)) ?? undefined,
+      phone,
+      country,
+      () => new Promise((resolve) => setTimeout(resolve, NUMBER_PAUSE_MS))
+    )
+    // Para saber por qué falla uno en el taller, sin escribir el teléfono completo
+    if (result.result !== 'exists')
+      console.warn(
+        `[whatsapp] Número terminado en ${phone.slice(-4)} (${country}): ${JSON.stringify(result)}`
+      )
+    return result
   }
-}
-
-function normalizePhone(phone: string, country: PhoneCountry): string {
-  const local = phone.replace(/[^0-9]/g, '').slice(-10)
-  return country === 'us' ? `1${local}` : `521${local}`
 }
 
 /** Logo del negocio que acompaña el aviso de recibido (si existe). */

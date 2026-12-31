@@ -36,7 +36,7 @@ export async function clientIdsByPhone(tx: Tx, phones: string[]): Promise<Map<st
     where: { phone: { in: phones } },
     select: { id: true, phone: true }
   }))
-    map.set(c.phone, c.id)
+    if (c.phone) map.set(c.phone, c.id)
   for (const p of await tx.clientPhone.findMany({
     where: { phone: { in: phones } },
     select: { phone: true, clientId: true }
@@ -61,7 +61,7 @@ export function phoneTakenError(owner: PhoneOwner): Error {
  */
 export async function ensureClientPhone(
   tx: Tx,
-  client: { id: string; phone: string },
+  client: { id: string; phone: string | null },
   phone: string,
   country: PhoneCountry
 ): Promise<boolean> {
@@ -76,7 +76,7 @@ export async function ensureClientPhone(
 /** Hace principal uno de los otros números del cliente; el principal de antes queda como otro. */
 export async function setMainPhone(
   tx: Tx,
-  client: { id: string; phone: string; phoneCountry: string },
+  client: { id: string; phone: string | null; phoneCountry: string },
   phone: string
 ): Promise<void> {
   const other = await tx.clientPhone.delete({ where: { phone } })
@@ -84,7 +84,18 @@ export async function setMainPhone(
     where: { id: client.id },
     data: { phone, phoneCountry: other.phoneCountry }
   })
-  await tx.clientPhone.create({
-    data: { clientId: client.id, phone: client.phone, phoneCountry: client.phoneCountry }
-  })
+  if (client.phone)
+    await tx.clientPhone.create({
+      data: { clientId: client.id, phone: client.phone, phoneCountry: client.phoneCountry }
+    })
+}
+
+/** Corrige de qué país es un número ya guardado, sea el principal o uno de los otros. */
+export async function setPhoneCountry(
+  tx: Tx,
+  phone: string,
+  phoneCountry: PhoneCountry
+): Promise<void> {
+  await tx.client.updateMany({ where: { phone }, data: { phoneCountry } })
+  await tx.clientPhone.updateMany({ where: { phone }, data: { phoneCountry } })
 }

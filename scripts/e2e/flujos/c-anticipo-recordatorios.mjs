@@ -221,7 +221,10 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, dataDir }) => 
 
   // 5. No lo recogió: se queda en el taller → Mis productos (A partes)
   await js(`location.hash = '#/notes/${n2.id}'`)
-  await waitFor(`document.body.innerText.includes('Último recordatorio el')`, 'nota 2')
+  await waitFor(
+    `document.body.innerText.includes('Recordatorio esperando a que se conecte')`,
+    'nota 2'
+  )
   check(true, 'la tarjeta dice cuándo se le recordó')
   await js(
     `[...document.querySelectorAll('article button')].find(b => b.textContent.includes('Más')).focus()`

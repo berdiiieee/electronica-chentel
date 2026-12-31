@@ -246,7 +246,7 @@ export async function deleteClient(req: Request, res: Response): Promise<void> {
         action: 'delete',
         entity: 'client',
         entityId: id,
-        summary: `${client.name} (${client.phone})`,
+        summary: `${client.name} (${client.phone ?? 'sin teléfono'})`,
         device
       },
       tx
@@ -261,7 +261,7 @@ export async function deleteClient(req: Request, res: Response): Promise<void> {
 
 const phoneSchema = z.object({ phone: phone10, phoneCountry })
 
-async function liveClient(id: string): Promise<{ id: string; name: string; phone: string }> {
+async function liveClient(id: string): Promise<{ id: string; name: string; phone: string | null }> {
   const client = await prisma.client.findFirst({
     where: { id, ...LIVE },
     select: { id: true, name: true, phone: true }

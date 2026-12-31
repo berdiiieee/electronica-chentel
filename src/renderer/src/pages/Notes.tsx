@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { BellRing, History, Loader2, Plus, Search, X } from 'lucide-react'
+import { BellRing, History, Loader2, MessageCircleWarning, Plus, Search, X } from 'lucide-react'
 import { InfoBar } from '@/components/common/InfoBar'
 import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { FailedNoticesDialog } from '@/components/notes/FailedNoticesDialog'
 import { NotesTable } from '@/components/notes/NotesTable'
 import { RemindersDialog } from '@/components/notes/RemindersDialog'
 import { TableScroll } from '@/components/common/TableScroll'
@@ -49,6 +50,8 @@ type Counts = Record<
   /** A cuántas les toca recordatorio, y desde cuántos días */
   remind?: number
   remindDays?: number
+  /** Avisos de WhatsApp que no le llegaron al cliente */
+  failedNotices?: number
 }
 
 export default function Notes(): ReactElement {
@@ -58,6 +61,7 @@ export default function Notes(): ReactElement {
   const [query, setQuery] = useState('')
   const [counts, setCounts] = useState<Counts | null>(null)
   const [showReminders, setShowReminders] = useState(false)
+  const [showFailed, setShowFailed] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
 
   // El buscador espera a que se deje de escribir
@@ -97,7 +101,7 @@ export default function Notes(): ReactElement {
     return () => clearTimeout(t)
   }, [loadCounts, filter])
   // Las recargas en vivo no ponen "Cargando…" ni pierden lo ya cargado
-  useLiveRefresh(['ServiceNote', 'NoteItem', 'Client'], () => {
+  useLiveRefresh(['ServiceNote', 'NoteItem', 'Client', 'WhatsAppMessage'], () => {
     refresh()
     loadCounts()
   })
@@ -162,6 +166,36 @@ export default function Notes(): ReactElement {
           onChange={chooseTab}
           label="Estado de las notas"
           counts={counts && { ...counts, all: counts.total }}
+        />
+      )}
+
+      {!query && !!counts?.failedNotices && (
+        <InfoBar
+          tone="error"
+          live={false}
+          icon={<MessageCircleWarning />}
+          title={
+            counts.failedNotices === 1
+              ? '1 aviso no salió'
+              : `${counts.failedNotices} avisos no salieron`
+          }
+          action={
+            <Button variant="outline" onClick={() => setShowFailed(true)}>
+              {counts.failedNotices === 1 ? 'Ver cuál' : 'Ver cuáles'}
+            </Button>
+          }
+        >
+          {counts.failedNotices === 1
+            ? 'A ese cliente no le llegó el WhatsApp.'
+            : 'A esos clientes no les llegó el WhatsApp.'}
+        </InfoBar>
+      )}
+      {showFailed && (
+        <FailedNoticesDialog
+          onClose={() => {
+            setShowFailed(false)
+            loadCounts()
+          }}
         />
       )}
 

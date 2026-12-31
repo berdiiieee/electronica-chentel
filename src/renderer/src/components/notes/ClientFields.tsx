@@ -317,8 +317,8 @@ export function PhoneField({
         <Hint id={hintId} ok={phoneComplete(state)}>
           {phoneHint(state)}
         </Hint>
-        {/* De uno registrado ya se sabe de dónde es */}
-        {!isTheirPhone(state) && !phoneOwner(state) && (
+        {/* También en uno ya registrado: si se guardó mal, los avisos no llegan */}
+        {!phoneOwner(state) && (
           <label className="ml-auto flex cursor-pointer items-center gap-2 text-sm text-foreground">
             <Checkbox
               checked={isUS}

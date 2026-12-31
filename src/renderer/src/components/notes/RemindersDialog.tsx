@@ -178,7 +178,16 @@ function ReminderRow({
         </p>
         <p className="truncate text-base text-foreground">
           {note.devices
-            .map((d) => `${note.devices.length > 1 ? `${d.code} ` : ''}${d.label}`)
+            .map(
+              (d) =>
+                `${note.devices.length > 1 ? `${d.code} ` : ''}${d.label}${
+                  d.status === 'unrepairable'
+                    ? d.declined
+                      ? ' (no quiso la reparación)'
+                      : ' (no tuvo arreglo)'
+                    : ''
+                }`
+            )
             .join(' · ')}
         </p>
         <p className="text-base text-muted-foreground">

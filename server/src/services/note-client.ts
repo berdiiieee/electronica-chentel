@@ -8,6 +8,7 @@ import {
   phoneOwner,
   phoneTakenError,
   setMainPhone,
+  setPhoneCountry,
   type PhoneCountry
 } from './client-phones'
 
@@ -86,19 +87,21 @@ async function reuseDeleted(
  */
 export async function noteContact(
   tx: Tx,
-  client: { id: string; phone: string; phoneCountry: string },
+  client: { id: string; phone: string | null; phoneCountry: string },
   choice: { contactPhone?: string; contactCountry?: PhoneCountry; contactShared: boolean }
-): Promise<{ phone: string; country: string }> {
+): Promise<{ phone: string | null; country: string }> {
   const phone = choice.contactPhone
-  if (!phone || phone === client.phone) return { phone: client.phone, country: client.phoneCountry }
+  if (!phone) return { phone: client.phone, country: client.phoneCountry }
   const country = choice.contactCountry ?? 'mx'
   const owner = await phoneOwner(tx, phone)
+  // Es suyo y se corrigió de qué país es: antes se ignoraba y los avisos no llegaban
+  if (owner?.id === client.id && choice.contactCountry) await setPhoneCountry(tx, phone, country)
   const someoneElses = !!owner && owner.id !== client.id
   // Si el otro está en la Papelera no hay a quién avisarle que se comparte
   if (!(someoneElses && (choice.contactShared || owner.deletedAt))) {
     const added = await ensureClientPhone(tx, client, phone, country)
-    // El principal venía incompleto del programa anterior: el nuevo toma su lugar
-    if (added && client.phone.length < phone.length) await setMainPhone(tx, client, phone)
+    // No tenía, o el principal venía incompleto del programa anterior: el nuevo toma su lugar
+    if (added && (client.phone?.length ?? 0) < phone.length) await setMainPhone(tx, client, phone)
   }
   const saved =
     (await tx.clientPhone.findUnique({ where: { phone } })) ??

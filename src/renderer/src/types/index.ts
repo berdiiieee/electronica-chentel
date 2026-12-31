@@ -86,7 +86,11 @@ export interface NoteItem {
   status: string
   rework: boolean
   workDone: string | null
+  /** Sin arreglo porque el cliente no quiso la reparación */
+  declined?: boolean
   notifiedAt: string | null
+  /** Su último aviso (está en whatsappMessages) */
+  noticeMessageId?: string | null
   /** Cuándo se le regresó al cliente (también los que no tienen arreglo) */
   deliveredAt: string | null
   /** Cuándo quedó listo (o "No tiene arreglo") */
@@ -139,6 +143,8 @@ export interface ServiceNote {
   deposit?: number | null
   depositAt?: string | null
   depositUsedAt?: string | null
+  /** No se descontó: se le regresó al cliente al cancelar */
+  depositReturned?: boolean
   originalNoteId: string | null
   receivedById: string | null
   receivedBy?: { id: string; name: string } | null
@@ -179,6 +185,14 @@ export interface WhatsAppMessage {
   status: 'pending' | 'sent' | 'failed'
   attempts: number
   errorMessage: string | null
+  /** received | ready | unrepaired | declined | reminder | delivered | other (vacío: de antes) */
+  kind?: string | null
+  /** Lo mandó una persona desde WhatsApp Web */
+  manual?: boolean
+  /** "Ya le avisé" por otro lado */
+  dismissedAt?: string | null
+  /** No tiene WhatsApp en su país, pero ese número sí existe en este */
+  otherCountry?: 'mx' | 'us' | null
   sentAt: string | null
   createdAt: string
   serviceNoteId: string
@@ -191,6 +205,8 @@ export interface AppSettings {
   warrantyDays: number
   templateReceived: string
   templateReady: string
+  templateUnrepaired: string
+  templateDeclined: string
   templateDelivered: string
   templateReminder: string
   /** Días sin recoger para que aparezca en "Recordar" */
@@ -338,8 +354,23 @@ export interface ReminderNote {
   ticketNumber: string
   clientName: string
   phone: string | null
-  devices: { id: string; code: string; label: string; status: string }[]
+  devices: { id: string; code: string; label: string; status: string; declined: boolean }[]
   readySince: string | null
   lastReminder: string | null
   reminders: number
+}
+
+/** GET /service-notes/failed-notices: un aviso que no le llegó al cliente */
+export interface FailedNotice {
+  id: string
+  noteId: string
+  ticketNumber: string
+  clientName: string
+  phone: string | null
+  kind: string | null
+  error: string | null
+  otherCountry: 'mx' | 'us' | null
+  createdAt: string
+  /** "ID-1012-A Laptop HP" */
+  devices: string[]
 }

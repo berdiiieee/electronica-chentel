@@ -20,6 +20,16 @@ export const settingsSchema = z.object({
     .min(1, 'El mensaje de recibido no puede quedar vacío')
     .max(1000),
   templateReady: z.string().trim().min(1, 'El mensaje de listo no puede quedar vacío').max(1000),
+  templateUnrepaired: z
+    .string()
+    .trim()
+    .min(1, 'El mensaje de sin arreglo no puede quedar vacío')
+    .max(1000),
+  templateDeclined: z
+    .string()
+    .trim()
+    .min(1, 'El mensaje de sin reparar no puede quedar vacío')
+    .max(1000),
   templateDelivered: z
     .string()
     .trim()
@@ -63,6 +73,28 @@ export const DEFAULT_SETTINGS: AppSettings = {
     'ANTICIPO: {anticipo}',
     'RESTA: {resta}',
     'Te esperamos!',
+    'Horario: {horario}.'
+  ].join('\n'),
+  templateUnrepaired: [
+    '[ELECTRONICA CHENTEL]',
+    'ID: {folio}',
+    'Revisamos tu equipo y no tuvo arreglo:',
+    '{sin_arreglo}',
+    'TOTAL: {total}',
+    'ANTICIPO: {anticipo}',
+    'RESTA: {resta}',
+    'Puedes pasar por él.',
+    'Horario: {horario}.'
+  ].join('\n'),
+  templateDeclined: [
+    '[ELECTRONICA CHENTEL]',
+    'ID: {folio}',
+    'Tu equipo te espera sin reparar, como quedamos:',
+    '{sin_arreglo}',
+    'TOTAL: {total}',
+    'ANTICIPO: {anticipo}',
+    'RESTA: {resta}',
+    'Puedes pasar por él.',
     'Horario: {horario}.'
   ].join('\n'),
   templateDelivered: [
@@ -192,9 +224,10 @@ export async function setInternal(key: string, value: unknown): Promise<void> {
 
 /**
  * Variables de las plantillas: {folio} {nombre} {aparato} {falla} {aparatos}
- * {listos} {entregados} {notas} {trabajo} {costo} {total} {horario} {taller}. {aparatos} es la
+ * {listos} {sin_arreglo} {entregados} {notas} {trabajo} {costo} {total} {horario} {taller}. {aparatos} es la
  * lista "APARATO: … / FALLA: …" de los aparatos (al recibir); {listos} lo mismo con
- * TRABAJO y COSTO, un bloque por aparato (al avisar que está listo). {total} solo
+ * TRABAJO y COSTO, un bloque por aparato (al avisar que está listo); {sin_arreglo}, con
+ * REVISIÓN (lo que se regresa sin reparar). {total} solo
  * sale con varios aparatos. {entregados}: "Tu … fue entregado." con un aparato,
  * "Se entregaron tus N equipos." si se llevan todos, o un renglón por aparato.
  *

@@ -25,6 +25,7 @@ import {
   normalizeRecoveryCode,
   formatRecoveryCode
 } from '../../server/src/lib/secret-hash'
+import { openWhatsAppWeb } from './whatsapp-web'
 import log from './logger'
 
 const METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
@@ -93,6 +94,10 @@ export function registerApiBridge(controller: AppController, updater: Updater): 
   )
 
   ipcMain.handle('chentel:unlink-self', () => controller.unlinkSelf())
+
+  ipcMain.handle('chentel:open-whatsapp', (_e, phone: unknown, country: unknown, text: unknown) =>
+    openWhatsAppWeb(phone, country, text)
+  )
 
   ipcMain.handle('chentel:new-recovery-code', () => generateRecoveryCode())
 

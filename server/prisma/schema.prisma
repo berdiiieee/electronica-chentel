@@ -15,8 +15,9 @@ datasource db {
 model Client {
   id           String    @id @default(cuid())
   name         String
-  /// 10 dígitos; identifica al cliente (dos personas pueden llamarse igual)
-  phone        String    @unique
+  /// 10 dígitos; identifica al cliente (dos personas pueden llamarse igual).
+  /// Vacío: no tiene teléfono (cada uno es su propia ficha)
+  phone        String?   @unique
   /// 'mx' | 'us'
   phoneCountry String    @default("mx") @map("phone_country")
   email        String?
@@ -76,8 +77,8 @@ model ServiceNote {
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  clientId String @map("client_id")
-  client   Client @relation(fields: [clientId], references: [id])
+  clientId       String  @map("client_id")
+  client         Client  @relation(fields: [clientId], references: [id])
   /// Número al que se avisa por WhatsApp en esta nota (uno de los del cliente).
   /// Vacío = el principal del cliente (notas de antes de los varios números).
   contactPhone   String? @map("contact_phone")
@@ -91,9 +92,11 @@ model ServiceNote {
 
   /// Anticipo que dejó el cliente (opcional) y cuándo. Se descuenta en la primera entrega
   /// (depositUsedAt); si nunca se entrega, el dinero ya entró el día que lo dejó.
-  deposit       Decimal?  @map("deposit")
-  depositAt     DateTime? @map("deposit_at")
-  depositUsedAt DateTime? @map("deposit_used_at")
+  deposit         Decimal?  @map("deposit")
+  depositAt       DateTime? @map("deposit_at")
+  depositUsedAt   DateTime? @map("deposit_used_at")
+  /// No se descontó: se le regresó al cliente (se canceló). La fecha es depositUsedAt
+  depositReturned Boolean   @default(false) @map("deposit_returned")
 
   /// Si es un reingreso por garantía: la nota original (el aparato está en NoteItem.originalItemId)
   originalNoteId String?       @map("original_note_id")
@@ -128,7 +131,9 @@ model NoteItem {
   status        String    @default("pending")
   rework        Boolean   @default(false)
   workDone      String?   @map("work_done")
-  /// Cuándo se le avisó al cliente que este aparato está listo
+  /// Sin arreglo porque el cliente no quiso la reparación (status = unrepairable)
+  declined      Boolean   @default(false)
+  /// Cuándo se le avisó al cliente que ya puede venir (listo o sin arreglo)
   notifiedAt    DateTime? @map("notified_at")
   /// Cuándo se le regresó al cliente (también los que no tienen arreglo)
   deliveredAt   DateTime? @map("delivered_at")
@@ -155,11 +160,16 @@ model NoteItem {
   originalItem   NoteItem?  @relation("ItemWarrantyChain", fields: [originalItemId], references: [id], onDelete: SetNull)
   warrantyItems  NoteItem[] @relation("ItemWarrantyChain")
 
+  /// Su último aviso (listo, sin arreglo o recordatorio), para saber si de verdad salió
+  noticeMessageId String?          @map("notice_message_id")
+  noticeMessage   WhatsAppMessage? @relation("ItemNotice", fields: [noticeMessageId], references: [id], onDelete: SetNull)
+
   warranty Warranty?
   partUses PartUse[]
 
   @@unique([noteId, letter])
   @@index([repairedById])
+  @@index([noticeMessageId])
   @@map("note_items")
 }
 
@@ -271,7 +281,7 @@ model Part {
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
   // Si el producto se borra, la parte se queda en el inventario
-  sourceProduct Product? @relation(fields: [sourceProductId], references: [id], onDelete: SetNull)
+  sourceProduct Product?  @relation(fields: [sourceProductId], references: [id], onDelete: SetNull)
   uses          PartUse[]
 
   @@index([deletedAt])
@@ -382,11 +392,21 @@ model WhatsAppMessage {
   attempts     Int       @default(0)
   sentAt       DateTime? @map("sent_at")
   errorMessage String?   @map("error_message")
+  /// received | ready | unrepaired | declined | reminder | delivered | other.
+  /// Vacío en los de antes de la 1.0.9
+  kind         String?
+  /// Lo mandó una persona desde WhatsApp Web
+  manual       Boolean   @default(false)
+  /// "Ya le avisé" por otro lado: deja de salir en los avisos que no salieron
+  dismissedAt  DateTime? @map("dismissed_at")
+  /// El número no tiene WhatsApp en su país pero sí en este: 'mx' | 'us'
+  otherCountry String?   @map("other_country")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
   serviceNoteId String      @map("service_note_id")
   serviceNote   ServiceNote @relation(fields: [serviceNoteId], references: [id], onDelete: Cascade)
+  noticeItems   NoteItem[]  @relation("ItemNotice")
 
   @@index([status])
   @@map("whatsapp_messages")

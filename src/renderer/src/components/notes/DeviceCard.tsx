@@ -20,6 +20,7 @@ import { Label } from '@/components/ui/label'
 import { Autocomplete } from '@/components/common/Autocomplete'
 import { ChoiceChips, type ChoiceOption } from '@/components/common/ChoiceChips'
 import { ListAutocomplete } from '@/components/common/ListAutocomplete'
+import { MoneyInput } from '@/components/common/MoneyInput'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { normalizeText } from '@/lib/format'
@@ -339,21 +340,12 @@ export function DeviceCard({
                 />
               </Field>
               <Field label="Costo de revisión" htmlFor={`${idPrefix}-cost`}>
-                <div className="relative">
-                  <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-base text-muted-foreground">
-                    $
-                  </span>
-                  <Input
-                    id={`${idPrefix}-cost`}
-                    type="number"
-                    min="0"
-                    step="1"
-                    className="pl-7"
-                    value={item.estimatedCost}
-                    onChange={(e) => onChange({ estimatedCost: e.target.value })}
-                    placeholder="0"
-                  />
-                </div>
+                <MoneyInput
+                  id={`${idPrefix}-cost`}
+                  value={item.estimatedCost}
+                  onChange={(estimatedCost) => onChange({ estimatedCost })}
+                  placeholder="0"
+                />
               </Field>
             </div>
             <div className="flex flex-col gap-2.5">
