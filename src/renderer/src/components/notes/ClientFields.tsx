@@ -57,11 +57,14 @@ export function ClientFields({
   form,
   nameRef,
   phoneRef,
+  correcting,
   onDone
 }: Readonly<{
   form: NoteClientForm
   nameRef: RefObject<HTMLInputElement | null>
   phoneRef: RefObject<HTMLInputElement | null>
+  /** Es una nota ya hecha: no se avisa de los equipos que tiene aquí (este es uno) */
+  correcting?: boolean
   /** El cliente quedó listo: pasar al siguiente paso */
   onDone: () => void
 }>): ReactElement {
@@ -175,7 +178,7 @@ export function ClientFields({
             </Button>
           }
         >
-          {lastDeviceText(client)}
+          {client.serviceNotes && lastDeviceText(client)}
         </InfoBar>
       )}
       {twins.length === 1 && (
@@ -204,7 +207,7 @@ export function ClientFields({
           }
         />
       )}
-      {record && (
+      {record && !correcting && (
         <AlreadyInShop key={record.id} clientId={record.id} name={owner ? owner.name : undefined} />
       )}
     </div>

@@ -9,13 +9,12 @@ import { isItemClosed, itemCode } from '../lib/note-status'
 
 const include = {
   warranty: true,
-  note: { include: { _count: { select: { items: true } } } }
+  note: true
 } satisfies Prisma.NoteItemInclude
 
 type ChainItem = Prisma.NoteItemGetPayload<{ include: typeof include }>
 
-export const chainCode = (i: ChainItem): string =>
-  itemCode(i.note.ticketNumber, i.letter, i.note._count.items)
+export const chainCode = (i: ChainItem): string => itemCode(i.note, i)
 
 /** El aparato original y todos sus reingresos (sin los que están en la Papelera). */
 export async function warrantyChain(tx: Tx, itemId: string): Promise<ChainItem[]> {

@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client'
 import prisma, { type Tx } from '../lib/prisma'
 import { notFound } from '../lib/errors'
-import { itemCode, noteSearchText, summarizeNoteStatus } from '../lib/note-status'
+import { noteSearchText, summarizeNoteStatus } from '../lib/note-status'
 import { warrantyNow } from './warranty-chain'
 
 /** Lo que comparten todas las pantallas de una nota: leerla, nombrar sus aparatos y resumirla. */
@@ -34,7 +34,7 @@ const detailInclude = {
         select: {
           id: true,
           letter: true,
-          note: { select: { id: true, ticketNumber: true, _count: { select: { items: true } } } }
+          note: { select: { id: true, ticketNumber: true, lettered: true } }
         }
       },
       warrantyItems: {
@@ -100,12 +100,7 @@ export function findItem(note: NoteWithItems, itemId: string): Item {
   return item
 }
 
-export function codeOf(
-  note: { ticketNumber: string; items: unknown[] },
-  item: { letter: string }
-): string {
-  return itemCode(note.ticketNumber, item.letter, note.items.length)
-}
+export { itemCode as codeOf } from '../lib/note-status'
 
 /**
  * Recalcula lo que la nota resume de sus aparatos (estado, fecha de entrega y
@@ -126,7 +121,7 @@ export async function refreshNote(tx: Tx, noteId: string): Promise<void> {
     data: {
       status,
       deliveredAt: status === 'delivered' ? (lastDelivered ?? new Date()) : null,
-      searchText: noteSearchText(note.ticketNumber, note.items)
+      searchText: noteSearchText(note, note.items)
     }
   })
 }

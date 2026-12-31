@@ -20,7 +20,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor }) => {
   /** Abre el menú "Más" número `index` de la pantalla y dice qué opciones trae */
   const more = async (index) => {
     await js(
-      `[...document.querySelectorAll('main button, article button, section button')].filter((b, i, all) => b.textContent.trim() === 'Más' && all.indexOf(b) === i)[${index}].focus()`
+      `[...document.querySelectorAll('main button, article button, section button')].filter((b, i, all) => b.textContent.trim() === 'Más' && all.indexOf(b) === i).slice(0, ${index} + 1).at(-1).focus()`
     )
     await key('Enter')
     await sleep(300)

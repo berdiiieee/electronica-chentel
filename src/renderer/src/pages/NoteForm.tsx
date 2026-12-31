@@ -12,13 +12,12 @@ import { MissingFields } from '@/components/common/MissingFields'
 import { MoneyInput } from '@/components/common/MoneyInput'
 import { ClientFields } from '@/components/notes/ClientFields'
 import { DeviceCard } from '@/components/notes/DeviceCard'
+import { useDeviceTypes } from '@/components/notes/device-lists'
 import {
   emptyItem,
   firstMissingField,
   itemFieldId,
-  itemHasData,
   itemMissing,
-  useDeviceResolver,
   type DraftItem
 } from '@/components/notes/draft-item'
 import { PrintLabels } from '@/components/notes/PrintLabels'
@@ -39,14 +38,20 @@ import {
   phoneSettled,
   type ClientRecord
 } from '@/lib/note-client'
+import {
+  draftHasData,
+  draftTime,
+  readNoteDraft,
+  saveNoteDraft,
+  type NoteDraft
+} from '@/lib/note-draft'
 import { codeOf, deviceLabel } from '@/lib/notes'
 import { getAutoLabel, getLastTechnicianId, setLastTechnicianId } from '@/lib/preferences'
 import { printNoteLabels } from '@/lib/print-labels'
 import { usePrintKey } from '@/lib/shortcuts'
-import { useLiveRefresh } from '@/lib/system'
 import { toast } from '@/hooks/use-toast'
 import { bottomBarRef } from '@/lib/bottom-bar'
-import type { DeviceTypeResponse, ServiceNote, Technician } from '@/types'
+import type { ServiceNote, Technician } from '@/types'
 
 const MAX_ITEMS = 10
 const LETTERS = 'ABCDEFGHIJ'
@@ -71,7 +76,7 @@ export default function NoteForm(): ReactElement {
   const presetClientId = (location.state as { clientId?: string } | null)?.clientId
 
   // Catálogos
-  const [deviceTypes, setDeviceTypes] = useState<DeviceTypeResponse[]>([])
+  const deviceTypes = useDeviceTypes()
   const [technicians, setTechnicians] = useState<Technician[]>([])
 
   // Datos de la nota
@@ -84,6 +89,9 @@ export default function NoteForm(): ReactElement {
   /** Anticipo (casi nunca): se descuenta al entregar */
   const [deposit, setDeposit] = useState('')
 
+  /** La que se quedó a medias la otra vez: se ofrece hasta que se decida qué hacer con ella */
+  const [offer, setOffer] = useState(() => readNoteDraft())
+
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [lastCreated, setCreated] = useState<CreatedNote | null>(null)
@@ -94,24 +102,9 @@ export default function NoteForm(): ReactElement {
   const firstDeviceRef = useRef<HTMLInputElement>(null)
   const newDeviceRef = useRef<HTMLInputElement>(null)
   const saveButtonRef = useRef<HTMLButtonElement>(null)
-  const resolveDevice = useDeviceResolver(deviceTypes)
   const multi = items.length > 1
 
   /* ---------------- carga inicial ---------------- */
-
-  const loadDeviceTypes = useCallback((): void => {
-    api<DeviceTypeResponse[]>('/device-types')
-      .then((data) => setDeviceTypes(data.filter((d) => d.name !== 'Otro...')))
-      .catch(() =>
-        toast({
-          title: 'No se pudo cargar la lista de aparatos',
-          description: 'Puedes escribir el aparato a mano.',
-          variant: 'destructive'
-        })
-      )
-  }, [])
-  // Quitaron un aparato de la lista en la otra PC
-  useLiveRefresh(['HiddenSuggestion'], loadDeviceTypes)
 
   const loadTechnicians = useCallback((): void => {
     api<Technician[]>('/technicians')
@@ -125,7 +118,6 @@ export default function NoteForm(): ReactElement {
   }, [])
 
   useEffect(() => {
-    loadDeviceTypes()
     loadTechnicians()
     if (presetClientId) {
       api<ClientRecord>(`/clients/${presetClientId}`)
@@ -149,7 +141,7 @@ export default function NoteForm(): ReactElement {
           clientNameRef.current?.focus()
         })
     }
-  }, [presetClientId, loadDeviceTypes, loadTechnicians, setClient])
+  }, [presetClientId, loadTechnicians, setClient])
 
   /* ---------------- aparatos ---------------- */
 
@@ -197,11 +189,42 @@ export default function NoteForm(): ReactElement {
   if (badDeposit) missing.push('un anticipo válido')
   const canSubmit = missing.length === 0 && !submitting
 
-  const hasData =
-    client.name.trim() !== '' ||
-    client.phone !== '' ||
-    items.some(itemHasData) ||
-    deposit.trim() !== ''
+  const hasData = draftHasData({ client, items, deposit })
+
+  /* ---------------- borrador ---------------- */
+
+  // Guardado: lo que se está llenando; si no hay nada, la que se ofrece arriba
+  useEffect(() => {
+    const timer = setTimeout(
+      () =>
+        saveNoteDraft(
+          hasData
+            ? { savedAt: Date.now(), client, items, deposit, sendWhatsApp, receivedById }
+            : offer
+        ),
+      400
+    )
+    return () => clearTimeout(timer)
+  }, [hasData, client, items, deposit, sendWhatsApp, receivedById, offer])
+
+  function resumeDraft(draft: NoteDraft): void {
+    setClient(draft.client)
+    setItems(draft.items)
+    setDeposit(draft.deposit)
+    setSendWhatsApp(draft.sendWhatsApp)
+    if (technicians.some((t) => t.id === draft.receivedById)) setReceivedById(draft.receivedById)
+    setOffer(null)
+    setTimeout(() => goToMissing(draft.client, draft.items), 50)
+    // Mientras tanto pudieron cambiar su ficha, o juntarla con otra
+    const id = draft.client.client?.id
+    if (!id) return
+    api<ClientRecord>(`/clients/${id}`)
+      .then((c) => setClient((s) => (s.client?.id === id ? { ...s, client: c } : s)))
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 404)
+          setClient((s) => (s.client?.id === id ? { ...s, client: null, checked: null } : s))
+      })
+  }
 
   /* ---------------- a dónde sigue el cursor ---------------- */
 
@@ -216,10 +239,10 @@ export default function NoteForm(): ReactElement {
   }
 
   /** Lo primero que falta, de arriba a abajo (F9 y al terminar); si no falta nada, "Guardar" */
-  function goToMissing(): void {
-    const item = items.find((it) => itemMissing(it).length > 0)
-    if (missingInClient) {
-      const ref = client.name.trim() === '' ? clientNameRef : clientPhoneRef
+  function goToMissing(forClient = client, list = items): void {
+    const item = list.find((it) => itemMissing(it).length > 0)
+    if (missingClient(forClient)) {
+      const ref = forClient.name.trim() === '' ? clientNameRef : clientPhoneRef
       ref.current?.focus()
     } else if (item) focusItem(item)
     else if (needsTechnician && !receivedById) focusChoice(RECEIVED)
@@ -258,7 +281,7 @@ export default function NoteForm(): ReactElement {
         body: JSON.stringify({
           ...clientPayload(client),
           items: items.map((it) => ({
-            deviceType: resolveDevice(it.deviceType) ?? it.deviceType.trim(),
+            deviceType: deviceTypes.resolve(it.deviceType) ?? it.deviceType.trim(),
             brand: it.brand.trim(),
             model: it.model.trim() || undefined,
             serialNumber: it.serialNumber.trim() || undefined,
@@ -287,6 +310,7 @@ export default function NoteForm(): ReactElement {
         })
       // Vacía desde ya: otro F9 no debe guardar la misma nota dos veces
       clearForm()
+      saveNoteDraft(offer)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la nota. Intenta de nuevo.')
       await showPhoneOwner(err)
@@ -348,6 +372,23 @@ export default function NoteForm(): ReactElement {
   return (
     <div className="flex w-full flex-1 flex-col">
       <div className={pageClass('detail', 'pb-8')}>
+        {offer && !hasData && (
+          <InfoBar
+            title={`Tienes una nota sin terminar ${draftTime(offer.savedAt)}`}
+            action={
+              <div className="flex shrink-0 gap-2">
+                <Button variant="outline" onClick={() => setOffer(null)}>
+                  Empezar de nuevo
+                </Button>
+                <Button onClick={() => resumeDraft(offer)}>Seguir</Button>
+              </div>
+            }
+          >
+            {[offer.client.name.trim(), ...offer.items.map((it) => it.deviceType.trim())]
+              .filter(Boolean)
+              .join(' · ')}
+          </InfoBar>
+        )}
         {/* 1. Cliente */}
         <Section number={1} title="Cliente" done={clientReady(client)}>
           <ClientFields
@@ -381,7 +422,6 @@ export default function NoteForm(): ReactElement {
             item={it}
             letter={multi ? LETTERS[i] : null}
             deviceTypes={deviceTypes}
-            onDeviceTypesChange={loadDeviceTypes}
             firstNumber={firstNumber}
             onChange={(patch) => updateItem(it.key, patch)}
             onRemove={multi ? () => removeItem(it.key) : undefined}
@@ -478,9 +518,10 @@ export default function NoteForm(): ReactElement {
         ref={bottomBarRef}
         className="sticky bottom-0 z-20 mt-auto border-t border-border bg-card/95 backdrop-blur"
       >
-        <div className={cn('flex w-full flex-col gap-3 px-8 py-4', DETAIL_WIDTH)}>
+        <div className={cn('flex w-full flex-col gap-3 px-8 py-4 short:py-2.5', DETAIL_WIDTH)}>
           {error && <InfoBar tone="error">{error}</InfoBar>}
-          <div className="flex items-center gap-5">
+          {/* En dos renglones; en pantallas bajitas, en uno para dejarle lugar a la nota */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 short:flex-nowrap">
             <label className="flex cursor-pointer items-center gap-3 text-base font-semibold whitespace-nowrap text-foreground">
               <Switch
                 checked={sendWhatsApp && !client.noPhone}
@@ -488,11 +529,15 @@ export default function NoteForm(): ReactElement {
                 onCheckedChange={setSendWhatsApp}
               />
               <MessageCircle className="size-5 text-success" aria-hidden />
-              {client.noPhone
-                ? 'Sin teléfono: no se avisa por WhatsApp'
-                : 'Avisar al cliente por WhatsApp'}
+              {client.noPhone ? (
+                'Sin teléfono: no se avisa por WhatsApp'
+              ) : (
+                <span>
+                  Avisar <span className="short:hidden">al cliente </span>por WhatsApp
+                </span>
+              )}
             </label>
-            <div className="ml-auto flex items-center gap-3">
+            <div className="ml-auto flex shrink-0 items-center gap-3 short:order-last">
               <Button
                 variant="outline"
                 size="lg"
@@ -511,12 +556,16 @@ export default function NoteForm(): ReactElement {
                 {submitting ? 'Guardando…' : 'Guardar nota'}
               </Button>
             </div>
-          </div>
-          <div className="flex min-h-7 items-center gap-4">
-            <MissingFields missing={missing} onGo={goToMissing} />
-            <p className="ml-auto text-sm text-muted-foreground">
-              <Kbd>Enter</Kbd> pasa al siguiente campo
-            </p>
+            <div className="flex min-h-7 w-full items-center gap-4 short:w-auto short:min-w-0 short:flex-1">
+              <MissingFields
+                missing={missing}
+                onGo={() => goToMissing()}
+                className="short:text-sm short:leading-snug"
+              />
+              <p className="ml-auto text-sm text-muted-foreground short:hidden">
+                <Kbd>Enter</Kbd> pasa al siguiente campo
+              </p>
+            </div>
           </div>
         </div>
       </div>
@@ -528,7 +577,10 @@ export default function NoteForm(): ReactElement {
         confirmLabel="Sí, salir sin guardar"
         cancelLabel="Seguir llenando"
         destructive
-        onConfirm={() => blocker.proceed?.()}
+        onConfirm={() => {
+          saveNoteDraft(offer)
+          blocker.proceed?.()
+        }}
         onCancel={() => blocker.reset?.()}
       />
     </div>

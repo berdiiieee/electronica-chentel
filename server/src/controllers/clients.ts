@@ -7,6 +7,7 @@ import { buildSearchText } from '../lib/text'
 import { parse, optionalText, requiredText, phone10, phoneCountry } from '../lib/validate'
 import { deviceOf } from '../middleware/auth'
 import { audit } from '../services/audit'
+import { mergeClients } from '../services/merge-clients'
 import {
   ensureClientPhone,
   phoneOwner,
@@ -349,6 +350,37 @@ export async function makeMainPhone(req: Request, res: Response): Promise<void> 
         entity: 'client',
         entityId: id,
         summary: `${current.name}: el número principal ahora es ${phone.phone}`,
+        device: deviceOf(req)
+      },
+      tx
+    )
+  })
+  res.json(await clientWithPhones(id))
+}
+
+/* ------------------------------------------------------------------ */
+/*  Juntar dos fichas de la misma persona                              */
+/* ------------------------------------------------------------------ */
+
+const mergeSchema = z.object({ otherId: requiredText('Elige la otra ficha', 60) })
+
+/** Pasa todo lo de la otra ficha a esta, y la otra desaparece. No se puede deshacer. */
+export async function mergeClient(req: Request, res: Response): Promise<void> {
+  const id = String(req.params.id)
+  const { otherId } = parse(mergeSchema, req.body)
+  if (otherId === id) throw badRequest('Es la misma ficha: elige otra')
+  await prisma.$transaction(async (tx) => {
+    const keep = await tx.client.findFirst({ where: { id, ...LIVE } })
+    const other = await tx.client.findFirst({ where: { id: otherId, ...LIVE } })
+    if (!keep || !other) throw notFound('Cliente no encontrado')
+    const notes = await tx.serviceNote.count({ where: { clientId: otherId, ...LIVE } })
+    await mergeClients(tx, keep, other)
+    await audit(
+      {
+        action: 'client-merge',
+        entity: 'client',
+        entityId: id,
+        summary: `${keep.name} (${keep.phone ?? 'sin teléfono'}) se juntó con ${other.name} (${other.phone ?? 'sin teléfono'}): ${notes === 1 ? '1 nota' : `${notes} notas`}`,
         device: deviceOf(req)
       },
       tx

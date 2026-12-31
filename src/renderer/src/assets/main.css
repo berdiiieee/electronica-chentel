@@ -1,6 +1,9 @@
 @import 'tailwindcss';
 @import './base.css';
 
+/* Pantallas bajitas (1366×768): lo que siempre está a la vista ocupa menos alto */
+@custom-variant short (@media (max-height: 820px));
+
 @theme {
   /*
    * Estilo inspirado en la Configuración de Windows 11 (decisión del usuario, 23 dic 2026):

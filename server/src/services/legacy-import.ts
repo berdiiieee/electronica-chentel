@@ -363,7 +363,7 @@ export async function importLegacyData(
             date: n.date,
             createdAt: n.date,
             deliveredAt: n.deliveredAt,
-            searchText: noteSearchText(ticketNumber, [item])
+            searchText: noteSearchText({ ticketNumber, lettered: false }, [item])
           }
         })
         const created = await tx.noteItem.create({

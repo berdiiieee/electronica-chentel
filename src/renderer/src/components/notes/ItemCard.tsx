@@ -24,6 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
+import { Autocomplete } from '@/components/common/Autocomplete'
 import { ChoiceChips } from '@/components/common/ChoiceChips'
 import { ListAutocomplete } from '@/components/common/ListAutocomplete'
 import { MoneyInput } from '@/components/common/MoneyInput'
@@ -31,6 +32,7 @@ import { StatusBadge } from '@/components/common/StatusBadge'
 import { cn } from '@/lib/utils'
 import { formatDate, formatMoney } from '@/lib/format'
 import {
+  codeOf,
   daysLeftText,
   deviceLabel,
   isItemClosed,
@@ -40,7 +42,7 @@ import {
 import { Link } from 'react-router-dom'
 import type { NoteItem, Technician } from '@/types'
 import { TEXTAREA_CLASS } from './styles'
-import { useAccessorySuggestions } from './draft-item'
+import { useDeviceLists, useDeviceTypes } from './device-lists'
 import { MENU_ITEM } from '@/components/common/menu'
 
 export type ItemAction =
@@ -94,6 +96,10 @@ interface ItemCardProps {
   receivedAt: string
   /** Muestra la letra y "Quitar" (la nota tiene varios aparatos) */
   multi: boolean
+  /** Con un solo aparato todo va en esta tarjeta: el encabezado de la nota (ID, estado, cliente)… */
+  noteHeader?: ReactNode
+  /** …y lo de la nota en este mismo "Más" */
+  noteMenu?: ReactNode
   technicians: Technician[]
   busy: boolean
   /** Su botón negro es el de la tecla F9 */
@@ -117,6 +123,8 @@ export function ItemCard({
   code,
   receivedAt,
   multi,
+  noteHeader,
+  noteMenu,
   technicians,
   busy,
   mainKey,
@@ -178,21 +186,29 @@ export function ItemCard({
       className="shrink-0 overflow-hidden rounded-2xl border border-border bg-card"
     >
       {/* Encabezado: código, aparato y estado */}
-      <header className="flex items-start gap-4 border-b border-border px-6 py-4">
+      {noteHeader && <div className="border-b border-border px-6 py-5">{noteHeader}</div>}
+      <header
+        className={cn(
+          'flex items-start gap-4 px-6',
+          noteHeader ? 'pt-4' : 'border-b border-border py-4'
+        )}
+      >
         {multi && (
           <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-foreground text-xl font-extrabold text-background">
             {item.letter}
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <p className="font-mono text-base font-bold text-muted-foreground">{code}</p>
+          {!noteHeader && (
+            <p className="font-mono text-base font-bold text-muted-foreground">{code}</p>
+          )}
           <h2 className="text-xl font-bold text-foreground">{deviceLabel(item) || 'Aparato'}</h2>
           <p className="text-lg text-foreground">
             <span className="text-muted-foreground">Falla:</span> {item.defect}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <StatusBadge status={shownStatus(item)} className="text-base" />
+          {!noteHeader && <StatusBadge status={shownStatus(item)} className="text-base" />}
           {item.rework && <span className="text-sm font-semibold text-foreground">Garantía</span>}
         </div>
       </header>
@@ -255,9 +271,7 @@ export function ItemCard({
             )}
             {item.originalItem && (
               <Info label="Reingreso de" wide>
-                {item.originalItem.note._count.items > 1
-                  ? `${item.originalItem.note.ticketNumber}-${item.originalItem.letter}`
-                  : item.originalItem.note.ticketNumber}
+                {codeOf(item.originalItem.note, item.originalItem)}
               </Info>
             )}
           </dl>
@@ -358,6 +372,8 @@ export function ItemCard({
                     <CircleX aria-hidden /> Cancelar (se hizo por error)…
                   </DropdownMenuItem>
                 )}
+                {noteMenu && <DropdownMenuSeparator />}
+                {noteMenu}
                 {multi && !item.deliveredAt && item.status !== 'delivered' && (
                   <>
                     <DropdownMenuSeparator />
@@ -519,8 +535,9 @@ function EditForm({
   setEdit: (e: ItemEdit) => void
   technicians: Technician[]
 }>): ReactElement {
-  const accessories = useAccessorySuggestions(edit.deviceType)
-  const common = accessories.suggestions.slice(0, 3)
+  const types = useDeviceTypes()
+  const lists = useDeviceLists(types.resolve(edit.deviceType) ?? edit.deviceType)
+  const common = lists.accessories.slice(0, 3)
   const cost = (key: 'estimatedCost' | 'finalCost', label: string): ReactElement => (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={`edit-${key}`}>{label}</Label>
@@ -544,21 +561,50 @@ function EditForm({
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-3 gap-4">
-        {field('deviceType', 'Aparato')}
-        {field('brand', 'Marca *')}
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="edit-deviceType">Aparato</Label>
+          <Autocomplete
+            id="edit-deviceType"
+            value={edit.deviceType}
+            onChange={(deviceType) => setEdit({ ...edit, deviceType })}
+            suggestions={types.names}
+            searchText={types.searchText}
+            edit={types.edit}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="edit-brand">Marca *</Label>
+          <Autocomplete
+            id="edit-brand"
+            value={edit.brand}
+            onChange={(brand) => setEdit({ ...edit, brand })}
+            suggestions={lists.brands}
+            edit={lists.editBrands}
+          />
+        </div>
         {field('model', 'Modelo')}
         {field('serialNumber', 'Número de serie')}
         {cost('estimatedCost', 'Costo de revisión')}
         {cost('finalCost', 'Costo final')}
       </div>
-      {field('defect', 'Falla *')}
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="edit-defect">Falla *</Label>
+        <Autocomplete
+          id="edit-defect"
+          value={edit.defect}
+          onChange={(defect) => setEdit({ ...edit, defect })}
+          suggestions={lists.defects}
+          edit={lists.editDefects}
+        />
+      </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="edit-accessories">Dejó con el aparato</Label>
         <ListAutocomplete
           id="edit-accessories"
           value={edit.accessories}
           onChange={(v) => setEdit({ ...edit, accessories: v })}
-          {...accessories}
+          suggestions={lists.accessories}
+          edit={lists.editAccessories}
           heading="Lo más común con este aparato"
           placeholder={
             common.length > 0 ? `Ej. ${common.join(', ')}` : 'Ej. cargador, control, funda'

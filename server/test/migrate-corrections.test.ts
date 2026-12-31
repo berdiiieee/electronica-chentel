@@ -107,3 +107,47 @@ it('al pasar de la 1.0.8 siguen todas las notas, clientes y teléfonos', async (
   ).toEqual({ m: null })
   db.close()
 })
+
+const LETTERS = '20261231120000_letters_removed_items'
+
+it('al pasar de la 1.0.9 las notas de varios aparatos conservan su letra', async () => {
+  const dir = tempDir()
+  const oldDir = path.join(dir, 'migraciones-1.0.9')
+  for (const name of listMigrations(MIGRATIONS_DIR).filter((n) => n < LETTERS))
+    fs.cpSync(path.join(MIGRATIONS_DIR, name), path.join(oldDir, name), { recursive: true })
+  const dbPath = path.join(dir, 'chentel.db')
+  await runMigrations({ dbPath, migrationsDir: oldDir, backupDir: path.join(dir, 'b') })
+
+  let db = new DatabaseSync(dbPath)
+  const now = Date.now()
+  db.prepare(`INSERT INTO clients (id, name, updated_at) VALUES ('c', 'Cliente', ?)`).run(now)
+  // Uno solo, dos, y uno al que ya le habían quitado el A
+  for (const [i, letters] of ['A', 'AB', 'B'].entries()) {
+    db.prepare(
+      `INSERT INTO service_notes (id, ticket_seq, ticket_number, client_id, updated_at) VALUES (?, ?, ?, 'c', ?)`
+    ).run(`n${i}`, i + 1, `ID-${i + 1}`, now)
+    for (const letter of letters)
+      db.prepare(
+        `INSERT INTO note_items (id, letter, brand, defect, note_id, updated_at) VALUES (?, ?, 'HP', 'x', ?, ?)`
+      ).run(`i${i}${letter}`, letter, `n${i}`, now)
+  }
+  const items = dump(db, 'note_items')
+  db.close()
+
+  const result = await runMigrations({
+    dbPath,
+    migrationsDir: MIGRATIONS_DIR,
+    backupDir: path.join(dir, 'b')
+  })
+  expect(result.applied).toEqual([LETTERS])
+  expect(result.backupPath).toBeTruthy()
+  db = new DatabaseSync(dbPath)
+  expect(db.prepare('SELECT lettered FROM service_notes ORDER BY id').all()).toEqual([
+    { lettered: 0 },
+    { lettered: 1 },
+    { lettered: 1 }
+  ])
+  expect(dump(db, 'note_items')).toEqual(items)
+  expect(db.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
+  db.close()
+})

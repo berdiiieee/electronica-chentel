@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react'
+import { useState, type ReactElement, type ReactNode } from 'react'
 import {
   ChevronDown,
   CirclePlus,
@@ -21,13 +21,10 @@ import { Autocomplete } from '@/components/common/Autocomplete'
 import { ChoiceChips, type ChoiceOption } from '@/components/common/ChoiceChips'
 import { ListAutocomplete } from '@/components/common/ListAutocomplete'
 import { MoneyInput } from '@/components/common/MoneyInput'
-import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { listEdit } from '@/lib/hidden-suggestions'
-import { useLiveRefresh } from '@/lib/system'
 import { focusField, focusNextInput } from '@/lib/focus'
-import { itemFieldId, useDeviceResolver, type DraftItem } from './draft-item'
-import type { DeviceSuggestions, DeviceTypeResponse } from '@/types'
+import { useDeviceLists, type DeviceTypes } from './device-lists'
+import { itemFieldId, type DraftItem } from './draft-item'
 
 /** Botones grandes: los aparatos que más llegan al taller (valor = nombre en el catálogo). */
 const DEVICE_TILES: ChoiceOption[] = [
@@ -48,9 +45,7 @@ interface DeviceCardProps {
   item: DraftItem
   /** Letra (A, B…) si la nota tiene varios aparatos; null con uno solo */
   letter: string | null
-  deviceTypes: DeviceTypeResponse[]
-  /** Se quitó (o regresó) un aparato de la lista: hay que volver a pedirla */
-  onDeviceTypesChange: () => void
+  deviceTypes: DeviceTypes
   onChange: (patch: Partial<DraftItem>) => void
   onRemove?: () => void
   /** Terminó con este aparato: pasar a lo que sigue (otro aparato, quién recibió o Guardar) */
@@ -70,76 +65,21 @@ export function DeviceCard({
   item,
   letter,
   deviceTypes,
-  onDeviceTypesChange,
   onChange,
   onRemove,
   onDone,
   onDeviceInput,
   firstNumber
 }: Readonly<DeviceCardProps>): ReactElement {
-  const [suggestionsFor, setSuggestionsFor] = useState<{
-    key: string
-    data: DeviceSuggestions
-  } | null>(null)
   const [localDeviceInput, setLocalDeviceInput] = useState<HTMLInputElement | null>(null)
   const [brandInput, setBrandInput] = useState<HTMLInputElement | null>(null)
   const [defectInput, setDefectInput] = useState<HTMLInputElement | null>(null)
 
-  const resolveDevice = useDeviceResolver(deviceTypes)
-  const officialDevice = resolveDevice(item.deviceType)
+  const officialDevice = deviceTypes.resolve(item.deviceType)
   const deviceKey = officialDevice ?? item.deviceType.trim()
   const tileValue = DEVICE_TILES.some((t) => t.value === officialDevice) ? officialDevice : null
 
-  const deviceNames = useMemo(
-    () => deviceTypes.filter((d) => !d.hidden).map((d) => d.name),
-    [deviceTypes]
-  )
-  /** También se encuentra por sus sinónimos: "tele" → "TV / Television" */
-  const deviceSearchText = useCallback(
-    (name: string): string => {
-      const type = deviceTypes.find((d) => d.name === name)
-      return [name, ...(type?.synonyms.map((s) => s.name) ?? [])].join(' ')
-    },
-    [deviceTypes]
-  )
-
-  // Marcas y fallas más usadas para el aparato elegido
-  const loadSuggestions = useCallback((): void => {
-    if (!deviceKey) return
-    api<DeviceSuggestions>(`/device-types/${encodeURIComponent(deviceKey)}/suggestions`)
-      .then((data) => setSuggestionsFor({ key: deviceKey, data }))
-      .catch(() => undefined)
-  }, [deviceKey])
-  useEffect(() => {
-    const timer = setTimeout(loadSuggestions, 200)
-    return () => clearTimeout(timer)
-  }, [loadSuggestions])
-  // Quitaron algo de estas listas en otro aparato de la nota, o en la otra PC
-  useLiveRefresh(['HiddenSuggestion'], loadSuggestions)
-  const suggestions = deviceKey && suggestionsFor?.key === deviceKey ? suggestionsFor.data : null
-
-  // Clic derecho: quitar algo de cada lista
-  const removed = suggestions?.hidden
-  const editDevices = listEdit(
-    { list: 'device' },
-    deviceTypes.filter((d) => d.hidden).map((d) => d.name),
-    onDeviceTypesChange
-  )
-  const editBrands = listEdit(
-    { list: 'brand', device: deviceKey },
-    removed?.brands,
-    loadSuggestions
-  )
-  const editDefects = listEdit(
-    { list: 'defect', device: deviceKey },
-    removed?.defects,
-    loadSuggestions
-  )
-  const editAccessories = listEdit(
-    { list: 'accessory', device: deviceKey },
-    removed?.accessories,
-    loadSuggestions
-  )
+  const lists = useDeviceLists(deviceKey)
 
   // Corregir el aparato no borra la marca ni la falla ya escritas
   function pickDeviceTile(value: string): void {
@@ -157,9 +97,9 @@ export function DeviceCard({
     onDeviceInput?.(el)
   }
 
-  const brandChips = (suggestions?.brands ?? []).slice(0, QUICK_CHIPS)
-  const defectChips = (suggestions?.defects ?? []).slice(0, QUICK_CHIPS)
-  const accessories = suggestions?.accessories ?? []
+  const brandChips = lists.brands.slice(0, QUICK_CHIPS)
+  const defectChips = lists.defects.slice(0, QUICK_CHIPS)
+  const { accessories } = lists
   const idPrefix = `item-${item.key}`
   /** De la falla se sigue a "¿Dejó algo más?" */
   const toAccessories = (): void => {
@@ -190,17 +130,17 @@ export function DeviceCard({
               inputRef={setDeviceRef}
               value={item.deviceType}
               onChange={(deviceType) => onChange({ deviceType })}
-              suggestions={deviceNames}
-              edit={editDevices}
-              searchText={deviceSearchText}
+              suggestions={deviceTypes.names}
+              edit={deviceTypes.edit}
+              searchText={deviceTypes.searchText}
               placeholder="…o escribe el aparato (ej. tele, cel, freidora)"
               onEnter={(value) => {
-                const official = resolveDevice(value)
+                const official = deviceTypes.resolve(value)
                 if (official) onChange({ deviceType: official })
                 brandInput?.focus()
               }}
               newHint={(v) => {
-                const official = resolveDevice(v)
+                const official = deviceTypes.resolve(v)
                 return official
                   ? `Se guardará como “${official}”`
                   : `“${v}” se agregará como aparato nuevo`
@@ -219,7 +159,7 @@ export function DeviceCard({
                   onChange({ brand: v })
                   setTimeout(() => defectInput?.focus(), 0)
                 }}
-                onRemove={editBrands.remove}
+                onRemove={lists.editBrands.remove}
               />
             )}
             <Autocomplete
@@ -227,8 +167,8 @@ export function DeviceCard({
               inputRef={setBrandInput}
               value={item.brand}
               onChange={(v) => onChange({ brand: v })}
-              suggestions={suggestions?.brands ?? []}
-              edit={editBrands}
+              suggestions={lists.brands}
+              edit={lists.editBrands}
               placeholder={brandChips.length > 0 ? '…o escribe la marca' : 'Escribe la marca'}
               onEnter={() => defectInput?.focus()}
               newHint={(v) => `“${v}” se agregará como marca nueva`}
@@ -254,7 +194,7 @@ export function DeviceCard({
                 onChange({ defect: v })
                 setTimeout(toAccessories, 0)
               }}
-              onRemove={editDefects.remove}
+              onRemove={lists.editDefects.remove}
             />
           )}
           <Autocomplete
@@ -262,8 +202,8 @@ export function DeviceCard({
             inputRef={setDefectInput}
             value={item.defect}
             onChange={(v) => onChange({ defect: v })}
-            suggestions={suggestions?.defects ?? []}
-            edit={editDefects}
+            suggestions={lists.defects}
+            edit={lists.editDefects}
             placeholder={defectChips.length > 0 ? '…o describe la falla' : 'Describe la falla'}
             onEnter={toAccessories}
             newHint={(v) => `“${v}” se agregará como falla nueva`}
@@ -285,7 +225,7 @@ export function DeviceCard({
           value={item.accessories}
           onChange={(v) => onChange({ accessories: v })}
           suggestions={accessories}
-          edit={editAccessories}
+          edit={lists.editAccessories}
           heading="Lo más común con este aparato"
           placeholder={
             accessories.length > 0

@@ -1,8 +1,7 @@
 # Plan de Chentel 1.0.9 y 1.1.0
 
-> **Avance (31 dic 2026).** Etapas A, B y C terminadas y probadas: salen en la 1.0.9. Falta
-> que el usuario pruebe en Windows los números que decían "no tiene WhatsApp". Etapa D (1.1.0)
-> programada y probada; falta que el usuario apruebe los colores y la revise. Siguen E y F.
+> **Avance (31 dic 2026).** Las seis etapas están terminadas y probadas: A, B y C salieron en la
+> 1.0.9; D, E y F salen en la 1.1.0. Falta que el usuario las pruebe en Windows (lista al final).
 >
 > En pantalla, el estado de "El cliente no quiso" se llama **"No quiso reparar"**: el nombre largo no cabía en la tabla.
 

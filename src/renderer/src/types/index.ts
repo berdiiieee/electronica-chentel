@@ -115,7 +115,7 @@ export interface NoteItem {
   originalItem?: {
     id: string
     letter: string
-    note: { id: string; ticketNumber: string; _count: { items: number } }
+    note: { id: string; ticketNumber: string; lettered: boolean }
   } | null
   warrantyItems?: {
     id: string
@@ -129,6 +129,8 @@ export interface NoteItem {
 export interface ServiceNote {
   id: string
   ticketNumber: string
+  /** Se hizo con varios aparatos: cada uno lleva su letra */
+  lettered: boolean
   date: string
   /** Resumen de sus aparatos: pending | completed | delivered | cancelled */
   status: string
@@ -254,6 +256,15 @@ export interface TrashContents {
     deletedAt: string
     deletedBy: string | null
   }[]
+  /** Aparatos que se quitaron de una nota */
+  items: {
+    id: string
+    code: string
+    clientName: string
+    item: { deviceType: string | null; brand: string; model: string | null }
+    deletedAt: string
+    deletedBy: string | null
+  }[]
   products: { id: string; description: string; deletedAt: string; deletedBy: string | null }[]
   parts: {
     id: string
@@ -335,7 +346,7 @@ export interface PartUse {
   createdAt: string
   noteItem: {
     letter: string
-    note: { id: string; ticketNumber: string; _count: { items: number } }
+    note: { id: string; ticketNumber: string; lettered: boolean }
   } | null
 }
 

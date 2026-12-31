@@ -14,7 +14,7 @@ export default async ({ js, sleep, shot, key, api, waitFor, cdp }) => {
   }
   const more = async (index, option) => {
     await js(
-      `[...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Más')[${index}].focus()`
+      `[...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Más').slice(0, ${index} + 1).at(-1).focus()`
     )
     await key('Enter')
     await sleep(300)

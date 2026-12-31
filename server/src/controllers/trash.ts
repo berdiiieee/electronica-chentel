@@ -4,12 +4,13 @@ import { nameOf } from '../lib/client-names'
 import { badRequest, notFound } from '../lib/errors'
 import { deviceOf } from '../middleware/auth'
 import { audit } from '../services/audit'
+import { listRemoved, restoreRemoved } from '../services/removed-items'
 
 const DELETED = { deletedAt: { not: null } }
 
 /** Todo lo que está en la Papelera, lo más reciente primero. */
 export async function listTrash(_req: Request, res: Response): Promise<void> {
-  const [notes, clients, products, parts] = await Promise.all([
+  const [notes, clients, products, parts, items] = await Promise.all([
     prisma.serviceNote.findMany({
       where: DELETED,
       orderBy: { deletedAt: 'desc' },
@@ -40,13 +41,14 @@ export async function listTrash(_req: Request, res: Response): Promise<void> {
       where: DELETED,
       orderBy: { deletedAt: 'desc' },
       select: { id: true, name: true, quantity: true, deletedAt: true, deletedBy: true }
-    })
+    }),
+    listRemoved(prisma)
   ])
   const cutoff = purgeCutoff().getTime()
-  const purgeable = [...notes, ...clients, ...products, ...parts].filter(
+  const purgeable = [...notes, ...clients, ...products, ...parts, ...items].filter(
     (r) => r.deletedAt && r.deletedAt.getTime() < cutoff
   ).length
-  res.json({ notes, clients, products, parts, purgeable, purgeAfterDays: PURGE_AFTER_DAYS })
+  res.json({ notes, clients, products, parts, items, purgeable, purgeAfterDays: PURGE_AFTER_DAYS })
 }
 
 const RESTORE = { deletedAt: null, deletedBy: null }
@@ -94,6 +96,9 @@ export async function restoreFromTrash(req: Request, res: Response): Promise<voi
       summary = part.name
       break
     }
+    case 'item':
+      summary = await prisma.$transaction((tx) => restoreRemoved(tx, id))
+      break
     default:
       throw badRequest('Tipo inválido')
   }
@@ -119,18 +124,20 @@ export async function emptyTrash(req: Request, res: Response): Promise<void> {
     })
     const products = await tx.product.deleteMany({ where: old })
     const parts = await tx.part.deleteMany({ where: old })
+    const items = await tx.removedItem.deleteMany({ where: { ...old, note: { deletedAt: null } } })
     return {
       notes: notes.count,
       clients: clients.count,
       products: products.count,
-      parts: parts.count
+      parts: parts.count,
+      items: items.count
     }
   })
-  const total = result.notes + result.clients + result.products + result.parts
+  const total = result.notes + result.clients + result.products + result.parts + result.items
   await audit({
     action: 'trash-empty',
     entity: 'trash',
-    summary: `Se vació la Papelera: ${result.notes} notas, ${result.clients} clientes, ${result.products} productos, ${result.parts} partes`,
+    summary: `Se vació la Papelera: ${result.notes} notas, ${result.clients} clientes, ${result.products} productos, ${result.parts} partes, ${result.items} aparatos`,
     device: deviceOf(req)
   })
   res.json({ ...result, total })

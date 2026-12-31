@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import {
   ClipboardList,
+  MonitorSmartphone,
   Package,
   PackagePlus,
   RotateCcw,
@@ -18,7 +19,7 @@ import type { TrashContents } from '@/types'
 import { SettingsGroup, SettingsLoading, SettingsRow } from './rows'
 import { deviceLabel, joinEs } from '@/lib/notes'
 
-type TrashType = 'note' | 'client' | 'product' | 'part'
+type TrashType = 'note' | 'client' | 'product' | 'part' | 'item'
 interface TrashRow {
   type: TrashType
   id: string
@@ -32,7 +33,8 @@ const ICONS: Record<TrashType, LucideIcon> = {
   note: ClipboardList,
   client: Users,
   product: PackagePlus,
-  part: Package
+  part: Package,
+  item: MonitorSmartphone
 }
 
 function toRows(t: TrashContents): TrashRow[] {
@@ -52,6 +54,14 @@ function toRows(t: TrashContents): TrashRow[] {
       label: `${c.name} · ${formatPhone(c.phone)}`,
       deletedAt: c.deletedAt,
       deletedBy: c.deletedBy
+    })),
+    ...t.items.map((i) => ({
+      type: 'item' as const,
+      id: i.id,
+      kind: 'Aparato',
+      label: `${i.code} · ${i.clientName} · ${deviceLabel(i.item)}`,
+      deletedAt: i.deletedAt,
+      deletedBy: i.deletedBy
     })),
     ...t.products.map((p) => ({
       type: 'product' as const,
@@ -98,7 +108,7 @@ export function TrashCard(): ReactElement {
   }
 
   useEffect(load, [load])
-  useLiveRefresh(['ServiceNote', 'Client', 'Product', 'Part'], load)
+  useLiveRefresh(['ServiceNote', 'Client', 'Product', 'Part', 'RemovedItem'], load)
 
   async function emptyTrash(): Promise<void> {
     const ok = await confirm({

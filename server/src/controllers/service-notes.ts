@@ -1,6 +1,6 @@
 import { Request, Response } from 'express'
 import { z } from 'zod'
-import { Prisma } from '@prisma/client'
+import { Prisma, type ServiceNote } from '@prisma/client'
 import prisma, { type Tx } from '../lib/prisma'
 import { badRequest, notFound } from '../lib/errors'
 import { nameOf } from '../lib/client-names'
@@ -32,8 +32,15 @@ import { hasDeposit, nothingLeft, returnDeposit } from '../services/deposit'
 import { keepItem } from '../services/keep'
 import { chainCode, inShopNow, lastDelivery, warrantyChain } from '../services/warranty-chain'
 import { nameOnNote, noteContact, registerClient } from '../services/note-client'
+import { saveRemoved } from '../services/removed-items'
 import { noteWhere } from '../services/note-search'
-import { cancelNotices, contactOf, noticeKindOf, sendNotice } from '../services/note-messages'
+import {
+  cancelNotices,
+  contactOf,
+  noticeKindOf,
+  redirectPending,
+  sendNotice
+} from '../services/note-messages'
 import {
   codeOf,
   deviceLabel,
@@ -286,7 +293,8 @@ const contactFields = {
   contactShared: z.boolean().default(false)
 }
 
-const createSchema = z.object({
+/** De quién es la nota */
+const clientFields = {
   /** Un cliente registrado… */
   clientId: optionalText(60),
   /** …o uno nuevo, que se registra junto con la nota */
@@ -300,11 +308,15 @@ const createSchema = z.object({
     .optional(),
   /** Quién lo trae, si no es el de la ficha (vino su hijo y dio el teléfono de ella) */
   clientName: optionalText(120),
-  items: z.unknown(),
   receivedById: optionalText(60),
-  sendWhatsApp: z.boolean().default(true),
   contactPhone: phone10.optional(),
-  ...contactFields,
+  ...contactFields
+}
+
+const createSchema = z.object({
+  ...clientFields,
+  items: z.unknown(),
+  sendWhatsApp: z.boolean().default(true),
   /** Anticipo (opcional): casi nunca se pide, pero hay quien lo deja */
   deposit: optionalMoney
 })
@@ -340,6 +352,25 @@ async function createItems(
   }
 }
 
+/** El cliente, el número y el nombre con los que queda una nota (nueva o corregida). */
+async function clientOfNote(
+  tx: Tx,
+  data: z.infer<z.ZodObject<typeof clientFields>>,
+  device: string
+): Promise<Pick<ServiceNote, 'clientId' | 'clientName' | 'contactPhone' | 'contactCountry'>> {
+  const client = data.newClient
+    ? await registerClient(tx, data.newClient, device)
+    : await tx.client.findFirst({ where: { id: data.clientId ?? '', ...LIVE } })
+  if (!client) throw notFound('Cliente no encontrado')
+  const contact = await noteContact(tx, client, data)
+  return {
+    clientId: client.id,
+    clientName: await nameOnNote(tx, client, data.clientName),
+    contactPhone: contact.phone,
+    contactCountry: contact.country
+  }
+}
+
 export async function createNote(req: Request, res: Response): Promise<void> {
   const data = parse(createSchema, req.body)
   if (!data.clientId && !data.newClient) throw badRequest('Falta el cliente')
@@ -348,23 +379,16 @@ export async function createNote(req: Request, res: Response): Promise<void> {
 
   // Todo o nada: cliente, catálogo, folio, nota y aparatos se guardan juntos
   const noteId = await prisma.$transaction(async (tx) => {
-    const client = data.newClient
-      ? await registerClient(tx, data.newClient, deviceOf(req))
-      : await tx.client.findFirst({ where: { id: data.clientId ?? '', ...LIVE } })
-    if (!client) throw notFound('Cliente no encontrado')
-    const contact = await noteContact(tx, client, data)
-    const clientName = await nameOnNote(tx, client, data.clientName)
+    const client = await clientOfNote(tx, data, deviceOf(req))
     const ticket = await nextTicket(tx)
     const note = await tx.serviceNote.create({
       data: {
         ...ticket,
-        clientId: client.id,
-        clientName,
+        ...client,
         receivedById: data.receivedById,
-        contactPhone: contact.phone,
-        contactCountry: contact.country,
         deposit: data.deposit ? data.deposit : null,
-        depositAt: data.deposit ? new Date() : null
+        depositAt: data.deposit ? new Date() : null,
+        lettered: items.length > 1
       }
     })
     await createItems(tx, note.id, items, [], 0)
@@ -382,9 +406,7 @@ export async function createNote(req: Request, res: Response): Promise<void> {
 /*  Editar la nota y sus aparatos                                      */
 /* ------------------------------------------------------------------ */
 
-const updateNoteSchema = z.object({
-  receivedById: optionalText(60).optional()
-})
+const correctSchema = z.object(clientFields)
 
 const contactSchema = z.object({ contactPhone: phone10, ...contactFields })
 
@@ -399,6 +421,7 @@ export async function updateNoteContact(req: Request, res: Response): Promise<vo
       where: { id },
       data: { contactPhone: contact.phone, contactCountry: contact.country }
     })
+    await redirectPending(tx, id, contact.phone, contact.country)
     await audit(
       {
         action: 'update',
@@ -413,14 +436,47 @@ export async function updateNoteContact(req: Request, res: Response): Promise<vo
   res.json(await loadDetail(id))
 }
 
-/** Datos de la nota completa (por ahora, quién la recibió). */
-export async function updateNote(req: Request, res: Response): Promise<void> {
+/**
+ * "Corregir cliente o quién recibió": la nota se hizo con el cliente equivocado. Solo cambia esta
+ * nota; la ficha de antes se queda como estaba.
+ */
+export async function correctNote(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id)
-  const data = parse(updateNoteSchema, req.body)
-  await findLiveNote(id)
+  const data = parse(correctSchema, req.body)
+  if (!data.clientId && !data.newClient) throw badRequest('Falta el cliente')
+  const note = await findLiveNote(id)
   await checkTechnician(data.receivedById)
-  await prisma.serviceNote.update({ where: { id }, data })
-  res.json(await loadDetail(id))
+  const leftEmpty = await prisma.$transaction(async (tx) => {
+    const client = await clientOfNote(tx, data, deviceOf(req))
+    const updated = await tx.serviceNote.update({
+      where: { id },
+      data: { ...client, receivedById: data.receivedById },
+      include: { client: true, receivedBy: true }
+    })
+    const [before, after] = [nameOf(note), nameOf(updated)]
+    await redirectPending(tx, id, client.contactPhone, client.contactCountry, [before, after])
+    const changed = [
+      before !== after || note.clientId !== updated.clientId ? `de ${before} a ${after}` : '',
+      note.receivedById !== updated.receivedById
+        ? `recibió ${updated.receivedBy?.name ?? 'nadie'}`
+        : ''
+    ].filter(Boolean)
+    await audit(
+      {
+        action: 'update',
+        entity: 'note',
+        entityId: id,
+        summary: `${note.ticketNumber}: se corrigió ${changed.join('; ') || 'el número'}`,
+        device: deviceOf(req)
+      },
+      tx
+    )
+    // Quizá se registró por error junto con la nota: la pantalla ofrece borrarlo
+    if (updated.clientId === note.clientId) return null
+    const others = await tx.serviceNote.count({ where: { clientId: note.clientId, ...LIVE } })
+    return others === 0 ? { id: note.client.id, name: note.client.name } : null
+  })
+  res.json({ note: await loadDetail(id), leftEmpty })
 }
 
 /** Estados que se ponen editando. "Listo" y "Entregado" tienen sus propios botones. */
@@ -548,7 +604,7 @@ export async function updateItem(req: Request, res: Response): Promise<void> {
   res.json({ ...(await loadDetail(noteId)), undoId })
 }
 
-/** Quitar un aparato (solo si no se ha entregado y no es el único). */
+/** Quitar un aparato (solo si no se ha entregado y no es el único). Va a la Papelera. */
 export async function removeItem(req: Request, res: Response): Promise<void> {
   const noteId = String(req.params.id)
   const note = await findLiveNote(noteId)
@@ -560,7 +616,7 @@ export async function removeItem(req: Request, res: Response): Promise<void> {
 
   await prisma.$transaction(async (tx) => {
     await cancelNotices(tx, [item])
-    await tx.noteItem.delete({ where: { id: item.id } })
+    await saveRemoved(tx, item.id, deviceOf(req))
     await refreshNote(tx, noteId)
     await audit(
       {

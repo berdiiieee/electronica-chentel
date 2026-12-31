@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import prisma, { type Tx } from '../lib/prisma'
 import { nameOf } from '../lib/client-names'
-import { isItemClosed, isItemWaitingPickup, itemCode } from '../lib/note-status'
+import { isItemClosed, isItemWaitingPickup } from '../lib/note-status'
 import { messageQueue, type MessageKind } from './message-queue'
 import { codeOf, deviceLabel, joinSpanish, money, type Item, type NoteWithItems } from './notes'
 import { getSettings, renderTemplate, type AppSettings } from './settings'
@@ -54,7 +54,6 @@ function chargeLine(item: Item): string | null {
  * lista con la falla de cada uno.
  */
 function itemVars(note: NoteWithItems, items: Item[]): Record<string, string | null> {
-  const count = note.items.length
   const labels = items.map((i) => deviceLabel(i) || 'Aparato')
   const single = items.length === 1
   const title = (it: Item, idx: number): string =>
@@ -99,7 +98,7 @@ function itemVars(note: NoteWithItems, items: Item[]): Record<string, string | n
     : charges.reduce<number>((sum, c) => sum + (c ?? 0), 0)
   return {
     entregados: deliveredText(note, items, labels),
-    folio: single ? itemCode(note.ticketNumber, items[0].letter, count) : note.ticketNumber,
+    folio: single ? codeOf(note, items[0]) : note.ticketNumber,
     listos: blocks(true),
     sin_arreglo: blocks(false),
     // Con un solo aparato ya va en su COSTO
@@ -259,6 +258,37 @@ export async function cancelNotices(tx: Tx, items: Pick<Item, 'noticeMessageId'>
           : { noticeMessageId: null, notifiedAt: null }
     })
   }
+}
+
+/**
+ * Se corrigió el cliente o el número: lo que todavía no sale (WhatsApp desconectado) va al nuevo.
+ * Si ya no tiene número, no se manda.
+ */
+export async function redirectPending(
+  tx: Tx,
+  noteId: string,
+  phone: string | null,
+  country: string | null,
+  [before, after]: [string, string] = ['', '']
+): Promise<void> {
+  const pending = await tx.whatsAppMessage.findMany({
+    where: { serviceNoteId: noteId, status: 'pending' }
+  })
+  for (const m of pending)
+    await tx.whatsAppMessage.update({
+      where: { id: m.id },
+      data: phone
+        ? {
+            to: phone,
+            phoneCountry: country === 'us' ? 'us' : 'mx',
+            message: before ? m.message.replaceAll(before, after) : m.message
+          }
+        : {
+            status: 'failed',
+            errorMessage: 'La nota ya no tiene teléfono',
+            dismissedAt: new Date()
+          }
+    })
 }
 
 /* ------------------------------------------------------------------ */

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Plus, Trash2 } from 'lucide-react'
+import { Merge, Plus, Trash2 } from 'lucide-react'
 import { InfoBar } from '@/components/common/InfoBar'
 import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { NotesTable } from '@/components/notes/NotesTable'
+import { MergeDialog } from '@/components/clients/MergeDialog'
 import { OtherPhones } from '@/components/clients/OtherPhones'
 import { TEXTAREA_CLASS } from '@/components/notes/styles'
 import { useConfirm } from '@/hooks/use-confirm'
@@ -62,6 +63,7 @@ export default function ClientDetail(): ReactElement {
   const [error, setError] = useState('')
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [merging, setMerging] = useState(false)
 
   const phoneInput = usePhoneInput(form?.phone ?? '', (phone, country) =>
     setForm((f) => f && { ...f, phone, noPhone: false, ...(country && { isUS: country === 'us' }) })
@@ -176,6 +178,16 @@ export default function ClientDetail(): ReactElement {
     <div className={pageClass('detail')}>
       {confirmDialog}
       {leaveDialog}
+      {merging && (
+        <MergeDialog
+          client={client}
+          onClose={() => setMerging(false)}
+          onMerged={() => {
+            load(false)
+            notePages.refresh()
+          }}
+        />
+      )}
       <section className="flex items-center gap-6 rounded-2xl border border-border bg-card px-6 py-5">
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-3xl font-bold text-foreground">{client.name}</h1>
@@ -231,7 +243,17 @@ export default function ClientDetail(): ReactElement {
       </section>
 
       <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card px-6 py-5">
-        <h2 className="text-xl font-bold">Datos del cliente</h2>
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="text-xl font-bold">Datos del cliente</h2>
+          <Button
+            variant="outline"
+            disabled={dirty || saving}
+            title={dirty ? 'Primero guarda los cambios' : 'La misma persona está en dos fichas'}
+            onClick={() => setMerging(true)}
+          >
+            <Merge aria-hidden /> ¿Está repetido? Juntar con otra ficha…
+          </Button>
+        </div>
         <div className="grid grid-cols-2 gap-4">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="c-name">Nombre *</Label>

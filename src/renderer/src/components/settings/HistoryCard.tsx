@@ -35,6 +35,7 @@ const ACTION_LABELS: Record<string, string> = {
   warranty: 'Entrada por garantía',
   remind: 'Mandó un recordatorio',
   'item-remove': 'Quitó un aparato',
+  'client-merge': 'Juntó dos clientes',
   'deposit-return': 'Regresó un anticipo',
   sell: 'Vendió',
   'undo-sale': 'Regresó una venta',

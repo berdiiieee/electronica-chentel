@@ -434,6 +434,27 @@ La auditoría de la 1.0.8 está en [auditoria-ux-1.0.8.md](auditoria-ux-1.0.8.md
 - **Etiqueta al guardar:** preferencia de cada PC (`chentel-auto-label`), apagada de fábrica.
 - **Pruebas:** `undo.test.ts` y el recorrido `c-mostrador` (necesita varias notas de más de 90 días).
 
+## 2.16 Etapa F y versión 1.1.0 (31 dic 2026)
+
+- **Una sola tarjeta:** con un aparato, `NoteDetail` le pasa a `ItemCard` el encabezado de la nota
+  (`noteHeader`) y sus opciones (`noteMenu`): un ID, un estado y un "Más". Con varios se ve como antes.
+- **Letras:** `service_notes.lettered` dice que la nota tuvo varios aparatos. Aunque quede uno, conserva
+  su letra (`itemCode` en `lib/note-status.ts`), porque así dice su etiqueta.
+- **Quitar un aparato:** se guarda completo en `removed_items` y se recupera con "Deshacer" o desde la
+  Papelera, con su letra, sus mensajes y sus piezas.
+- **Corregir cliente o quién recibió:** `PUT /service-notes/:id/correct`, con el mismo cuerpo de cliente
+  que al crear. Los avisos que no han salido se van al número corregido. Sustituye a `PUT /:id`.
+- **Juntar fichas:** `POST /clients/:id/merge`. Pasa notas, números, nombres y datos; cada nota sigue
+  diciendo el nombre y el número con los que se hizo. No se puede deshacer: antes enseña qué va a pasar.
+- **Borrador de Nueva nota:** `lib/note-draft.ts`, en `localStorage` de cada PC, por 24 horas. Se borra
+  al guardar o al salir a propósito.
+- **Pantallas bajitas:** la variante `short:` (820 px de alto o menos, en `main.css`) deja el encabezado
+  más bajo y "Guardar nota" en un renglón. A 1366×768 con letra Muy grande se ven 518 px del formulario,
+  aun con el aviso de respaldos.
+- **Al editar un aparato** se sugieren marca, falla y accesorios (`device-lists.ts`, el mismo de Nueva nota).
+- **Pruebas:** `note-fixes.test.ts`, `note-draft.test.ts`, el paso 1.0.9 → 1.1.0 en
+  `migrate-corrections.test.ts` y el recorrido `c-nota-clientes`.
+
 ## 3. Decisiones del usuario (ya tomadas, no volver a preguntar)
 
 - **SQLite local**, sin servidor externo. ~~Empezar de cero~~ **Cambió (sesión 2):** el usuario pidió traer los clientes y las notas del programa anterior (base de Access), las viejas tal cual, y que el folio siga después del último (sección 2.4).

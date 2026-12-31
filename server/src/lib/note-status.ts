@@ -71,9 +71,17 @@ export function nextLetter(used: string[]): string {
   throw new Error('Una nota no puede tener más de 26 aparatos')
 }
 
-/** Código visible de un aparato: con un solo aparato es solo el folio (ID-1012). */
-export function itemCode(ticketNumber: string, letter: string, itemCount: number): string {
-  return itemCount > 1 ? `${ticketNumber}-${letter}` : ticketNumber
+/**
+ * Código visible de un aparato: ID-1012-A si la nota se hizo con varios (aunque ya quede uno: es lo
+ * que dice su etiqueta); si no, solo el folio.
+ */
+export function itemCode(
+  note: { ticketNumber: string; lettered: boolean },
+  item: { letter: string }
+): string {
+  const { ticketNumber } = note
+  const { letter } = item
+  return note.lettered ? `${ticketNumber}-${letter}` : ticketNumber
 }
 
 /**
@@ -87,10 +95,10 @@ export function parseNoteCode(text: string): { seq: number; letter: string | nul
 
 /**
  * Texto de búsqueda de la nota: folio y datos de todos sus aparatos. Con
- * varios aparatos incluye "id-1012-b" y "1012b" para encontrar uno por su código.
+ * letras incluye "id-1012-b" y "1012b" para encontrar uno por su código.
  */
 export function noteSearchText(
-  ticketNumber: string,
+  { ticketNumber, lettered }: { ticketNumber: string; lettered: boolean },
   items: Array<{
     letter: string
     deviceType?: string | null
@@ -103,7 +111,7 @@ export function noteSearchText(
   const digits = onlyDigits(ticketNumber)
   const parts: Array<string | null | undefined> = [ticketNumber]
   for (const it of items) {
-    if (items.length > 1) parts.push(`${ticketNumber}-${it.letter}`, `${digits}${it.letter}`)
+    if (lettered) parts.push(`${ticketNumber}-${it.letter}`, `${digits}${it.letter}`)
     parts.push(it.deviceType, it.brand, it.model, it.serialNumber, it.defect)
   }
   return buildSearchText(...parts)

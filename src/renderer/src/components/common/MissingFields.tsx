@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { ListChecks } from 'lucide-react'
 import { joinEs } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 /**
  * Explica por qué el botón de guardar está desactivado, en lugar de dejarlo
@@ -10,13 +11,14 @@ import { joinEs } from '@/lib/format'
  */
 export function MissingFields({
   missing,
-  onGo
-}: Readonly<{ missing: string[]; onGo?: () => void }>): ReactElement | null {
+  onGo,
+  className
+}: Readonly<{ missing: string[]; onGo?: () => void; className?: string }>): ReactElement | null {
   if (missing.length === 0) return null
   const list = <span className="font-semibold text-foreground">{joinEs(missing)}</span>
   return (
     <p
-      className="flex items-center gap-2 text-base text-muted-foreground"
+      className={cn('flex items-center gap-2 text-base text-muted-foreground', className)}
       role="status"
       data-missing
     >

@@ -76,6 +76,7 @@ export async function noteLabels(code: string): Promise<NoteLabel[] | null> {
     where: { ticketSeq: wanted.seq, deletedAt: null },
     select: {
       ticketNumber: true,
+      lettered: true,
       date: true,
       contactPhone: true,
       clientName: true,
@@ -90,7 +91,7 @@ export async function noteLabels(code: string): Promise<NoteLabel[] | null> {
   return note.items
     .filter((i) => !wanted.letter || i.letter === wanted.letter)
     .map((i) => ({
-      code: itemCode(note.ticketNumber, i.letter, note.items.length),
+      code: itemCode(note, i),
       clientName: nameOf(note),
       phone: note.contactPhone || note.client.phone,
       device: [i.deviceType, i.brand, i.model].filter((v) => v?.trim()).join(' '),

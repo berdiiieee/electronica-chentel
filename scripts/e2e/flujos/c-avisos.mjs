@@ -24,7 +24,7 @@ export default async ({ js, sleep, shot, type, key, api, waitFor, cdp }) => {
   /** Los menús de Radix se abren con el teclado */
   const openMore = async (index) => {
     await js(
-      `[...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Más')[${index}].focus()`
+      `[...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Más').slice(0, ${index} + 1).at(-1).focus()`
     )
     await key('Enter')
     await sleep(300)

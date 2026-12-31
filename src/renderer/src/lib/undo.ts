@@ -38,7 +38,7 @@ export const undoMark = (undoId: string | undefined, undone: string): ToastActio
 
 /** Lo que se acaba de mandar a la Papelera */
 export const undoTrash = (
-  type: 'note' | 'client' | 'product' | 'part',
+  type: 'note' | 'client' | 'product' | 'part' | 'item',
   id: string,
   name: string
 ): ToastAction =>

@@ -243,6 +243,7 @@ export function saveLabelsPdf(
 
 interface NoteForLabel {
   ticketNumber: string
+  lettered: boolean
   date: string
   contactPhone?: string | null
   clientName?: string | null
@@ -262,13 +263,12 @@ export function labelsForNote(
   itemIds: string[] | null,
   copies: number
 ): DeviceLabel[] {
-  const many = note.items.length > 1
   const chosen = itemIds ? note.items.filter((i) => itemIds.includes(i.id)) : note.items
   const n = Math.min(Math.max(1, Math.floor(copies) || 1), 10)
   const out: DeviceLabel[] = []
   for (const item of chosen) {
     const label: DeviceLabel = {
-      code: many ? `${note.ticketNumber}-${item.letter}` : note.ticketNumber,
+      code: note.lettered ? `${note.ticketNumber}-${item.letter}` : note.ticketNumber,
       clientName: note.clientName || note.client.name,
       phone: note.contactPhone || note.client.phone,
       device: [item.deviceType, item.brand, item.model].filter((v) => v && v.trim()).join(' '),

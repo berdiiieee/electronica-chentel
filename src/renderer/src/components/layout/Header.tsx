@@ -44,7 +44,7 @@ export function Header(): ReactElement {
   const back = crumbs.length > 1 ? crumbs.findLast((c) => c.to) : undefined
 
   return (
-    <header className="@container/header relative flex h-16 shrink-0 items-center gap-4 px-8">
+    <header className="@container/header relative flex h-16 shrink-0 short:h-12 items-center gap-4 px-8">
       {back?.to && (
         <Link
           to={back.to}

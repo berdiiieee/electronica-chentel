@@ -142,6 +142,9 @@ export default async ({ js, sleep, shot, key, api, waitFor, cdp }) => {
     !(await suggestions()).brands.includes('JVC 60'),
     'aunque la usen otra vez, no regresa sola'
   )
+  // Los avisos de hace un momento todavía tapan esa esquina
+  await js(`document.querySelectorAll('[aria-label="Cerrar aviso"]').forEach(b => b.click())`)
+  await sleep(300)
   await mouse(
     `[...document.querySelectorAll('button')].find(b => b.innerText.includes('Volver a sugerirlo'))`
   )

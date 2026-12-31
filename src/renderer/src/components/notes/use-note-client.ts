@@ -28,7 +28,7 @@ export interface ClientMatches {
 const NOTHING: ClientMatches = { clients: [], total: 0, query: '', searching: false, error: '' }
 
 /** Los clientes que coinciden con lo que se va escribiendo ('' = no buscar). */
-function useClientSearch(query: string): ClientMatches {
+export function useClientSearch(query: string): ClientMatches {
   const [found, setFound] = useState(NOTHING)
   useEffect(() => {
     if (!query) return

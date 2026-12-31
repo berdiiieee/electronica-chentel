@@ -4,6 +4,7 @@ import { InfoBar } from '@/components/common/InfoBar'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { api } from '@/lib/api'
 import {
+  codeOf,
   daysLabel,
   daysSince,
   deviceLabel,
@@ -64,9 +65,7 @@ export function AlreadyInShop({
         <ul className="flex flex-col gap-1.5">
           {items.slice(0, SHOWN_IN_SHOP).map(({ note, item }) => (
             <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base">
-              <span className="font-mono font-bold">
-                {note.items.length > 1 ? `${note.ticketNumber}-${item.letter}` : note.ticketNumber}
-              </span>
+              <span className="font-mono font-bold">{codeOf(note, item)}</span>
               <span className="min-w-0 truncate">{deviceLabel(item) || 'Aparato'}</span>
               <StatusBadge status={shownStatus(item)} />
               <span className="text-muted-foreground">{daysLabel(daysSince(note.date))}</span>

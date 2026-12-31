@@ -366,7 +366,8 @@ async function main(): Promise<void> {
         deliveredAt: summary === 'delivered' ? noteDate : null,
         originalNoteId: n.originalTicketRef ? noteMap.get(n.originalTicketRef) : undefined,
         receivedById: technicians[i % technicians.length].id,
-        searchText: noteSearchText(ticketNumber, items)
+        searchText: noteSearchText({ ticketNumber, lettered: items.length > 1 }, items),
+        lettered: items.length > 1
       }
     })
     noteMap.set(n.ticketNumber, note.id)

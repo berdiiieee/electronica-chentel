@@ -8,7 +8,8 @@ import {
   PackageCheck,
   Printer,
   Send,
-  Trash2
+  Trash2,
+  UserPen
 } from 'lucide-react'
 import { LoadError } from '@/components/common/LoadError'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,7 @@ import {
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { ContactPhone } from '@/components/notes/ContactPhone'
 import { ItemNotice } from '@/components/notes/ItemNotice'
+import { CorrectNoteDialog } from '@/components/notes/CorrectNoteDialog'
 import { ManualMessageDialog } from '@/components/notes/ManualMessage'
 import { ItemCard, type ItemAction, type ItemEdit } from '@/components/notes/ItemCard'
 import {
@@ -46,7 +48,14 @@ import { useBreadcrumb } from '@/lib/breadcrumb'
 import { GO_BACK } from '@/lib/list-place'
 import { useLiveRefresh } from '@/lib/system'
 import { formatDate, formatDateTime, formatMoney } from '@/lib/format'
-import { codeOf, daysSince, deviceLabel, isItemClosed, isItemWaitingPickup } from '@/lib/notes'
+import {
+  codeOf,
+  daysSince,
+  deviceLabel,
+  isItemClosed,
+  isItemWaitingPickup,
+  shownStatus
+} from '@/lib/notes'
 import { contactPhone, noticeOf } from '@/lib/messages'
 import {
   getLastRepairerId,
@@ -69,6 +78,7 @@ type Dialog =
   | { kind: 'labels'; itemIds: string[] | null }
   | { kind: 'keep'; item: NoteItem }
   | { kind: 'deposit' }
+  | { kind: 'correct' }
   | { kind: 'manual-message' }
   | null
 
@@ -266,7 +276,7 @@ export default function NoteDetail(): ReactElement {
       case 'remove': {
         const ok = await confirm({
           title: `¿Quitar ${code} de la nota?`,
-          description: `${deviceLabel(item)} se borra de esta nota. Si fue un error de captura, está bien; si el cliente se lo llevó, mejor usa "Entregar".`,
+          description: `${deviceLabel(item)} se va a la Papelera y los demás conservan su letra. Si el cliente se lo llevó, mejor usa "Entregar".`,
           confirmLabel: 'Quitar aparato',
           destructive: true
         })
@@ -278,7 +288,10 @@ export default function NoteDetail(): ReactElement {
         )
         if (updated) {
           setNote(updated)
-          toast({ title: `Se quitó ${code}` })
+          toast({
+            title: `Se quitó ${code}`,
+            action: undoTrash('item', item.id, code)
+          })
         }
       }
     }
@@ -576,180 +589,194 @@ export default function NoteDetail(): ReactElement {
 
   /* ---------------- pantalla ---------------- */
 
+  const noteMenu = (
+    <>
+      {multi && (
+        <DropdownMenuItem
+          className={MENU_ITEM}
+          onSelect={() => setDialog({ kind: 'labels', itemIds: null })}
+        >
+          <Printer aria-hidden /> Imprimir las etiquetas de todos
+        </DropdownMenuItem>
+      )}
+      {current.client && (
+        <DropdownMenuItem className={MENU_ITEM} onSelect={() => setDialog({ kind: 'correct' })}>
+          <UserPen aria-hidden /> Corregir cliente o quién recibió…
+        </DropdownMenuItem>
+      )}
+      {hasPhone && anyOpen && (
+        <DropdownMenuItem className={MENU_ITEM} onSelect={() => void resendReceived()}>
+          <MessageCircle aria-hidden /> Reenviar aviso de recibido
+        </DropdownMenuItem>
+      )}
+      {hasPhone && (
+        <DropdownMenuItem
+          className={MENU_ITEM}
+          onSelect={() => setDialog({ kind: 'manual-message' })}
+        >
+          <Send aria-hidden /> Mandar WhatsApp a mano…
+        </DropdownMenuItem>
+      )}
+      {canRemind && !remindDue && (
+        <DropdownMenuItem className={MENU_ITEM} onSelect={() => void remind()}>
+          <BellRing aria-hidden /> Mandar recordatorio para que pase
+        </DropdownMenuItem>
+      )}
+      {canReturnDeposit && (
+        <DropdownMenuItem className={MENU_ITEM} onSelect={() => void markDepositReturned()}>
+          <HandCoins aria-hidden /> Ya se le regresó el anticipo…
+        </DropdownMenuItem>
+      )}
+      {anyOpen && (!current.depositUsedAt || current.depositReturned) && (
+        <DropdownMenuItem className={MENU_ITEM} onSelect={() => setDialog({ kind: 'deposit' })}>
+          <HandCoins aria-hidden />
+          {deposit > 0 && !current.depositReturned ? 'Cambiar el anticipo' : 'Dejó anticipo…'}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        className={MENU_ITEM}
+        variant="destructive"
+        onSelect={() => void deleteNote()}
+      >
+        <Trash2 aria-hidden /> Mandar la nota a la Papelera
+      </DropdownMenuItem>
+    </>
+  )
+  const noteHeader = (
+    <div className="flex items-start gap-6">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-4">
+          <h1 className="font-mono text-5xl font-extrabold tracking-tight text-foreground">
+            {multi ? current.ticketNumber : codeOf(current, current.items[0])}
+          </h1>
+          <StatusBadge
+            status={multi ? current.status : shownStatus(current.items[0])}
+            className="text-base"
+          />
+        </div>
+        <p className="mt-2 text-2xl font-bold text-foreground">
+          {current.client ? (
+            <Link to={`/clients/${current.client.id}`} className="hover:underline">
+              {current.clientName ?? current.client.name}
+            </Link>
+          ) : (
+            '—'
+          )}
+        </p>
+        {current.clientName && current.client && (
+          <p className="text-base text-muted-foreground">
+            Está en la ficha de {current.client.name} (mismo teléfono)
+          </p>
+        )}
+        <ContactPhone note={current} onSaved={setNote} />
+        <p className="mt-1 text-base text-muted-foreground">
+          Recibido el {formatDateTime(current.date)}
+          {current.receivedBy ? ` por ${current.receivedBy.name}` : ''}
+          {multi ? ` · ${current.items.length} aparatos` : ''}
+        </p>
+        {deposit > 0 && (
+          <p className="mt-1 flex items-center gap-2 text-lg font-semibold text-foreground">
+            <HandCoins className="size-5 text-muted-foreground" aria-hidden />
+            Anticipo: {formatMoney(deposit)}
+            <span className="text-base font-normal text-muted-foreground">
+              {current.depositUsedAt
+                ? current.depositReturned
+                  ? `se le regresó el ${formatDate(current.depositUsedAt)}`
+                  : `ya se descontó al entregar (${formatDate(current.depositUsedAt)})`
+                : !anyOpen
+                  ? 'no se ha descontado ni regresado'
+                  : current.depositAt
+                    ? `dejó el ${formatDate(current.depositAt)}; se descuenta al entregar`
+                    : 'se descuenta al entregar'}
+            </span>
+          </p>
+        )}
+        {current.originalNote && (
+          <p className="mt-1 text-base">
+            Garantía de{' '}
+            <Link
+              to={`/notes/${current.originalNote.id}`}
+              className="font-semibold text-foreground underline underline-offset-4 hover:text-primary-hover"
+            >
+              {current.originalNote.ticketNumber}
+            </Link>
+          </p>
+        )}
+        {current.warrantyNotes && current.warrantyNotes.length > 0 && (
+          <p className="mt-1 text-base">
+            Reingresos por garantía:{' '}
+            {current.warrantyNotes.map((w, i) => (
+              <span key={w.id}>
+                {i > 0 && ', '}
+                <Link
+                  to={`/notes/${w.id}`}
+                  className="font-semibold text-foreground underline underline-offset-4 hover:text-primary-hover"
+                >
+                  {w.ticketNumber}
+                </Link>{' '}
+                ({formatDate(w.createdAt)})
+              </span>
+            ))}
+          </p>
+        )}
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-3">
+        {waiting.length > 1 && (
+          <Button
+            size="lg"
+            data-main-key={deliverAll || undefined}
+            className="h-14 px-6 text-lg"
+            disabled={busy}
+            onClick={() =>
+              openDeliver(
+                current,
+                waiting.map((w) => w.id)
+              )
+            }
+          >
+            <PackageCheck className="size-6" aria-hidden />
+            {allWaiting
+              ? `Entregar todo (${open.length})`
+              : `Entregar los ${waiting.length} listos`}
+          </Button>
+        )}
+        {hasPhone && toNotify.length > 0 && (
+          <Button variant="outline" size="lg" disabled={busy} onClick={() => void notify()}>
+            <BellRing aria-hidden /> {notifyLabel(current, toNotify)}
+          </Button>
+        )}
+        {canRemind && remindDue && (
+          <Button variant="outline" size="lg" disabled={busy} onClick={() => void remind()}>
+            <BellRing aria-hidden /> Mandar recordatorio
+          </Button>
+        )}
+        {multi && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="lg" disabled={busy}>
+                <MoreHorizontal aria-hidden /> Más
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-72">
+              {noteMenu}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+    </div>
+  )
+
   return (
     <div className={pageClass('detail')}>
       {confirmDialog}
       {leaveDialog}
-      {/* Nota: ID, cliente y acciones de toda la nota */}
-      <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card px-6 py-5">
-        <div className="flex items-start gap-6">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-4">
-              <h1 className="font-mono text-5xl font-extrabold tracking-tight text-foreground">
-                {current.ticketNumber}
-              </h1>
-              <StatusBadge status={current.status} className="text-base" />
-            </div>
-            <p className="mt-2 text-2xl font-bold text-foreground">
-              {current.client ? (
-                <Link to={`/clients/${current.client.id}`} className="hover:underline">
-                  {current.clientName ?? current.client.name}
-                </Link>
-              ) : (
-                '—'
-              )}
-            </p>
-            {current.clientName && current.client && (
-              <p className="text-base text-muted-foreground">
-                Está en la ficha de {current.client.name} (mismo teléfono)
-              </p>
-            )}
-            <ContactPhone note={current} onSaved={setNote} />
-            <p className="mt-1 text-base text-muted-foreground">
-              Recibido el {formatDateTime(current.date)}
-              {current.receivedBy ? ` por ${current.receivedBy.name}` : ''}
-              {multi ? ` · ${current.items.length} aparatos` : ''}
-            </p>
-            {deposit > 0 && (
-              <p className="mt-1 flex items-center gap-2 text-lg font-semibold text-foreground">
-                <HandCoins className="size-5 text-muted-foreground" aria-hidden />
-                Anticipo: {formatMoney(deposit)}
-                <span className="text-base font-normal text-muted-foreground">
-                  {current.depositUsedAt
-                    ? current.depositReturned
-                      ? `se le regresó el ${formatDate(current.depositUsedAt)}`
-                      : `ya se descontó al entregar (${formatDate(current.depositUsedAt)})`
-                    : !anyOpen
-                      ? 'no se ha descontado ni regresado'
-                      : current.depositAt
-                        ? `dejó el ${formatDate(current.depositAt)}; se descuenta al entregar`
-                        : 'se descuenta al entregar'}
-                </span>
-              </p>
-            )}
-            {current.originalNote && (
-              <p className="mt-1 text-base">
-                Garantía de{' '}
-                <Link
-                  to={`/notes/${current.originalNote.id}`}
-                  className="font-semibold text-foreground underline underline-offset-4 hover:text-primary-hover"
-                >
-                  {current.originalNote.ticketNumber}
-                </Link>
-              </p>
-            )}
-            {current.warrantyNotes && current.warrantyNotes.length > 0 && (
-              <p className="mt-1 text-base">
-                Reingresos por garantía:{' '}
-                {current.warrantyNotes.map((w, i) => (
-                  <span key={w.id}>
-                    {i > 0 && ', '}
-                    <Link
-                      to={`/notes/${w.id}`}
-                      className="font-semibold text-foreground underline underline-offset-4 hover:text-primary-hover"
-                    >
-                      {w.ticketNumber}
-                    </Link>{' '}
-                    ({formatDate(w.createdAt)})
-                  </span>
-                ))}
-              </p>
-            )}
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-3">
-            {waiting.length > 1 && (
-              <Button
-                size="lg"
-                data-main-key={deliverAll || undefined}
-                className="h-14 px-6 text-lg"
-                disabled={busy}
-                onClick={() =>
-                  openDeliver(
-                    current,
-                    waiting.map((w) => w.id)
-                  )
-                }
-              >
-                <PackageCheck className="size-6" aria-hidden />
-                {allWaiting
-                  ? `Entregar todo (${open.length})`
-                  : `Entregar los ${waiting.length} listos`}
-              </Button>
-            )}
-            {hasPhone && toNotify.length > 0 && (
-              <Button variant="outline" size="lg" disabled={busy} onClick={() => void notify()}>
-                <BellRing aria-hidden /> {notifyLabel(current, toNotify)}
-              </Button>
-            )}
-            {canRemind && remindDue && (
-              <Button variant="outline" size="lg" disabled={busy} onClick={() => void remind()}>
-                <BellRing aria-hidden /> Mandar recordatorio
-              </Button>
-            )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="lg" disabled={busy}>
-                  <MoreHorizontal aria-hidden /> Más
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-72">
-                <DropdownMenuItem
-                  className={MENU_ITEM}
-                  onSelect={() => setDialog({ kind: 'labels', itemIds: null })}
-                >
-                  <Printer aria-hidden />
-                  {multi ? 'Imprimir las etiquetas de todos' : 'Imprimir etiqueta'}
-                </DropdownMenuItem>
-                {hasPhone && anyOpen && (
-                  <DropdownMenuItem className={MENU_ITEM} onSelect={() => void resendReceived()}>
-                    <MessageCircle aria-hidden /> Reenviar aviso de recibido
-                  </DropdownMenuItem>
-                )}
-                {hasPhone && (
-                  <DropdownMenuItem
-                    className={MENU_ITEM}
-                    onSelect={() => setDialog({ kind: 'manual-message' })}
-                  >
-                    <Send aria-hidden /> Mandar WhatsApp a mano…
-                  </DropdownMenuItem>
-                )}
-                {canRemind && !remindDue && (
-                  <DropdownMenuItem className={MENU_ITEM} onSelect={() => void remind()}>
-                    <BellRing aria-hidden /> Mandar recordatorio para que pase
-                  </DropdownMenuItem>
-                )}
-                {canReturnDeposit && (
-                  <DropdownMenuItem
-                    className={MENU_ITEM}
-                    onSelect={() => void markDepositReturned()}
-                  >
-                    <HandCoins aria-hidden /> Ya se le regresó el anticipo…
-                  </DropdownMenuItem>
-                )}
-                {anyOpen && (!current.depositUsedAt || current.depositReturned) && (
-                  <DropdownMenuItem
-                    className={MENU_ITEM}
-                    onSelect={() => setDialog({ kind: 'deposit' })}
-                  >
-                    <HandCoins aria-hidden />
-                    {deposit > 0 && !current.depositReturned
-                      ? 'Cambiar el anticipo'
-                      : 'Dejó anticipo…'}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className={MENU_ITEM}
-                  variant="destructive"
-                  onSelect={() => void deleteNote()}
-                >
-                  <Trash2 aria-hidden /> Mandar la nota a la Papelera
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </div>
-      </section>
+      {/* Nota: ID, cliente y acciones de toda la nota. Con un solo aparato va en su tarjeta */}
+      {multi && (
+        <section className="rounded-2xl border border-border bg-card px-6 py-5">
+          {noteHeader}
+        </section>
+      )}
 
       {/* Un aparato por tarjeta */}
       {current.items.map((item) => (
@@ -759,6 +786,8 @@ export default function NoteDetail(): ReactElement {
           code={codeOf(current, item)}
           receivedAt={current.date}
           multi={multi}
+          noteHeader={multi ? undefined : noteHeader}
+          noteMenu={multi ? undefined : noteMenu}
           technicians={technicians}
           busy={busy}
           mainKey={item === mainItem}
@@ -827,6 +856,15 @@ export default function NoteDetail(): ReactElement {
       )}
       {dialog?.kind === 'deposit' && (
         <DepositDialog note={current} onCancel={() => setDialog(null)} onConfirm={saveDeposit} />
+      )}
+      {dialog?.kind === 'correct' && current.client && (
+        <CorrectNoteDialog
+          note={current}
+          client={current.client}
+          technicians={technicians}
+          onClose={() => setDialog(null)}
+          onSaved={setNote}
+        />
       )}
       {dialog?.kind === 'manual-message' && (
         <ManualMessageDialog

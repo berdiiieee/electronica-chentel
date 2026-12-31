@@ -103,7 +103,11 @@ model ServiceNote {
   originalNote   ServiceNote?  @relation("WarrantyChain", fields: [originalNoteId], references: [id])
   warrantyNotes  ServiceNote[] @relation("WarrantyChain")
 
+  /// Se hizo con varios aparatos: cada uno conserva su letra aunque se quiten los demás
+  lettered Boolean @default(false)
+
   items            NoteItem[]
+  removedItems     RemovedItem[]
   whatsappMessages WhatsAppMessage[]
 
   @@index([status, date])
@@ -188,6 +192,23 @@ model Technician {
 }
 
 /// Garantía de un aparato entregado
+/// Aparatos que se quitaron de una nota: están en la Papelera y se pueden recuperar
+model RemovedItem {
+  /// El mismo que tenía el aparato
+  id        String   @id
+  letter    String
+  /// El renglón completo del aparato y las piezas que tenía (JSON)
+  data      String
+  deletedAt DateTime @default(now()) @map("deleted_at")
+  deletedBy String?  @map("deleted_by")
+
+  noteId String      @map("note_id")
+  note   ServiceNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@index([noteId])
+  @@map("removed_items")
+}
+
 model Warranty {
   id        String   @id @default(cuid())
   startDate DateTime @default(now()) @map("start_date")

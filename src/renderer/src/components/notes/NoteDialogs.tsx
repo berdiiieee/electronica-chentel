@@ -17,7 +17,7 @@ import { ChoiceChips } from '@/components/common/ChoiceChips'
 import { RadioCards } from '@/components/common/RadioCards'
 import { PrintLabels } from '@/components/notes/PrintLabels'
 import { ListAutocomplete } from '@/components/common/ListAutocomplete'
-import { useAccessorySuggestions } from './draft-item'
+import { useDeviceLists } from './device-lists'
 import { MissingFields } from '@/components/common/MissingFields'
 import { MoneyInput } from '@/components/common/MoneyInput'
 import { NumberInput } from '@/components/common/NumberInput'
@@ -911,7 +911,7 @@ export function WarrantyDialog({
   onConfirm: (input: WarrantyInput) => Promise<void>
 }>): ReactElement {
   const phone = contactPhone(note)
-  const accessories = useAccessorySuggestions(item.deviceType ?? '')
+  const lists = useDeviceLists(item.deviceType ?? '')
   const [form, setForm] = useState<WarrantyInput>({
     defect: '',
     accessories: '',
@@ -923,7 +923,7 @@ export function WarrantyDialog({
   const missing: string[] = []
   if (!form.defect.trim()) missing.push('qué falla tiene ahora')
   if (technicians.length > 0 && !form.receivedById) missing.push('quién recibió')
-  const common = accessories.suggestions.slice(0, 3)
+  const common = lists.accessories.slice(0, 3)
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
       <DialogContent className={WIDE}>
@@ -950,7 +950,8 @@ export function WarrantyDialog({
               id="warranty-accessories"
               value={form.accessories}
               onChange={(v) => setForm((f) => ({ ...f, accessories: v }))}
-              {...accessories}
+              suggestions={lists.accessories}
+              edit={lists.editAccessories}
               heading="Lo más común con este aparato"
               placeholder={
                 common.length > 0 ? `Ej. ${common.join(', ')}` : 'Ej. cargador, control, funda'

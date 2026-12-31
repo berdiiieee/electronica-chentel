@@ -19,7 +19,7 @@ const partInclude = {
       noteItem: {
         select: {
           letter: true,
-          note: { select: { id: true, ticketNumber: true, _count: { select: { items: true } } } }
+          note: { select: { id: true, ticketNumber: true, lettered: true } }
         }
       }
     }
@@ -70,19 +70,21 @@ export async function findItemByCode(code: string): Promise<{ id: string; code: 
     where: { ticketSeq: seq, ...LIVE },
     select: {
       ticketNumber: true,
+      lettered: true,
       items: { select: { id: true, letter: true }, orderBy: { letter: 'asc' } }
     }
   })
   if (!note) throw badRequest(`No hay ninguna nota ${formatTicket(seq)}`)
   if (!letter) {
-    if (note.items.length === 1) return { id: note.items[0].id, code: note.ticketNumber }
+    if (note.items.length === 1)
+      return { id: note.items[0].id, code: itemCode(note, note.items[0]) }
     const number = onlyDigits(note.ticketNumber)
     const options = note.items.map((i) => `${number}-${i.letter}`).join(' o ')
     throw badRequest(`${note.ticketNumber} tiene ${note.items.length} aparatos: escribe ${options}`)
   }
   const item = note.items.find((i) => i.letter === letter)
   if (!item) throw badRequest(`${note.ticketNumber} no tiene aparato ${letter}`)
-  return { id: item.id, code: itemCode(note.ticketNumber, letter, note.items.length) }
+  return { id: item.id, code: itemCode(note, item) }
 }
 
 /**

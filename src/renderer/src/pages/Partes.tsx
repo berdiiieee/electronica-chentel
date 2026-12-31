@@ -37,6 +37,7 @@ import { searchWords } from '@/lib/match'
 import { groupParts, originLine, partsToUse, type PartGroup } from '@/lib/parts'
 import { useLiveRefresh } from '@/lib/system'
 import { cn } from '@/lib/utils'
+import { codeOf } from '@/lib/notes'
 import { undoTrash } from '@/lib/undo'
 import type { ConsumeResult, Part, PartUse } from '@/types'
 import { pageClass } from '@/components/layout/page-layout'
@@ -433,11 +434,7 @@ function UsesLine({ uses }: Readonly<{ uses: PartUse[] }>): ReactElement {
       Últimos usos:{' '}
       {uses.map((u, i) => {
         const item = u.noteItem
-        const code = item
-          ? item.note._count.items > 1
-            ? `${item.note.ticketNumber}-${item.letter}`
-            : item.note.ticketNumber
-          : null
+        const code = item && codeOf(item.note, item)
         return (
           <Fragment key={u.id}>
             {i > 0 && ' · '}

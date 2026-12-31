@@ -10,21 +10,11 @@ export function deviceLabel(item: {
   return [item.deviceType, item.brand, item.model].filter((v) => v && v.trim()).join(' ')
 }
 
-/** ID-1012 con un solo aparato; ID-1012-A con varios. */
-export function itemCode(
-  note: Pick<ServiceNote, 'ticketNumber'>,
-  item: { letter: string },
-  count: number
-): string {
-  return count > 1 ? `${note.ticketNumber}-${item.letter}` : note.ticketNumber
-}
-
-export function codeOf(
-  note: Pick<ServiceNote, 'ticketNumber' | 'items'>,
+/** ID-1012, o ID-1012-A si la nota se hizo con varios aparatos (es lo que dice su etiqueta). */
+export const codeOf = (
+  note: Pick<ServiceNote, 'ticketNumber' | 'lettered'>,
   item: { letter: string }
-): string {
-  return itemCode(note, item, note.items.length)
-}
+): string => (note.lettered ? `${note.ticketNumber}-${item.letter}` : note.ticketNumber)
 
 /**
  * El aparato ya no está pendiente: entregado, devuelto sin arreglo, cancelado

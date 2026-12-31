@@ -15,7 +15,7 @@ router.post('/close', bulk.closeNotes)
 router.post('/undo/:undoId', bulk.undoLast)
 router.get('/:id', notes.getNote)
 router.post('/', notes.createNote)
-router.put('/:id', notes.updateNote)
+router.put('/:id/correct', notes.correctNote)
 router.put('/:id/contact', notes.updateNoteContact)
 router.delete('/:id', notes.deleteNote)
 

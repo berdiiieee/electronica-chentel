@@ -46,7 +46,7 @@ describe('letras y códigos', () => {
     expect(nextLetter(['A', 'C'])).toBe('B')
   })
   it('con un solo aparato no se muestra la letra', () => {
-    expect(itemCode('ID-1012', 'A', 1)).toBe('ID-1012')
-    expect(itemCode('ID-1012', 'B', 2)).toBe('ID-1012-B')
+    expect(itemCode({ ticketNumber: 'ID-1012', lettered: false }, { letter: 'A' })).toBe('ID-1012')
+    expect(itemCode({ ticketNumber: 'ID-1012', lettered: true }, { letter: 'B' })).toBe('ID-1012-B')
   })
 })

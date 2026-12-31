@@ -34,7 +34,7 @@ export default async ({ js, sleep, shot, type, key, clickText, waitFor }) => {
   await sleep(1200)
   // "Más" (menú de Radix: se abre con teclado) → Mandar la nota a la Papelera
   await js(
-    `[...document.querySelectorAll('section button')].find(b => b.textContent.includes('Más')).focus()`
+    `[...document.querySelectorAll('article button')].find(b => b.textContent.includes('Más')).focus()`
   )
   await key('Enter')
   await sleep(400)
